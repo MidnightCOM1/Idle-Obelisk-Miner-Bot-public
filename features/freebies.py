@@ -107,12 +107,27 @@ def _phone_shop(img):
         img, "freebie/phone_shop_header.png", (655, 178, 850, 249), .92)["found"]
 
 
+def _claim_button(gray, y):
+    area = (652, y + 22, 826, min(y + 135, 1730))
+    button = find_template(gray, "freebie/phone_claim.png", area, .91)
+    if not button["found"]:
+        button = find_template(gray, "freebie/phone_claim_alt.png", area, .91)
+    return button
+
+
+def _shop_frame():
+    import cv2
+    from features.notices import _phone_image
+    color = _phone_image()
+    return color, cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
+
+
 def _phone_claim(generation):
     """Match both the exact Freebie Pack row and its green Claim button."""
     for attempt in range(5):
         if not _cycle_active(generation):
             return None
-        img = _fresh_screen()
+        _, img = _shop_frame()
         if not _phone_shop(img):
             _log("[FREEBIES] Shop header absent. Stopping without input.")
             return None
@@ -120,8 +135,7 @@ def _phone_claim(generation):
         if pack["found"]:
             y = pack["cy"]
             _observe_pack(img, y)
-            button = find_template(img, "freebie/phone_claim.png",
-                                   (652, y + 22, 826, min(y + 135, 1730)), .91)
+            button = _claim_button(img, y)
             if button["found"]:
                 return button
             if y < 1590:
@@ -144,16 +158,14 @@ def _phone_claim(generation):
 def _phone_row():
     """Only allow input on a green Claim in the verified Freebie Pack row."""
     import cv2
-    from features.notices import _phone_image
-    color = _phone_image()
-    gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
+    color, gray = _shop_frame()
     if not _phone_shop(gray):
         return None
     pack = find_template(gray, "freebie/phone_pack.png", (115, 245, 380, 1720), .90)
     if not pack["found"]:
         return None
     y = pack["cy"]
-    button = find_template(gray, "freebie/phone_claim.png", (652,y+22,826,min(y+135,1730)), .91)
+    button = _claim_button(gray, y)
     # Anchor the counter to its own fixed Banked label, independent of scrolling.
     label = find_template(gray, "freebie/phone_banked.png", (580,y-30,738,y+30), .91)
     if not label["found"]:
@@ -183,7 +195,7 @@ def _observe_pack(gray, y):
 
 
 def _phone_collect_all(generation):
-    """Use short bursts bounded by the visible balance and recheck after each."""
+    """A single tap may collect the entire bank. Re-read before any further tap."""
     import random
     row = _phone_row()
     collected = 0
@@ -191,17 +203,9 @@ def _phone_collect_all(generation):
         before, target, y, count = row
         if count == 0:
             break
-        sent = 0
-        for _ in range(min(count or 1, 5, 40-collected)):
-            if not _cycle_active(generation):
-                return collected
-            started = time.monotonic()
-            if not _click_with_log(*target, "claim-button"):
-                return collected
-            sent += 1
-            if sent < min(count or 1, 5, 40-collected):
-                if not _cycle_wait(random.uniform(.5, 1.) - (time.monotonic()-started), generation):
-                    return collected
+        started = time.monotonic()
+        if not _click_with_log(*target, "claim-button"):
+            return collected
         row = None
         for delay in (.18, .35, .55):
             if not _cycle_wait(delay, generation):
@@ -211,20 +215,24 @@ def _phone_collect_all(generation):
                 continue
             if count is not None and check[3] is not None:
                 delta = count - check[3]
-                if not 0 < delta <= sent:
+                if delta <= 0 or (delta > 1 and (check[3] != 0 or check[1])):
                     continue
-            elif sent == 1 and (before != check[0]).sum() >= 16:
+            elif (before != check[0]).sum() >= 16:
                 delta = 1
             else:
                 continue
             row = check
             collected += delta
+            _log(f"[FREEBIES] Banked: {count} -> {check[3]} ({delta} packs)")
             for _ in range(delta):
                 _record_claim(verified=True)
             break
         if row is None:
             _log("[FREEBIES] Counter change not confirmed. Recheck next cycle.")
             break
+        if row[1] and row[3] != 0:
+            if not _cycle_wait(random.uniform(.5, 1.) - (time.monotonic()-started), generation):
+                return collected
     _log(f"[FREEBIES] Batch complete: {collected} confirmed packs.")
     return collected
 

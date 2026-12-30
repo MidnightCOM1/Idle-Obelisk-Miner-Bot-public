@@ -92,10 +92,13 @@ class PhoneAutomation(unittest.TestCase):
         claim = ("freebie/phone_claim.png",679,518)
         with patch.object(freebies,"_cycle_active",return_value=True), \
              patch.object(freebies,"_log"), patch.object(freebies,"tap") as tap, \
-             patch.object(freebies,"_fresh_screen",side_effect=[
-                 frame(pack,claim),frame(header,pack,("freebie/phone_claim.png",679,750)),
-                 frame(header,pack,claim)]):
+             patch.object(freebies,"_shop_frame",side_effect=[
+                 (None,frame(pack,claim)),
+                 (None,frame(header,pack,("freebie/phone_claim.png",679,750))),
+                 (None,frame(header,pack,claim)),
+                 (None,frame(header,pack,("freebie/phone_claim_alt.png",679,518)))]):
             self.assertIsNone(freebies._phone_claim(0))
             self.assertIsNone(freebies._phone_claim(0))
-            self.assertEqual(freebies._phone_claim(0)["cx"],739)
+            for _ in range(2):
+                self.assertEqual(freebies._phone_claim(0)["cx"],739)
             tap.assert_not_called()

@@ -14,18 +14,20 @@ class PackTests(unittest.TestCase):
         image[:, 495:505] = 0
         self.assertEqual(timer.read_row(image, 40), (None, None))
 
-    def test_bursts(self):
+    def test_one_click_and_single_pack_modes(self):
         def row(n):
             return np.zeros((2,2)), (739,650) if n else None, 573, n
-        with patch.object(freebies, '_phone_row', side_effect=[row(7),row(2),row(0)]), \
+        with patch.object(freebies, '_phone_row', side_effect=[row(17),row(0),row(2),row(1),row(0)]), \
              patch.object(freebies, '_click_with_log', return_value=True) as tap, \
              patch.object(freebies, '_cycle_wait', return_value=True), \
              patch.object(freebies, '_cycle_active', return_value=True), \
              patch.object(freebies, '_log'), patch.object(freebies, '_record_claim') as record, \
              patch('random.uniform', return_value=.7) as jitter:
-            self.assertEqual(freebies._phone_collect_all(0), 7)
-            self.assertEqual((tap.call_count, record.call_count), (7, 7))
-            self.assertEqual(jitter.call_count, 5)
+            self.assertEqual(freebies._phone_collect_all(0), 17)
+            self.assertEqual((tap.call_count, record.call_count), (1, 17))
+            self.assertEqual(freebies._phone_collect_all(0), 2)
+            self.assertEqual((tap.call_count, record.call_count), (3, 19))
+            self.assertEqual(jitter.call_count, 1)
             jitter.assert_called_with(.5, 1.)
 
     def test_unchanged_counter_stops(self):
