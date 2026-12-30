@@ -24,6 +24,7 @@ import glob
 import os
 import re
 import threading
+from core import bot_pause
 import time
 
 import cv2
@@ -189,6 +190,8 @@ def _worker():
     _log("[LEVEL] worker thread started")
     _sleep_interruptible(3.0)
     while not _stop_evt.is_set():
+        if not bot_pause.begin_cycle():
+            continue
         try:
             interval = float(getattr(s, "DETECT_LEVEL_INTERVAL_S", 60.0))
             if not getattr(state, "detect_level_enabled", True):

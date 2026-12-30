@@ -53,6 +53,9 @@ def test_detection():
             image, _, _ = get_screen("notices_test_scr", max_age=0, force=True, color=True)
         if image is None:
             return jsonify({"error": "Notice test screenshot capture failed; see screenshot log"}), 503
+        if getattr(s, "PHONE_FRAME", None) and image.shape[:2] == (1872, 864):
+            from features.notices import inspect
+            return jsonify(inspect(image))
         return jsonify(detect_notice(image, s.NOTICES_DETECT_ROI, s.BASE_DIR / "images",
                                      s.NOTICES_TEMPLATE_GLOB, s.NOTICES_MATCH_THRESHOLD))
     except (OSError, ValueError) as exc:

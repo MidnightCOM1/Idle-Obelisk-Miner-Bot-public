@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stats viewer · IOM Bot</title>
+  <link rel="stylesheet" href="/static/stats.css">
+  <script defer src="/static/js/stats.js"></script>
+</head>
+<body>
+<header><a href="/">← Dashboard</a><span>IOM / IN-GAME EXPORT</span></header>
+<main>
+  <div class="line">
+    <div><h1>Stats viewer</h1><p id="date">Waiting for the first export</p></div>
+    <button id="export" disabled>Import Live Stats</button>
+  </div>
+  <p id="status" role="status"></p>
+  <p>Every 30 minutes while active. Each import replaces the Android clipboard.</p>
+  <section id="cards" aria-label="Highlights"></section>
+  <div class="line panel">
+    <div><b>Compare exports</b><p id="reference">Keep a reference in this browser to track changes over time.</p></div>
+    <button id="keep" disabled>Keep as reference</button>
+  </div>
+  <section class="panel">
+    <div class="line">
+      <input id="query" type="search" placeholder="Search stats or keys" aria-label="Search stats">
+      <select id="group" aria-label="Category"></select>
+      <label><input id="changes" type="checkbox" disabled> Changes only</label>
+      <span id="count"></span>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>Stat</th><th class="compare">Reference</th><th>Latest</th><th class="compare">Change</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <p id="empty">No export available yet.</p>
+  </section>
+</main>
+</body></html>

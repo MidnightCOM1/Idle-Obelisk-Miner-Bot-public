@@ -6,6 +6,7 @@ Each detected Founders bundle is clicked once, then a fresh frame is checked
 for another bundle. Claim chains are bounded; no popup handling is needed.
 """
 import threading
+from core import bot_pause
 import time
 
 import config.app_state as state
@@ -193,6 +194,8 @@ def _worker():
          f"SLOW={s.FOUNDERS_CHECK_INTERVAL_S_SLOW:g}s)")
     _sleep_interruptible(3.0)
     while not _stop_evt.is_set():
+        if not bot_pause.begin_cycle():
+            continue
         try:
             interval = _check_interval()
             busy_retry = float(getattr(s, "FOUNDERS_BUSY_RETRY_S", 15.0))

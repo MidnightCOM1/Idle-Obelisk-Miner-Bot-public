@@ -119,7 +119,7 @@ SETTINGS = {
                 "TAP_HOLD_MS": number(0, 2000, integer=True),
                 "TAP_HOLD_VARIANCE_PCT": PERCENT,
                 "TAP_JITTER_PX": number(0, 100, integer=True)},
-    "adb": {"DEVICE": text, "ADB_AUTO_CONNECT": boolean, "ADB_CONNECT_TIMEOUT": POS,
+    "adb": {"PHONE_PROFILE": boolean, "DEVICE": text, "ADB_AUTO_CONNECT": boolean, "ADB_CONNECT_TIMEOUT": POS,
             "ADB_MAX_RETRIES": number(1, integer=True), "ADB_SCAN_PORTS": ports},
     "startup_defaults": {key: boolean for key in (
         "FOUNDERS_ENABLED", "NOTICES_ENABLED", "freebies_enabled", "lootbug_enabled", "workflows_enabled",

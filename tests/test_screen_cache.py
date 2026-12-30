@@ -351,6 +351,10 @@ class PinnedAdbTests(unittest.TestCase):
         self.adb = load("adb_helper_under_test", "core/adb_helper.py")
         self.adb._active_device = "A"
         self.adb.ADB_MAX_RETRIES = 2
+        # These synthetic emulator serials exercise the generic reconnect policy.
+        profile = patch.object(self.adb.settings, "PHONE_FRAME", None)
+        profile.start()
+        self.addCleanup(profile.stop)
 
     def test_pinned_device_is_used_even_for_cleanup_after_active_device_change(self):
         self.adb._active_device = "B"

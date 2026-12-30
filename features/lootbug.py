@@ -23,6 +23,7 @@ import glob
 import os
 import random
 import threading
+from core import bot_pause
 import time
 
 import config.app_state as state
@@ -195,6 +196,58 @@ def _buy_when_visible(thr: float) -> bool:
     return False
 
 
+def _phone_dialog(img):
+    if img is None:
+        return False
+    return (find_template(img, "Lootbug/lootheader.png", (270, 480, 610, 785), .83)["found"]
+            or find_template(img, "Lootbug/lootclose.png", (350, 1100, 520, 1450), .90)["found"])
+
+
+def _open_phone_lootbug(img, match, roi, threshold):
+    """Open one free reward. Never click the gem offer, even on a retry."""
+    state.lootbug_visible = False
+    presented = _phone_dialog(img)
+    if not presented:
+        if not match["found"] or not state.lootbug_enabled or _stop_evt.is_set():
+            return False
+        # Recheck on a fresh frame, away from shops, menus and modal overlays.
+        fresh = _fresh_own_screen()
+        if fresh is None or _phone_dialog(fresh):
+            return False
+        if not find_template(fresh, "freebie/phone_menu.png", (378,1728,490,1832), .94)["found"]:
+            return False
+        if fresh[1746:1818,395:468].mean() < 55:
+            return False
+        if find_template(fresh, "freebie/phone_close.png", (455,1728,630,1832), .90)["found"]:
+            return False
+        hit = _find_any_template(fresh, roi, threshold)
+        if not hit["found"] or not state.lootbug_enabled or _stop_evt.is_set():
+            return False
+        if not _click(hit["cx"], hit["cy"], "free reward"):
+            return False
+        state.lootbug_clicked_count = getattr(state, "lootbug_clicked_count", 0) + 1
+        state.lootbug_last_click_ts = time.time()
+        _sleep_interruptible(1.7)
+        presented = _phone_dialog(_fresh_own_screen())
+    if not presented:
+        _log("[LOOTBUG] No dialog confirmed. No additional tap.", "LOOTBUG_LOG_LEVEL_CLICK")
+        return False
+    state.lootbug_alerts = getattr(state, "lootbug_alerts", 0) + 1
+    state.lootbug_visible = True
+    _log("[LOOTBUG] Reward dialog open. Optional gem purchase is manual.", "LOOTBUG_LOG_LEVEL_CLICK")
+    # Keep other features from tapping behind the 30-second game dialog.
+    deadline = time.monotonic() + 35
+    try:
+        while state.lootbug_enabled and not _stop_evt.is_set() and time.monotonic() < deadline:
+            _sleep_interruptible(3)
+            check = _fresh_own_screen()
+            if check is not None and not _phone_dialog(check):
+                break
+    finally:
+        state.lootbug_visible = False
+    return True
+
+
 def _run_scan_cycle() -> bool:
     """Open a Lootbug or resume an existing Buy dialog and verify Buy taps.
     Return True for a Lootbug tap or observed Buy dismissal."""
@@ -209,6 +262,8 @@ def _run_scan_cycle() -> bool:
     # --- Regular lootbug ---
     lootbug_clicked = False
     m = _find_any_template(img, roi, thr)
+    if getattr(s, "PHONE_FRAME", None):
+        return _open_phone_lootbug(img, m, roi, thr)
     if not m["found"]:
         # Recover an open dialog, including one left behind by a Founders yield.
         # This cached match is only a hint; Buy always uses a fresh capture.
@@ -280,6 +335,8 @@ def _worker():
     _log("[LOOTBUG] worker thread started")
     _sleep_interruptible(3.0)
     while not _stop_evt.is_set():
+        if not bot_pause.begin_cycle():
+            continue
         try:
             interval = float(getattr(s, "LOOTBUG_CHECK_INTERVAL_S", 180.0))
             busy_retry = float(getattr(s, "LOOTBUG_BUSY_RETRY_S", 15.0))

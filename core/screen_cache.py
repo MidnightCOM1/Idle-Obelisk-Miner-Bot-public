@@ -64,6 +64,12 @@ def _decode(data, color=False):
                        cv2.IMREAD_COLOR if color else cv2.IMREAD_GRAYSCALE)
     if img is None or img.size == 0 or min(img.shape[:2]) <= 0:
         raise ValueError("PNG could not be decoded")
+    frame = getattr(s, "PHONE_FRAME", None)
+    if frame:
+        width, height, target_w, target_h = frame
+        if img.shape[:2] != (height, width):
+            raise ValueError(f"Unexpected phone frame {img.shape[:2]}")
+        img = cv2.resize(img, (target_w, target_h), interpolation=cv2.INTER_AREA)
     return img
 
 

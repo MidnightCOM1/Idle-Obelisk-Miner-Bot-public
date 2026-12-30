@@ -5,12 +5,12 @@
   const nodes=new Map();
   const acknowledged=new Set();
   let entries=[], limit=30, loading=false, workerError='';
-  let enabled=null;
+  let enabled=null, dismissed=0;
 
   function renderStatusValue(){
     const value=document.getElementById('s-notices-val');
     value.className='stat-value'+(enabled===false?' red':enabled?' green':'');
-    value.textContent=enabled===false?'OFF':entries.length;
+    value.textContent=enabled===false?'OFF':dismissed;
   }
 
   function report(message){error.textContent=message||'';error.hidden=!message;}
@@ -62,7 +62,7 @@
     for(const entry of visible){
       if(!nodes.has(entry.id)){const node=createEntry(entry);nodes.set(entry.id,node);list.append(node);}
     }
-    document.getElementById('notices-count').textContent=entries.length;
+    document.getElementById('notices-count').textContent=dismissed;
     renderStatusValue();
     document.getElementById('notices-empty').hidden=entries.length>0;
     document.getElementById('notices-more').hidden=entries.length<=limit;
@@ -75,13 +75,14 @@
   socket.on('bot_state',data=>{
     const n=data.notices||{};
     setBtn('btn-notices',n.enabled,'\uD83D\uDCE5 Notices');
-    enabled=!!n.enabled;
+    enabled=!!n.enabled; dismissed=n.clicked||0;
+    document.getElementById('notices-count').textContent=dismissed;
     renderStatusValue();
     const last=typeof n.last_scan_age==='number'?'Last scan: '+fmtSec(n.last_scan_age)+' ago':'Never scanned';
     updateScanCountdown('s-notices-next',n,{detail:[last,n.error||n.status].filter(Boolean).join(' \u00b7 ')});
     document.getElementById('notices-status').textContent=n.enabled
       ? (n.status||'Ready')+(n.next_check_remaining>0?' · next '+fmtSec(n.next_check_remaining):'')
-      : 'Off · saved notices remain available';
+      : 'Off · Dismiss only';
     workerError=n.error||'';
     if(workerError)report(workerError);
   });

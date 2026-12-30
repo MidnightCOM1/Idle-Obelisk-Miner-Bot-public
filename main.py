@@ -24,7 +24,7 @@ def main():
             pass
 
     from web.app import run_server
-    run_server(host="0.0.0.0", port=port)
+    run_server(host="127.0.0.1", port=port)
 
 
 if __name__ == "__main__":

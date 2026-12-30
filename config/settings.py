@@ -9,6 +9,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent  # project root
 IMG_DIR = BASE_DIR / "images"
 TEMP_DIR = BASE_DIR / "temp"
 
+# Local phone profile: (native width, native height, recognition width, recognition height).
+PHONE_FRAME = None
+
 # ========= ADB CONFIGURATION =========
 ADB_CANDIDATES = [
     # prio 1 - try to find adb in parent dir
@@ -252,6 +255,10 @@ NOTICES_ENABLED = False
 try:
     from config.user_overrides import load_user_settings, apply_overrides_to_settings
     _ovr = load_user_settings(BASE_DIR)
+    if _ovr.get("adb", {}).get("PHONE_PROFILE") is True:
+        from config.phone_profile import DEFAULTS
+        PHONE_FRAME = (1440, 3120, 864, 1872)
+        apply_overrides_to_settings(globals(), DEFAULTS)
     apply_overrides_to_settings(globals(), _ovr)
 except Exception:
     pass

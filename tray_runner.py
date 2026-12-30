@@ -87,8 +87,6 @@ def _local_ipv4_addrs() -> list[str]:
 
 def _build_urls() -> list[str]:
     urls = [f"http://localhost:{_PORT}"]
-    for ip in _local_ipv4_addrs():
-        urls.append(f"http://{ip}:{_PORT}")
     return urls
 
 

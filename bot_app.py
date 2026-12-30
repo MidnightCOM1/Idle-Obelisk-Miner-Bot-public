@@ -72,6 +72,8 @@ def run():
     notices_feature.start()
     workflows_feature.start()
     detect_level_feature.start()
+    from features import live_stats
+    live_stats.start()
     bot_log(f"[STARTUP] Freebies feature armed (enabled={state.freebies_enabled})")
     bot_log(f"[STARTUP] Lootbug feature armed (enabled={state.lootbug_enabled})")
     bot_log(f"[STARTUP] Founders feature armed (enabled={state.founders_enabled})")

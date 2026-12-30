@@ -39,6 +39,7 @@ def settings_get():
                 "TAP_JITTER_PX": s.TAP_JITTER_PX,
             },
             "adb": {
+                "PHONE_PROFILE": bool(getattr(s, "PHONE_FRAME", None)),
                 "DEVICE": s.DEVICE,
                 "ADB_AUTO_CONNECT": s.ADB_AUTO_CONNECT,
                 "ADB_CONNECT_TIMEOUT": s.ADB_CONNECT_TIMEOUT,
@@ -172,6 +173,20 @@ def settings_save():
     try:
         data = normalize_user_settings(request.json)
         override_path = BASE_DIR / "config" / "user_settings.json"
+        from config import settings
+        phone = data.get("adb", {}).get("PHONE_PROFILE")
+        if phone is not None and phone != bool(settings.PHONE_FRAME):
+            # The editor submits a complete form, including the previous profile's ROIs.
+            from config.phone_profile import DEFAULTS
+            for section, values in DEFAULTS.items():
+                target = data.setdefault(section, {})
+                for key, value in values.items():
+                    if phone:
+                        target[key] = value
+                    else:
+                        target.pop(key, None)
+            if phone:
+                data["adb"]["ADB_AUTO_CONNECT"] = False
         atomic_write_json(override_path, data)
         _push_log("[CONFIG] Settings saved - Restart the bot to apply")
         return jsonify({"ok": True, "apply": "restart"})

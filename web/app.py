@@ -36,11 +36,24 @@ socketio = SocketIO(app, async_mode="threading", cors_allowed_origins=socketio_o
 
 app.register_blueprint(config_bp)
 app.register_blueprint(notices_bp)
+from web.stats_view import viewer
+app.register_blueprint(viewer)
 
 _bot_thread = None
 _bot_started = False
 
 command_queue = Queue()
+
+
+def _submit_command(cmd):
+    # Pause must bypass the main loop's polling interval.
+    from core import bot_pause
+    if cmd in ("bot_pause", "bot_resume"):
+        bot_pause.set_paused(cmd == "bot_pause")
+        push_log("[BOT] Paused" if bot_pause.paused() else "[BOT] Resumed")
+    elif not (bot_pause.paused() and str(cmd).startswith(("wf_run:", "detect_level_now"))):
+        command_queue.put(cmd)
+
 
 _log_buffer = []
 _log_buffer_lock = threading.Lock()
@@ -97,7 +110,7 @@ def api_state():
 def api_command():
     cmd = request.json.get("cmd", "")
     if cmd:
-        command_queue.put(cmd)
+        _submit_command(cmd)
         return jsonify({"ok": True, "cmd": cmd})
     return jsonify({"ok": False, "error": "no cmd"}), 400
 
@@ -179,7 +192,7 @@ def on_command(data):
         return
     cmd = data.get("cmd", "") if isinstance(data, dict) else str(data)
     if cmd:
-        command_queue.put(cmd)
+        _submit_command(cmd)
 
 
 @socketio.on("log_filters_update")

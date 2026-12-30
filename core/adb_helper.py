@@ -6,6 +6,7 @@ Handles the full ADB lifecycle:
   3. If unreachable -> scan common emulator ports
   4. On runtime failure -> auto-reconnect before retrying
 """
+import config.settings as settings
 import subprocess
 import sys
 import time
@@ -156,6 +157,35 @@ def _reconnect_if_needed(error_msg: str) -> bool:
     return ensure_connected()
 
 
+def _phone_args(args, serial):
+    """Check the foreground game and map recognition coordinates to Android pixels."""
+    frame = getattr(settings, "PHONE_FRAME", None)
+    if not frame or args[:2] not in (("shell", "input"), ("shell", "screencap")):
+        return args
+    if serial != DEVICE:
+        raise RuntimeError("Unexpected phone device")
+    width, height, rw, rh = frame
+    windows = subprocess.check_output(
+        [ADB, "-s", serial, "shell", "dumpsys", "window", "displays"],
+        timeout=5, creationflags=_CREATE_FLAGS)
+    if not any(b"mCurrentFocus=Window{" in line and b" com.checkbox.minershminer/" in line
+               for line in windows.splitlines()):
+        raise RuntimeError("Idle Obelisk Miner is not in the foreground")
+    if args[1] == "screencap":
+        return args
+    if f"cur={width}x{height} ".encode() not in windows:
+        raise RuntimeError("Unexpected display orientation or size")
+    count = {"tap": 2, "swipe": 4}[args[2]]
+    mapped = list(args)
+    for i in range(count):
+        value = int(args[i + 3])
+        source, target = (rh, height) if i % 2 else (rw, width)
+        if not 0 <= value < source:
+            raise ValueError("Coordinate outside phone frame")
+        mapped[i + 3] = str(round(value * target / source))
+    return tuple(mapped)
+
+
 def adb(*args, device: str = None, log_fn=None) -> str:
     """Run ADB with reconnect. Explicit device pins every retry to that serial.
 
@@ -178,7 +208,12 @@ def adb(*args, device: str = None, log_fn=None) -> str:
         try:
             if device is not None and attempt > 0 and _active_device != device:
                 raise RuntimeError(f"ADB device changed: {device} -> {_active_device}; restart transaction")
-            cmd = [ADB, "-s", device if device is not None else _active_device, *args]
+            serial = device if device is not None else _active_device
+            cmd = [ADB, "-s", serial, *_phone_args(args, serial)]
+            if args[:2] == ("shell", "input"):
+                from core import bot_pause
+                if bot_pause.interrupted():
+                    raise RuntimeError("Bot paused or action interrupted")
             p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, timeout=30, creationflags=_CREATE_FLAGS)
             if p.returncode != 0:

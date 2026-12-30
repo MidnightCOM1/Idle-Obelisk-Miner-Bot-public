@@ -1570,6 +1570,10 @@ WORKFLOWS = {
 
 
 # =========== Apply user_workflows.json overrides ===========
+from config import settings as _settings
+if getattr(_settings, "PHONE_FRAME", None):
+    from config.phone_profile import WORKFLOWS as _phone_workflows
+    WORKFLOWS.update(copy.deepcopy(_phone_workflows))
 _DEFAULT_WORKFLOWS = copy.deepcopy(WORKFLOWS)
 
 

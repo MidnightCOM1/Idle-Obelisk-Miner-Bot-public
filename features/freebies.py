@@ -20,6 +20,7 @@ The worker runs in its own daemon thread and is gated by
 `state.freebies_enabled` (toggleable via WebUI).
 """
 import threading
+from core import bot_pause
 import time
 
 import config.app_state as state
@@ -69,7 +70,7 @@ def _click_with_log(cx: int, cy: int, what: str):
 
 
 def _cycle_active(generation):
-    return (getattr(state, "freebies_enabled", True) and not _stop_evt.is_set()
+    return (not bot_pause.interrupted() and getattr(state, "freebies_enabled", True) and not _stop_evt.is_set()
             and generation == _activation_generation)
 
 
@@ -101,6 +102,152 @@ def _scroll_to_top(generation):
     return True
 
 
+def _phone_shop(img):
+    return img is not None and find_template(
+        img, "freebie/phone_shop_header.png", (655, 178, 850, 249), .92)["found"]
+
+
+def _phone_claim(generation):
+    """Match both the exact Freebie Pack row and its green Claim button."""
+    for attempt in range(5):
+        if not _cycle_active(generation):
+            return None
+        img = _fresh_screen()
+        if not _phone_shop(img):
+            _log("[FREEBIES] Shop header absent. Stopping without input.")
+            return None
+        pack = find_template(img, "freebie/phone_pack.png", (115, 245, 380, 1720), .90)
+        if pack["found"]:
+            y = pack["cy"]
+            _observe_pack(img, y)
+            button = find_template(img, "freebie/phone_claim.png",
+                                   (652, y + 22, 826, min(y + 135, 1730)), .91)
+            if button["found"]:
+                return button
+            if y < 1590:
+                break
+        if attempt == 4 or not _cycle_active(generation):
+            break
+        # Keep drags in the middle column, away from purchase buttons.
+        move = scroll_down if attempt == 0 and not pack["found"] else scroll_up
+        if not move(area=(320, 270, 590, 1670), speed="mid"):
+            return None
+        if not _cycle_wait(.6, generation):
+            return None
+    close = find_template(img, "freebie/phone_close.png", (455, 1728, 630, 1832), .91)
+    if close["found"] and _cycle_active(generation):
+        _click_with_log(close["cx"], close["cy"], "close-unavailable")
+    _log("[FREEBIES] No verified free pack available.")
+    return None
+
+
+def _phone_row():
+    """Only allow input on a green Claim in the verified Freebie Pack row."""
+    import cv2
+    from features.notices import _phone_image
+    color = _phone_image()
+    gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
+    if not _phone_shop(gray):
+        return None
+    pack = find_template(gray, "freebie/phone_pack.png", (115, 245, 380, 1720), .90)
+    if not pack["found"]:
+        return None
+    y = pack["cy"]
+    button = find_template(gray, "freebie/phone_claim.png", (652,y+22,826,min(y+135,1730)), .91)
+    # Anchor the counter to its own fixed Banked label, independent of scrolling.
+    label = find_template(gray, "freebie/phone_banked.png", (580,y-30,738,y+30), .91)
+    if not label["found"]:
+        return None
+    x0, y0 = label["x"], label["y"]
+    count = _observe_pack(gray, y)
+    digits = gray[y0:y0+28,x0+116:x0+157] > 130
+    if digits.sum() < 15:
+        return None
+    if button["found"]:
+        x, cy = button["cx"], button["cy"]
+        b, green, red = cv2.split(color[cy-38:cy+38,x-55:x+55])
+        green_pixels = (green > 110) & (red < 85) & (b < 130)
+        if green_pixels.mean() > .36:
+            return digits, (x,cy), y, count
+    return digits, None, y, count
+
+
+def _observe_pack(gray, y):
+    from core.freebie_timer import read_row
+    seconds, count = read_row(gray, y)
+    if seconds is not None:
+        state.freebie_ready_ts = time.time() + seconds
+    if count is not None:
+        state.freebie_banked = count
+    return count
+
+
+def _phone_collect_all(generation):
+    """Use short bursts bounded by the visible balance and recheck after each."""
+    import random
+    row = _phone_row()
+    collected = 0
+    while row and row[1] and collected < 40 and _cycle_active(generation):
+        before, target, y, count = row
+        if count == 0:
+            break
+        sent = 0
+        for _ in range(min(count or 1, 5, 40-collected)):
+            if not _cycle_active(generation):
+                return collected
+            started = time.monotonic()
+            if not _click_with_log(*target, "claim-button"):
+                return collected
+            sent += 1
+            if sent < min(count or 1, 5, 40-collected):
+                if not _cycle_wait(random.uniform(.5, 1.) - (time.monotonic()-started), generation):
+                    return collected
+        row = None
+        for delay in (.18, .35, .55):
+            if not _cycle_wait(delay, generation):
+                return collected
+            check = _phone_row()
+            if not check or abs(check[2]-y) > 12:
+                continue
+            if count is not None and check[3] is not None:
+                delta = count - check[3]
+                if not 0 < delta <= sent:
+                    continue
+            elif sent == 1 and (before != check[0]).sum() >= 16:
+                delta = 1
+            else:
+                continue
+            row = check
+            collected += delta
+            for _ in range(delta):
+                _record_claim(verified=True)
+            break
+        if row is None:
+            _log("[FREEBIES] Counter change not confirmed. Recheck next cycle.")
+            break
+    _log(f"[FREEBIES] Batch complete: {collected} confirmed packs.")
+    return collected
+
+
+def _record_claim(verified=False):
+    amount = int(getattr(s, "FREEBIES_DIAMONDS_PER_CLAIM", 0))
+    state.freebies_claimed_count = getattr(state, "freebies_claimed_count", 0) + 1
+    state.freebies_diamonds_total = getattr(state, "freebies_diamonds_total", 0) + amount
+    state.freebies_last_claim_ts = time.time()
+    claimed_level = getattr(s, "FREEBIES_LOG_LEVEL_CLAIMED", getattr(s, "FREEBIES_LOG_LEVEL", "FULL"))
+    result = "Counter changed" if verified else "Claim tap sent"
+    bot_log(f"[FREEBIES] {result}; estimated +{amount} Diamonds (totals: {state.freebies_diamonds_total} estimated gems / {state.freebies_claimed_count}x; reward unverified)", claimed_level)
+
+    # Record into Freebie-Gems statistics (survives restarts, tracked per hourly bucket)
+    try:
+        from features.gem_statistics import get_gem_statistics
+        recorded = (get_gem_statistics().record_claim("gem", amount=amount, in_flight=True)
+                    if getattr(state, "gem_statistics_enabled", True) else None)
+        if recorded is not None:
+            _log(f"[FREEBIES] Freebie-Gems stats updated (+{recorded})")
+    except Exception as e:
+        _log(f"[FREEBIES] stats update failed: {type(e).__name__}: {e}")
+
 def _try_find_claim() -> dict:
     img = _fresh_screen()
     if img is None:
@@ -131,10 +278,28 @@ def _run_claim_cycle() -> bool:
     tpl_full = getattr(s, "FREEBIES_FULL_TEMPLATE", "freebie/freebie_full.png")
     tpl_full2 = getattr(s, "FREEBIES_FULL2_TEMPLATE", "freebie/freebie_full2.png")
 
+    phone = getattr(s, "PHONE_FRAME", None)
+    if phone:
+        if base_img[1746:1818,395:468].mean() < 55:
+            return False
+        if find_template(base_img, "freebie/phone_close.png", (455,1728,630,1832), .90)["found"]:
+            return False
+        if not find_template(base_img, "freebie/phone_menu.png", (378, 1728, 490, 1832), .94)["found"]:
+            return False
+        tpl_full = "freebie/phone_store.png"
+        tpl_full2 = "freebie/phone_full.png"
+        thr = .92
     m = find_template(base_img, tpl_full, roi=detect_roi, threshold=thr)
     which = "full"
     if not m["found"]:
         m2 = find_template(base_img, tpl_full2, roi=detect_roi, threshold=thr)
+        if phone and not m2["found"]:
+            # The full chest pulses. Check another frame before declaring a miss.
+            if not _cycle_wait(.5, generation):
+                return False
+            retry = _fresh_screen()
+            if retry is not None and retry[1746:1818,395:468].mean() > 55:
+                m2 = find_template(retry, tpl_full2, roi=detect_roi, threshold=thr)
         if m2["found"]:
             m = m2
             which = "full2"
@@ -166,7 +331,9 @@ def _run_claim_cycle() -> bool:
     max_scroll_attempts = int(getattr(s, "FREEBIES_SCROLL_ATTEMPTS", 4))
     claim_area = tuple(getattr(s, "FREEBIES_CLAIM_ROI", (645, 107, 835, 1472)))
 
-    m = _try_find_claim()
+    m = _phone_claim(generation) if phone else _try_find_claim()
+    if m is None:
+        return False
     if m["found"]:
         _log(f"[FREEBIES] claim button visible immediately (score={m['score']:.3f})")
     else:
@@ -195,24 +362,12 @@ def _run_claim_cycle() -> bool:
 
     if not _cycle_active(generation):
         return False
-    if not _click_with_log(m["cx"], m["cy"], "claim-button"):
-        return False
-    amount = int(getattr(s, "FREEBIES_DIAMONDS_PER_CLAIM", 0))
-    state.freebies_claimed_count = getattr(state, "freebies_claimed_count", 0) + 1
-    state.freebies_diamonds_total = getattr(state, "freebies_diamonds_total", 0) + amount
-    state.freebies_last_claim_ts = time.time()
-    claimed_level = getattr(s, "FREEBIES_LOG_LEVEL_CLAIMED", getattr(s, "FREEBIES_LOG_LEVEL", "FULL"))
-    bot_log(f"[FREEBIES] Claim tap sent; estimated +{amount} Diamonds (totals: {state.freebies_diamonds_total} estimated gems / {state.freebies_claimed_count}x; reward unverified)", claimed_level)
-
-    # Record into Freebie-Gems statistics (survives restarts, tracked per hourly bucket)
-    try:
-        from features.gem_statistics import get_gem_statistics
-        recorded = (get_gem_statistics().record_claim("gem", amount=amount, in_flight=True)
-                    if getattr(state, "gem_statistics_enabled", True) else None)
-        if recorded is not None:
-            _log(f"[FREEBIES] Freebie-Gems stats updated (+{recorded})")
-    except Exception as e:
-        _log(f"[FREEBIES] stats update failed: {type(e).__name__}: {e}")
+    if phone:
+        _phone_collect_all(generation)
+    else:
+        if not _click_with_log(m["cx"], m["cy"], "claim-button"):
+            return False
+        _record_claim()
 
     # Step 3: close the menu
     if not _cycle_wait(getattr(s, "FREEBIES_POST_CLAIM_DELAY_S", 1.0), generation):
@@ -221,6 +376,10 @@ def _run_claim_cycle() -> bool:
     if close_img is not None:
         close_roi = tuple(getattr(s, "FREEBIES_CLOSE_ROI", (3, 1472, 898, 1547)))
         close_tpl = getattr(s, "FREEBIES_CLOSE_TEMPLATE", "close_menu.png")
+        if phone:
+            if not _phone_shop(close_img):
+                return False
+            close_tpl = "freebie/phone_close.png"
         cm = find_template(close_img, close_tpl, roi=close_roi, threshold=thr)
         if cm["found"]:
             if not _cycle_active(generation):
@@ -239,6 +398,8 @@ def _worker():
     # Small initial delay so ADB + game_state get a head start (wake-able)
     _sleep_interruptible(3.0)
     while not _stop_evt.is_set():
+        if not bot_pause.begin_cycle():
+            continue
         try:
             interval = _check_interval()
             if not getattr(state, "freebies_enabled", True):
@@ -264,7 +425,15 @@ def _worker():
                         _run_claim_cycle()
             else:
                 _run_claim_cycle()
-            _wait_for_next_check(_check_interval(), "ok")
+            delay = _check_interval()
+            if getattr(s, "PHONE_FRAME", None):
+                due = getattr(state, "freebie_ready_ts", 0)
+                bank = getattr(state, "freebie_banked", None)
+                if bank == 0 and due > time.time():
+                    delay = due - time.time() + 2
+                else:
+                    delay = min(delay, 12)
+            _wait_for_next_check(delay, "ok")
         except Exception as e:
             _log(f"[FREEBIES] worker error: {type(e).__name__}: {e}")
             time.sleep(5.0)

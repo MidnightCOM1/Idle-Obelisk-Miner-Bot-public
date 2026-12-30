@@ -3,6 +3,7 @@
 Builds the state dict pushed to dashboard clients every second.
 """
 import time
+from core import bot_pause
 
 
 def _get_gem_statistics():
@@ -18,6 +19,7 @@ def build_state_dict():
     """Build state dict for the web UI."""
     try:
         import config.app_state as state
+        import config.settings as settings
         import config.config_workflows as workflow_config
         from core.adb_helper import get_active_device, _connected
 
@@ -73,6 +75,8 @@ def build_state_dict():
             "screenshot_visible": getattr(state, 'screenshot_visible', True),
             "gem_statistics": _get_gem_statistics() if getattr(state, 'gem_statistics_enabled', True) else {},
             "freebies": {
+                "banked": getattr(state, "freebie_banked", None),
+                "ready_ts": getattr(state, "freebie_ready_ts", 0.0),
                 "enabled": getattr(state, 'freebies_enabled', True),
                 "claimed": getattr(state, 'freebies_claimed_count', 0),
                 "diamonds": getattr(state, 'freebies_diamonds_total', 0),
@@ -92,10 +96,14 @@ def build_state_dict():
                 "next_check_remaining": max(0, int(getattr(state, 'detect_level_next_check_ts', 0.0) - now)),
                 "last_error": getattr(state, 'detect_level_last_error', ""),
             },
+            "paused": bot_pause.paused(),
             "action_lock": {
                 "locked": bool(getattr(state, 'ingame_action_lock', None) and state.ingame_action_lock.locked()),
             },
             "lootbug": {
+                "open_only": bool(getattr(settings, "PHONE_FRAME", None)),
+                "visible": getattr(state, "lootbug_visible", False),
+                "alerts": getattr(state, "lootbug_alerts", 0),
                 "enabled": getattr(state, 'lootbug_enabled', False),
                 "clicked": getattr(state, 'lootbug_clicked_count', 0),
                 "bonus_count": getattr(state, 'lootbug_bonus_count', 0),

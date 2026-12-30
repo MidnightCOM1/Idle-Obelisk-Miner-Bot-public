@@ -285,6 +285,10 @@ class WorkerTests(unittest.TestCase):
 class SettingsAndApiTests(unittest.TestCase):
     def test_manual_detection_cache_hit_miss_and_capture_failure(self):
         module = load("notices_test_api_under_test", "web/notices_api.py")
+        # The fixture places frames at the original 900 x 1600 coordinates.
+        region = patch.object(module.s, "NOTICES_DETECT_ROI", NOTICE_DEFAULTS["NOTICES_DETECT_ROI"])
+        region.start()
+        self.addCleanup(region.stop)
         app = Flask(__name__)
         app.register_blueprint(module.notices_bp)
         cache = types.ModuleType("core.screen_cache")

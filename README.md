@@ -4,6 +4,23 @@
 
 # Idle Obelisk Miner Bot
 
+### Optional Android phone profile
+
+For the English 1440 × 3120 portrait layout, authorize USB debugging and enter
+the serial shown by `adb devices` in the dashboard ADB settings. Enable
+`PHONE_PROFILE`, disable auto-connect, save and restart. Switching profiles
+loads the corresponding screen regions and feature defaults. Review existing
+custom workflows before use. The phone rotation consumes bombs. **Pause bot**
+stops new inputs while keeping enabled features selected.
+
+**Stats viewer** at `http://127.0.0.1:6001/stats` uses only the in-game
+**Export Stats To JSON** action. The phone must be on the main game screen.
+Exports replace the phone clipboard every 30 minutes or on manual request.
+The importer requires firmware that allows the ADB shell to read the clipboard.
+It was tested on Android API 36. No root access is required.
+Use **Keep as reference** to compare future exports in the same browser and origin.
+Settings and the last validated export stay in ignored local JSON files.
+
 Automate **Idle Obelisk Miner** with Python, ADB and a browser dashboard. Collect Freebies, handle Lootbugs and Founders Bundles, save game notices, and build custom workflows with visual steps and conditions.
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)

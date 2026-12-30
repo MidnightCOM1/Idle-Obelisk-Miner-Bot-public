@@ -1,6 +1,7 @@
 """Independent notice capture/dismiss worker; no OCR or import-time ADB calls."""
 import random
 import threading
+from core import bot_pause
 import time
 
 import config.app_state as state
@@ -19,10 +20,24 @@ _generation = 0
 
 
 def _active(generation):
-    return state.notices_enabled and generation == _generation
+    return not bot_pause.interrupted() and state.notices_enabled and generation == _generation
+
+
+def _phone_image():
+    """Get one in-memory frame without a remote file or local notice cache."""
+    from core import adb_helper as bridge
+    from core.screen_cache import _decode
+    import subprocess
+    device = bridge.get_active_device()
+    bridge._phone_args(("shell", "screencap"), device)
+    raw = subprocess.check_output([s.ADB, "-s", device, "exec-out", "screencap", "-p"],
+                                  creationflags=bridge._CREATE_FLAGS, timeout=12)
+    return _decode(raw, True)
 
 
 def _image(fresh=False):
+    if getattr(s, "PHONE_FRAME", None):
+        return _phone_image()
     if not fresh:
         image, _, _ = get_cached_screen("game_scr", max_age=s.NOTICES_SCREEN_REUSE_AGE_S, color=True)
         if image is not None:
@@ -33,7 +48,32 @@ def _image(fresh=False):
     return image
 
 
+def _phone_match(image):
+    """Match the two purple horizontal rules and side border of the notice."""
+    import numpy as np
+    if image.shape != (1872, 864, 3) or image[1746:1818,395:468].mean() < 55:
+        return {"found": False, "score": 0.0, "variant": None}
+    band = image[842:1050, 0:401].astype(np.int16)
+    edge = (np.abs(band[:,35:272] - (107,65,82)) <= 12).all(axis=2).mean(axis=1)
+    best = 0.0
+    for top in np.flatnonzero(edge[:75] > .91):
+        for height in (134,135,136,137,90,91,92,93):
+            bottom = int(top)+height
+            if bottom >= len(edge) or edge[bottom] < .91:
+                continue
+            vertical = band[top+32:bottom-32,295:314]
+            side = (np.abs(vertical-(74,49,58)) <= 10).all(axis=2).mean(axis=0).max()
+            score = float(min(edge[top], edge[bottom], side))
+            best = max(best,score)
+            if score >= s.NOTICES_MATCH_THRESHOLD:
+                return {"found":True, "variant":"shard" if height > 100 else "level",
+                        "score":score, "center":(144, int(842+top+height//2))}
+    return {"found":False, "variant":None, "score":best}
+
+
 def inspect(image):
+    if getattr(s, "PHONE_FRAME", None):
+        return _phone_match(image)
     return detect_notice(image, s.NOTICES_DETECT_ROI, s.BASE_DIR / "images",
                          s.NOTICES_TEMPLATE_GLOB, s.NOTICES_MATCH_THRESHOLD)
 
@@ -59,12 +99,24 @@ def _cycle():
             state.notices_last_score = match["score"]
             state.notices_last_scan_ts = time.time()
             if not match["found"]:
-                archive.clear_pending()
+                if not getattr(s, "PHONE_FRAME", None):
+                    archive.clear_pending()
                 state.notices_status = "No notices found"
                 return "ok"
             if count >= s.NOTICES_MAX_PER_CYCLE:
                 state.notices_status = "More notices pending"
                 return "retry"
+            if getattr(s, "PHONE_FRAME", None):
+                if not _active(generation):
+                    return "off"
+                if not tap(*match["center"], jitter=2):
+                    raise OSError("Notice dismissal failed")
+                count += 1
+                state.notices_clicked_count += 1
+                state.notices_status = "Dismissed without saving"
+                time.sleep(max(.35, s.NOTICES_POST_CLICK_DELAY_S))
+                image = _image(fresh=True)
+                continue
             x1, y1, x2, y2 = match["roi"]
             ix1, iy1, ix2, iy2 = match["identity_roi"]
             identifier, attempted = archive.prepare(image[y1:y2, x1:x2], match["variant"],
@@ -100,6 +152,8 @@ def _cycle():
 
 def _worker():
     while True:
+        if not bot_pause.begin_cycle():
+            continue
         _wake.clear()
         generation = _generation
         if not state.notices_enabled:

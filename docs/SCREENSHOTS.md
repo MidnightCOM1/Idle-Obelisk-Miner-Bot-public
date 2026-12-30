@@ -79,13 +79,13 @@ without device binding retain their existing behavior.
 
 ## Settings
 
-WebUI → Settings → `screenshot_capture`; changes require a process restart.
+WebUI â†’ Settings â†’ `screenshot_capture`; changes require a process restart.
 Existing `user_settings.json` files work without migration or new entries.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `SCREENSHOT_CAPTURE_ATTEMPTS` | `2` | Complete capture attempts; allowed range 1–5 |
-| `SCREENSHOT_RETRY_DELAY_S` | `0.2` | Delay between attempts; allowed range 0–10 seconds |
+| `SCREENSHOT_CAPTURE_ATTEMPTS` | `2` | Complete capture attempts; allowed range 1â€“5 |
+| `SCREENSHOT_RETRY_DELAY_S` | `0.2` | Delay between attempts; allowed range 0â€“10 seconds |
 | `SCREENSHOT_LOG_LEVEL` | `TXT` | `TXT`: file; `FULL`: file + WebUI; `UI`: WebUI only |
 | `SCREENSHOT_LOG_CACHE_HITS` | `False` | Additional message when a cached image is successfully reused |
 
@@ -147,7 +147,38 @@ The existing Founders/Lootbug tests continue to check feature flows.
 
 Additional checks performed on 2026-10-23 on the locally configured MuMu device:
 six concurrent slots, two competing captures of `game_scr`, valid
-900 × 1600 PNGs, cache/viewer access, no leftover local `.part` files and
+900 Ã— 1600 PNGs, cache/viewer access, no leftover local `.part` files and
 Run-template matching with a score of 1.000. A separate temporary directory
 was used. No clicks, swipes or bot starts were performed; this does not replace
 an extended operational test with all features active.
+
+## Local Android phone profile
+
+This installation uses a 1440 x 3120 portrait display. The raw PNG stays native.
+Recognition, custom workflow coordinates, and scroll distances use 864 x 1872
+pixels (60 percent scale). The ADB bridge maps taps and swipe endpoints back
+to physical pixels, preserving durations. Capture and input require the configured
+device and foreground game. Input also checks display size. The dashboard viewer
+uses the raw PNG. Multiply native coordinates by 0.6 when editing workflows.
+Phone ROIs are defined in config/phone_profile.py. Existing example workflows
+require separate review before use on this display.
+
+## Phone automation and stats viewer
+
+The local profile is calibrated for the English game and the current phone skins.
+Leave the game on the main screen. Disable automation before shopping manually.
+The tray menu can quit the process. Dashboard switches affect this session only.
+
+* Freebies checks the store and menu icons, then requires the store header, the
+  Freebie Pack label and the Claim button on the same row. The store can be
+  checked before it is full. The 11-gem estimate is specific to this save.
+* Lootbug opens the free reward and waits for the optional purchase dialog
+  to close. The player chooses any paid bonus manually.
+* Founders checks for a supply drop and requests a fresh frame after each tap.
+* The phone status workflow checks the game marker and current level. The
+  phone bomb rotation uses the pumpkin skin and Fire All mode. It spends
+  Gem, Cherry, Battery and D20 bombs. Adjust its interval in Workflows.
+  Changing skins or moving shortcuts may require fresh reference images.
+* Phone notices use memory-only ADB captures and a border check. The worker
+  dismisses matched notices without invoking the archive. The ordinary game
+  screenshot slots continue to be overwritten for other features.

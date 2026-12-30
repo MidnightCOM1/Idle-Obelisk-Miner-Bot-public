@@ -22,6 +22,7 @@ Scheduling rules:
 """
 import random
 import threading
+from core import bot_pause
 import time
 from functools import wraps
 
@@ -125,7 +126,7 @@ def _step_tap_roi(step: dict, wf: dict) -> bool:
     for i in range(count):
         if i > 0:
             _interruptible_sleep(interval)
-            if _cancel_evt.is_set() or _stop_evt.is_set():
+            if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set():
                 return False
         cx = random.randint(x1, x2)
         cy = random.randint(y1, y2)
@@ -149,7 +150,7 @@ def _step_tap_xy(step: dict, wf: dict) -> bool:
     for i in range(count):
         if i > 0:
             _interruptible_sleep(interval)
-            if _cancel_evt.is_set() or _stop_evt.is_set():
+            if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set():
                 return False
         if not tap(x, y, jitter=j, hold_ms=hold_ms):
             _log_step("[WF] tap_xy tap failed", wf)
@@ -203,7 +204,7 @@ def _step_swipe(step: dict, wf: dict) -> bool:
     for i in range(count):
         if i > 0:
             _interruptible_sleep(interval)
-            if _cancel_evt.is_set() or _stop_evt.is_set():
+            if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set():
                 return False
         ok = scroll(direction, area=area_t, speed=speed,
                     duration_ms=duration_ms, distance=distance_px) and ok
@@ -233,6 +234,11 @@ def _step_click_template(step: dict, wf: dict) -> bool:
         _log_step("[WF] click_template no screenshot", wf)
         return False
 
+    if tpl_name == "phone_bomb_closed" and getattr(s, "PHONE_FRAME", None):
+        if (img[1746:1818,395:468].mean() < 55 or
+                find_template(img, "freebie/phone_close.png", (455,1728,630,1832), .90)["found"]):
+            _log_step("[WF] Menu or overlay present. Skipping bomb rotation.", wf)
+            return False
     roi = step.get("roi")
     roi_t = tuple(int(v) for v in roi) if roi else None
     thr = float(step.get("threshold", 0.8))
@@ -267,7 +273,7 @@ def _step_click_template(step: dict, wf: dict) -> bool:
     for i in range(clicks):
         if i > 0:
             _interruptible_sleep(click_interval)
-            if _cancel_evt.is_set() or _stop_evt.is_set():
+            if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set():
                 return False
         if not tap(cx, cy, jitter=j, hold_ms=hold_ms):
             _log_step(f"[WF] click_template '{tpl_name}' tap failed", wf)
@@ -359,7 +365,7 @@ def _step_click_rotating(step: dict, wf: dict) -> bool:
     for i in range(clicks):
         if i > 0:
             _interruptible_sleep(click_interval)
-            if _cancel_evt.is_set() or _stop_evt.is_set():
+            if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set():
                 return False
         if not tap(cx, cy, jitter=j, hold_ms=hold_ms):
             _log_step(f"[WF] click_rotating '{tpl_name}' tap failed", wf)
@@ -563,7 +569,7 @@ def _step_hold_and_wiggle(step: dict, wf: dict) -> bool:
     tgt_x = random.randint(x1, x2)
     tgt_y = random.randint(y1, y2)
     while time.monotonic() < end_ts:
-        if _cancel_evt.is_set() or _stop_evt.is_set():
+        if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set():
             break
         # Re-pick target if we're close to the current one
         dx = tgt_x - cx
@@ -713,7 +719,7 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
     Returns: "ok" | "cancelled" | "error"
     """
     for idx, step in enumerate(steps, 1):
-        if _cancel_evt.is_set() or _stop_evt.is_set():
+        if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set():
             _log(f"[WF:{slug}] cancelled at step {idx}/{len(steps)} (depth={depth})", wf)
             return "cancelled"
         if not isinstance(step, dict):
@@ -775,7 +781,7 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
         except Exception as exc:
             _log_step(f"[WF:{slug}] step {idx} ({stype}) failed: {type(exc).__name__}: {exc}", wf)
             return "error"
-        if _cancel_evt.is_set() or _stop_evt.is_set():
+        if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set():
             return "cancelled"
 
         # functional_ok semantics: click_template with optional+miss returns
@@ -791,7 +797,7 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
         if sleep_after > 0:
             _interruptible_sleep(sleep_after)
 
-    return "cancelled" if _cancel_evt.is_set() or _stop_evt.is_set() else "ok"
+    return "cancelled" if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set() else "ok"
 
 
 def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
@@ -857,7 +863,7 @@ def _interruptible_sleep(seconds: float):
         remaining = end - time.monotonic()
         if remaining <= 0:
             return
-        if _stop_evt.is_set() or _cancel_evt.is_set():
+        if _stop_evt.is_set() or (bot_pause.interrupted() or _cancel_evt.is_set()):
             return
         # Slice into ≤0.5s chunks so cancel propagates promptly
         _cancel_evt.wait(timeout=min(0.5, remaining))
@@ -931,7 +937,7 @@ def _scheduler_tick():
             rt["last_run_ts"] = time.time()
             if result == "ok":
                 rt["run_count"] = rt.get("run_count", 0) + 1
-        if _cancel_evt.is_set():
+        if (bot_pause.interrupted() or _cancel_evt.is_set()):
             return
         if _reload_evt.is_set():
             with _manual_lock:
@@ -956,7 +962,7 @@ def _scheduler_tick():
     due.sort(key=lambda t: t[0])
 
     for _, slug, wf, rt in due:
-        if _cancel_evt.is_set() or not state.workflows_master_enabled:
+        if (bot_pause.interrupted() or _cancel_evt.is_set()) or not state.workflows_master_enabled:
             return
         with state.workflows_lock:
             if not rt.get("enabled", False):
@@ -981,6 +987,8 @@ def _worker():
     _log("[WORKFLOWS] worker thread started")
     _interruptible_sleep(3.0)
     while not _stop_evt.is_set():
+        if not bot_pause.begin_cycle():
+            continue
         try:
             _scheduler_tick()
         except Exception as e:

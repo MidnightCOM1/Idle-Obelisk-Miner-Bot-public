@@ -60,7 +60,8 @@ function updateScanCountdown(id, data, options={}) {
   const label=!data.enabled?'Off':options.blocked||(!remaining?'Ready':
     (hours?hours+':'+String(minutes).padStart(2,'0'):String(minutes))+':'+String(seconds%60).padStart(2,'0'));
   const mode=!enabled?'off':remaining?'waiting':'ready';
-  if(time.textContent!==label)time.textContent=label;
+  const caption=id==='s-gem-next' ? 'Scan '+label : label;
+  if(time.textContent!==caption)time.textContent=caption;
   if(host.dataset.mode!==mode)host.dataset.mode=mode;
   const progress=!enabled?0:remaining?Math.max(0,Math.min(1,1-remaining/schedule.total)):1;
   const transform='scaleX('+progress.toFixed(4)+')';
@@ -104,6 +105,13 @@ function updateStatus(d) {
     ? `${diamonds}<span class="ico">\u{1F48E}</span> <span style="font-size:.7em;color:var(--text-dim)">(${claims}x)</span>`
     : `0<span class="ico">\u{1F48E}</span>`);
   updateScanCountdown('s-gem-next',fb);
+  const pack=document.getElementById('s-pack-time');
+  if(pack){
+    pack.hidden=!fb.ready_ts && fb.banked==null;
+    const left=Math.max(0, Math.ceil(fb.ready_ts-Date.now()/1000));
+    const clock=left ? Math.floor(left/60)+':'+String(left%60).padStart(2,'0') : 'due';
+    pack.textContent=(fb.banked==null?'':fb.banked+'/35 · ')+(fb.banked===35?'Full':fb.ready_ts?'Next pack '+clock:'Reading timer');
+  }
 
   /* Action lock indicator under Game tile (small, dim) */
   const al = d.action_lock||{};
@@ -152,6 +160,12 @@ function updateStatus(d) {
       setStatusMarkup(lbVal, `<span style="color:var(--red)">Off</span>`);
       lbVal.className = 'stat-value';
       updateScanCountdown('s-lootbug-next',lb);
+    } else if(lb.open_only){
+      if(lb.visible && lbVal.dataset.lastAlert !== String(lb.alerts)) showToast("Lootbug open! Optional gem purchase is manual.");
+      lbVal.dataset.lastAlert=String(lb.alerts);
+      lbVal.textContent=lb.visible ? "Open · Manual buy" : "Auto-open ("+clicks+")";
+      lbVal.className='stat-value';
+      updateScanCountdown('s-lootbug-next',lb);
     } else {
       setStatusMarkup(lbVal, `<span style="color:var(--green)">Active</span> <span style="font-size:.7em;color:var(--text-dim)">(${clicks}x)</span>`);
       lbVal.className = 'stat-value';
@@ -173,6 +187,18 @@ function updateStatus(d) {
 
 
 function updateButtons(d) {
+  const pause = document.getElementById('btn-pause');
+  if (pause) {
+    const stopped = !!d.paused;
+    const indicator = document.getElementById('pause-indicator');
+    if (indicator) indicator.hidden = !stopped;
+    pause.disabled = typeof d.paused !== 'boolean';
+    pause.dataset.command = stopped ? 'bot_resume' : 'bot_pause';
+    pause.textContent = stopped ? '▶ Resume bot' : 'Ⅱ Pause bot';
+    pause.title = stopped ? 'Bot paused. Resume enabled features' : 'Pause all bot actions';
+    pause.classList.toggle('primary', !stopped);
+    pause.classList.toggle('on', stopped);
+  }
   setBtn('btn-auto',d.workflows_master_enabled,'\u26D3\uFE0F Workflows');
   const fb=d.freebies||{};
   setBtn('btn-freebies',fb.enabled,'\uD83C\uDF81 Freebies');

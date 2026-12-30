@@ -468,3 +468,21 @@ checked against the new validator without overwriting their files.
   roundtrips, notice cache invalidation, UTC migration, idle writes, Unicode
   templates, concurrent file rotation and mocked interpreter installation/launch.
   No bot or emulator acceptance run was performed for these changes.
+
+### Dashboard pause
+
+Pause bot suspends feature workers in this process. The web command bypasses the
+polling queue and invalidates current action cycles through core/bot_pause.py.
+The ADB helper checks input before dispatch, including retries. Already sent
+input can complete. Resume bot keeps feature settings and starts fresh cycles
+when due. Game timers continue. A process restart clears the pause.
+
+### Phone stats export
+
+The phone worker opens Stats from the game screen every 30 minutes after
+a successful export. It holds the game action lock, scrolls until the export
+button settles, then double taps it. This replaces the Android clipboard.
+Only recent, validated numeric game stats are cached locally in
+config/live_stats.json. The local /stats viewer compares the latest in-game
+export with a reference export kept in the current browser. Pause stops
+new inputs. The worker defers when the game screen is unavailable.

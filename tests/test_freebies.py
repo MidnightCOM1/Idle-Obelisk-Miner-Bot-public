@@ -274,6 +274,11 @@ class FreebieConfigTests(unittest.TestCase):
 
     def test_api_migrates_saves_and_validates_both_intervals(self):
         api = load_module("freebie_config_api_under_test", "web/config_api.py")
+        # Use the stock fallback for this legacy fixture, independent of local overrides.
+        from config import settings
+        fallback = patch.object(settings, "FREEBIES_CHECK_INTERVAL_S_SLOW", 2700)
+        fallback.start()
+        self.addCleanup(fallback.stop)
         with tempfile.TemporaryDirectory(dir=ROOT) as folder:
             root = Path(folder)
             (root / "config").mkdir()
