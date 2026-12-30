@@ -126,6 +126,11 @@ def api_restart():
     push_log("[WEB] Restart requested - relaunching process.")
     port = str(request.environ.get("SERVER_PORT", 6001))
 
+    from core import bot_pause
+    if bot_pause.paused():
+        (BASE_DIR / "temp").mkdir(exist_ok=True)
+        (BASE_DIR / "temp" / "restart-paused").touch()
+
     def _do_restart():
         time.sleep(0.5)
         _CREATE = 0
@@ -249,6 +254,12 @@ def start_bot_thread():
 
     if _bot_started:
         return
+
+    marker = BASE_DIR / "temp" / "restart-paused"
+    if marker.is_file():
+        from core import bot_pause
+        bot_pause.set_paused(True)
+        marker.unlink()
 
     def _run_bot():
         global _bot_started

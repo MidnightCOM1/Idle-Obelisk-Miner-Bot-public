@@ -1,0 +1,30 @@
+#loot-options[hidden]{display:none}
+#loot-dialog{box-sizing:border-box;width:min(560px,94vw);max-height:90vh;margin:auto;background:#111b29;color:#e3edf8;border:1px solid #35445c;border-radius:14px;padding:22px;font:14px/1.5 system-ui;color-scheme:dark}
+#loot-dialog::backdrop{background:#0009}
+#loot-dialog h2{margin:0;font:700 22px system-ui}
+#loot-dialog p{color:#afc1d9;margin:12px 0}
+#loot-dialog .loot-line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#loot-choices .loot-line{border-top:1px solid #2a384c;padding:9px 0}
+#loot-choices label{display:flex;gap:10px;align-items:center;cursor:pointer}
+#loot-dialog input[type=number]{background:#0b1421;border:1px solid #435574;color:inherit;padding:6px;border-radius:6px;font:inherit;width:85px}
+#loot-dialog input:disabled{opacity:.5}
+#loot-dialog input[type=checkbox]{width:17px;height:17px;accent-color:#58d4bf}
+#loot-dialog #loot-error{color:#ff998b}
+#loot-dialog #loot-used{color:#69dcc0}
+#loot-dialog .btn,#loot-options{font-size:12px}
+
+#loot-dialog .loot-columns,#loot-dialog #loot-choices .loot-line{display:grid;grid-template-columns:1fr min(18vw,88px) min(18vw,88px);gap:8px}
+#loot-dialog .loot-columns span{text-align:center;font-size:12px;color:#afc1d9}
+#loot-dialog #loot-choices input[type=number]{box-sizing:border-box;width:100%;text-align:center}
+#loot-choices input[type=checkbox]{flex-shrink:0}
+#loot-choices small{display:block;color:#86c5de}
+
+#loot-manual,#loot-free{border-top:1px solid #2a384c;padding:12px 0}
+#loot-manual p,#loot-free p{font-size:13px;margin:4px 0 8px}
+#loot-manual strong{color:#ffcf8e}
+#loot-free summary{cursor:pointer;color:#69dcc0}
+#loot-dialog ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 16px;list-style:none;padding:0;margin:0;font-size:13px}
+#loot-manual li{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+#loot-manual li span{color:#86c5de;white-space:nowrap}
+#loot-form>.loot-line:last-child{position:sticky;bottom:-22px;background:#111b29;padding:12px 0;border-top:1px solid #2a384c}
+@media(max-width:550px){#loot-dialog ul{grid-template-columns:1fr}#loot-dialog{padding:14px}#loot-form>.loot-line:last-child{bottom:-14px}}

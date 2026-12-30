@@ -161,9 +161,9 @@ function updateStatus(d) {
       lbVal.className = 'stat-value';
       updateScanCountdown('s-lootbug-next',lb);
     } else if(lb.open_only){
-      if(lb.visible && lbVal.dataset.lastAlert !== String(lb.alerts)) showToast("Lootbug open! Optional gem purchase is manual.");
+      if(lb.visible && lbVal.dataset.lastAlert !== String(lb.alerts)) showToast(lb.bulk ? "Loot-All rewards opened" : "Lootbug open! Optional gem purchase is manual.");
       lbVal.dataset.lastAlert=String(lb.alerts);
-      lbVal.textContent=lb.visible ? "Open · Manual buy" : "Auto-open ("+clicks+")";
+      lbVal.textContent=lb.visible ? (lb.bulk ? "Loot-All" : "Open · Manual buy") : "Auto-open ("+clicks+")";
       lbVal.className='stat-value';
       updateScanCountdown('s-lootbug-next',lb);
     } else {

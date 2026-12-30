@@ -4,6 +4,24 @@
 
 # Idle Obelisk Miner Bot
 
+### Loot-All settings
+
+On the phone profile, open **Controls → Loot-All · Settings**. Paid offers
+are off by default. With no selection, the bot waits 15 seconds before closing
+the result. Pause for more time. The bot never uses Buy Checked or Buy All.
+The settings list all nine free rewards and seven manual-only gem offers.
+Only calibrated rows can be enabled for automatic purchases.
+For the four supported offers, set maximum gems per unit and maximum units
+per collection (default one). The bot checks the icon, effect, quantity and
+both prices. A valid in-game stats export is required for automatic purchases.
+The on-screen unit price must equal the base price (15 or 35 gems) minus
+`lootbug_gem_cost_reduction`. It skips rows unless quantity times unit price equals the total.
+Each additional Buy 1x tap requires a drop of one unit at the same price.
+The optional daily budget applies only to bot purchases. Disabling it
+allows repeated purchases until gems run out. The budget counts attempted purchases, including
+unconfirmed taps, and resets at local midnight. Settings apply without restart.
+Use **Clear selection** and **Save settings** to disable automatic purchases.
+
 ### Optional Android phone profile
 
 For the English 1440 × 3120 portrait layout, authorize USB debugging and enter

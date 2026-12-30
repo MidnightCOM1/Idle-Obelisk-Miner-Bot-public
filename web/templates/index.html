@@ -55,7 +55,8 @@
       <div class="ctrl-bar">
         <button class="btn" id="btn-auto" onclick="cmd('auto_global')">&#x26A1; Workflows</button>
         <button class="btn" id="btn-freebies" onclick="cmd('freebies_toggle')" title="Auto-claim freebies">&#x1F381; Freebies</button>
-        <button class="btn" id="btn-lootbug" onclick="cmd('lootbug_toggle')" title="Open the free reward. Buy bonuses manually.">&#x1F41B; Lootbug</button>
+        <button class="btn" id="btn-lootbug" onclick="cmd('lootbug_toggle')" title="Collect free rewards. Configure optional purchases in Loot-All settings.">&#x1F41B; Lootbug</button>
+        <button class="btn primary" id="loot-options" hidden>Loot-All · Settings</button>
         <button class="btn" id="btn-founders" onclick="cmd('founders_toggle')" title="Auto-claim Founders Bundle lootboxes">&#x1F4E6; FOUNDERS BUNDLE</button>
         <button class="btn" id="btn-notices" onclick="cmd('notices_toggle')" title="Dismiss notices without saving">&#x1F4E5; Notices</button>
         <a class="btn primary" style="text-decoration:none" href="/stats" target="_blank" rel="noopener">Stats viewer ↗</a>
@@ -194,6 +195,37 @@
 </div><!-- /grid-main -->
 </div><!-- /app -->
 
+<dialog id="loot-dialog" aria-labelledby="loot-title">
+  <form id="loot-form">
+    <div class="loot-line"><h2 id="loot-title">Loot-All</h2><button type="button" class="btn" id="loot-close">Cancel</button></div>
+    <p>Free rewards are collected first. With all purchases off, the window stays open for 15 seconds for manual buys.</p>
+    <div class="loot-line loot-columns"><strong>Auto-buy</strong><span>Max qty</span><span>Gems / unit<br>max</span></div>
+    <div id="loot-choices"></div>
+    <p id="loot-discount"></p>
+    <section id="loot-manual" aria-labelledby="loot-manual-title">
+      <strong id="loot-manual-title">Manual purchases only</strong>
+      <p>These offers need verified in-game images before the bot can buy them.</p>
+      <ul id="loot-manual-list"></ul>
+    </section>
+    <details id="loot-free">
+      <summary>Free rewards · collected automatically</summary>
+      <p>Loot-All collects the free rewards together. There is no gem cost or individual selection.</p>
+      <ul>
+        <li>Gems</li><li>Item Chest</li><li>Relic Chest</li><li>Cherry Charges</li>
+        <li>Ore Income 2x</li><li>Vein Spawn Rate 3x</li><li>Game Speed 2x</li>
+        <li>Star Spawn Rate 2x</li><li>Auto-Catch 100%</li>
+      </ul>
+    </details>
+    <label class="loot-line">Limit bot spending per day<input type="checkbox" id="loot-capped" checked></label>
+    <label class="loot-line">Bot budget in gems<input type="number" id="loot-limit" min="0" max="99999" required></label>
+    <p id="loot-used"></p>
+    <p>Max qty applies per offer per window. The bot checks quantity × unit price against Buy All, then buys one at a time. The window closes afterwards. Pause the bot before shopping manually.</p>
+    <p role="status" id="loot-error"></p>
+    <div class="loot-line"><button class="btn" type="button" id="loot-off">Clear selection</button><button class="btn primary">Save settings</button></div>
+  </form>
+</dialog>
+<link rel="stylesheet" href="/static/css/loot-all.css">
+<script src="/static/js/loot-all.js"></script>
 <!-- Dashboard modules -->
 <script src="/static/js/dashboard-core.js"></script>
 <script src="/static/js/dashboard-log.js"></script>

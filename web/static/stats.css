@@ -20,3 +20,8 @@ td:first-child,th:first-child{text-align:left}tr:hover{background:#1b2b43}
 td small{font:12px monospace;display:block}body:not(.comparing) .compare{display:none}
 main{padding-bottom:32px}
 @media(max-width:600px){.panel,article{padding:10px}#query{flex-basis:100%}td,th{padding:8px}header span{font-size:10px}}
+
+.sticker-bonus{margin-left:12px;font-size:14px;white-space:normal;color:var(--muted)}
+.sticker-bonus.gain{color:var(--mint)}
+td .sticker-info{font:13px/1.6 system-ui;white-space:normal;margin:2px 0}
+@media(max-width:600px){.sticker-bonus{display:block;margin-left:0}}

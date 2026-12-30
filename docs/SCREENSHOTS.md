@@ -172,8 +172,12 @@ The tray menu can quit the process. Dashboard switches affect this session only.
 * Freebies checks the store and menu icons, then requires the store header, the
   Freebie Pack label and the Claim button on the same row. The store can be
   checked before it is full. The 11-gem estimate is specific to this save.
-* Lootbug opens the free reward and waits for the optional purchase dialog
-  to close. The player chooses any paid bonus manually.
+* Phone Lootbug prioritizes the banked All icon. It requires the confirmation
+  prompt before a second tap. Single rewards remain manual for paid bonuses.
+  The Loot-All settings in Controls allow individual Buy 1x offers only on
+  newly collected panels. Both price columns and the quantity must agree.
+  With purchases disabled, the upper X is pressed
+  after a 15-second manual window if the panel still matches.
 * Founders checks for a supply drop and requests a fresh frame after each tap.
 * The phone status workflow checks the game marker and current level. The
   phone bomb rotation uses the pumpkin skin and Fire All mode. It spends

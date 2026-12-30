@@ -27,6 +27,27 @@ def live_stats_view():
     return jsonify(live_stats.info())
 
 
+@viewer.route("/api/loot-all", methods=["GET", "POST"])
+def loot_all_settings():
+    from config import loot_all, settings
+    if not settings.PHONE_FRAME:
+        abort(404)
+    try:
+        if request.method == "POST":
+            if request.headers.get("X-Loot-All") != "settings":
+                abort(403)
+            body = request.get_json()
+            if not isinstance(body, dict) or set(body) - {"quantities"} != {"limit", "selected"}:
+                abort(400)
+            data = loot_all.save(body["limit"], body["selected"], body.get("quantities", {}))
+        else:
+            data = loot_all.current()
+        return jsonify(**data, offers=loot_all.OFFERS, discount=loot_all.discount(),
+                       manual=loot_all.MANUAL_OFFERS)
+    except (ValueError, KeyError, TypeError):
+        return jsonify(error="Invalid daily budget or offer settings."), 400
+
+
 @viewer.get("/stats")
 def page():
     return render_template("stats.html")

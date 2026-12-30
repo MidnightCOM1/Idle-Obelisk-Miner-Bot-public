@@ -475,7 +475,7 @@ Pause bot suspends feature workers in this process. The web command bypasses the
 polling queue and invalidates current action cycles through core/bot_pause.py.
 The ADB helper checks input before dispatch, including retries. Already sent
 input can complete. Resume bot keeps feature settings and starts fresh cycles
-when due. Game timers continue. A process restart clears the pause.
+when due. Game timers continue. A dashboard restart carries the pause through to the next process.
 
 ### Phone stats export
 

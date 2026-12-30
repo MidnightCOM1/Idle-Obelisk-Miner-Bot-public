@@ -104,6 +104,7 @@ def build_state_dict():
                 "open_only": bool(getattr(settings, "PHONE_FRAME", None)),
                 "visible": getattr(state, "lootbug_visible", False),
                 "alerts": getattr(state, "lootbug_alerts", 0),
+                "bulk": getattr(state, "lootbug_all_visible", False),
                 "enabled": getattr(state, 'lootbug_enabled', False),
                 "clicked": getattr(state, 'lootbug_clicked_count', 0),
                 "bonus_count": getattr(state, 'lootbug_bonus_count', 0),

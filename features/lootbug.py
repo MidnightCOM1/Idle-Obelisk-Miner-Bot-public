@@ -2,7 +2,9 @@
 """
 Periodically checks whether a Lootbug is on screen and taps it.
 
-Flow:
+Phone mode handles free rewards and opt-in Loot-All offers separately.
+
+Emulator flow:
     1. Wait LOOTBUG_CHECK_INTERVAL_S +/- LOOTBUG_INTERVAL_VARIANCE_PCT between scans.
     2. Skip the tick if the game isn't running.
     3. Try to acquire the global ingame_action_lock (non-blocking). If another
@@ -23,7 +25,8 @@ import glob
 import os
 import random
 import threading
-from core import bot_pause
+from core import bot_pause, loot_all
+from config import loot_all as purchases
 import time
 
 import config.app_state as state
@@ -196,6 +199,133 @@ def _buy_when_visible(thr: float) -> bool:
     return False
 
 
+def _all_active():
+    return state.lootbug_enabled and not _stop_evt.is_set() and not bot_pause.interrupted()
+
+
+def _all_tap(point):
+    return _all_active() and tap(*point, jitter=0, hold_ms=55)
+
+
+def _buy_selected(initial, rules):
+    """Only tap Buy 1x after two matching reads on a newly collected panel."""
+    for key, cap in rules["selected"].items():
+        reduction = purchases.discount()
+        if reduction is None:
+            _log("[LOOTBUG] No valid stats discount. Skipping purchases.")
+            return False
+        previous = None
+        for attempted in range(rules.get("quantities", {}).get(key, 1)):
+            if not _all_active():
+                return False
+            first = _fresh_own_screen()
+            if loot_all.panel(first) != initial:
+                return False
+            option = loot_all.offer(first, key)
+            if previous and option != previous:
+                return False
+            if not option or option.price > cap:
+                break
+            if option.price != purchases.OFFERS[key][1] - reduction:
+                _log(f"[LOOTBUG] {key}: unit price differs from stats. Skipping.")
+                break
+            fresh = _fresh_own_screen()
+            if loot_all.panel(fresh) != initial or loot_all.offer(fresh, key) != option:
+                return False
+            if not _all_active():
+                return False
+            if not purchases.reserve(key, option.price, lambda: _all_tap(option[:2]),
+                                     attempted=attempted):
+                break
+            _log(f"[LOOTBUG] Buy 1x requested: {key}, {option.price} gems reserved")
+            _sleep_interruptible(.6)
+            after = _fresh_own_screen()
+            if loot_all.panel(after) != initial:
+                return False
+            remaining = loot_all.offer(after, key)
+            if option.quantity == 1 and remaining is None:
+                break
+            if (not remaining or remaining.quantity != option.quantity - 1
+                    or remaining.price != option.price):
+                _log("[LOOTBUG] Purchase not verified. No retry or further purchases.")
+                return False
+            previous = remaining
+    return True
+
+
+def _handle_all(panel, opened, image=None):
+    state.lootbug_visible = True
+    state.lootbug_all_visible = True
+    try:
+        if opened:
+            count = panel[1]
+            state.lootbug_alerts = getattr(state, "lootbug_alerts", 0) + 1
+            state.lootbug_last_click_ts = time.time()
+            if count:
+                state.lootbug_clicked_count += count
+            _log(f"[LOOTBUG] Loot-All confirmed, looted: {count or 'unknown'}")
+        grace_ticks = 60
+        # Floating rewards may cover the price headers immediately after collection.
+        if image is not None and not loot_all.hit(image, "column", (505,545,650,1140), .98):
+            if opened and _all_active():
+                _sleep_interruptible(1.5)
+                grace_ticks -= 6
+                image = _fresh_own_screen()
+                if loot_all.panel(image) != panel:
+                    return False
+        if image is not None:
+            for key in purchases.OFFERS:
+                row = loot_all.offer(image, key)
+                if row:
+                    _log(f"[LOOTBUG] {key}: {row.quantity} x {row.price} = {row.total} gems")
+        rules = purchases.current()
+        if opened and rules["selected"] and _all_active():
+            _buy_selected(panel, rules)
+        else:
+            # Give the player time to use the optional paid offers manually.
+            for _ in range(grace_ticks):
+                if not _all_active():
+                    return False
+                _sleep_interruptible(.25)
+        if _all_active():
+            check = loot_all.panel(_fresh_own_screen())
+            if check and check == panel and _all_tap(check[0]):
+                _log("[LOOTBUG] Closed Loot-All with the top-right X")
+        return True
+    finally:
+        state.lootbug_visible = False
+        state.lootbug_all_visible = False
+
+
+def _collect_all(img):
+    """None means no bulk UI was found. Ambiguity must not fall through to a single tap."""
+    if not loot_all.panel(img) and not loot_all.target(img):
+        return None
+    if not _all_active():
+        return False
+    fresh = _fresh_own_screen()
+    panel = loot_all.panel(fresh)
+    if panel:
+        return _handle_all(panel, opened=False, image=fresh)
+    first = loot_all.target(fresh)
+    if not first or first[2] or not _all_tap(first[:2]):
+        return False
+    check = _fresh_own_screen()
+    panel = loot_all.panel(check)
+    if not panel:
+        second = loot_all.target(check)
+        if not second or not second[2] or second[:2] != first[:2] or not _all_tap(second[:2]):
+            _log("[LOOTBUG] No matching Loot-All confirmation. Stopping.")
+            return False
+        _sleep_interruptible(.45)
+        check = _fresh_own_screen()
+        panel = loot_all.panel(check)
+    if not panel:
+        _log("[LOOTBUG] No verified Loot-All result. Stopping.")
+        return False
+    return _handle_all(panel, opened=True, image=check)
+
+
 def _phone_dialog(img):
     if img is None:
         return False
@@ -204,15 +334,18 @@ def _phone_dialog(img):
 
 
 def _open_phone_lootbug(img, match, roi, threshold):
-    """Open one free reward. Never click the gem offer, even on a retry."""
+    """Prioritize Loot-All. Individual Lootbug purchases stay manual."""
     state.lootbug_visible = False
+    bulk = _collect_all(img)
+    if bulk is not None:
+        return bulk
     presented = _phone_dialog(img)
     if not presented:
         if not match["found"] or not state.lootbug_enabled or _stop_evt.is_set():
             return False
         # Recheck on a fresh frame, away from shops, menus and modal overlays.
         fresh = _fresh_own_screen()
-        if fresh is None or _phone_dialog(fresh):
+        if fresh is None or _phone_dialog(fresh) or loot_all.target(fresh) or loot_all.panel(fresh):
             return False
         if not find_template(fresh, "freebie/phone_menu.png", (378,1728,490,1832), .94)["found"]:
             return False
@@ -228,7 +361,10 @@ def _open_phone_lootbug(img, match, roi, threshold):
         state.lootbug_clicked_count = getattr(state, "lootbug_clicked_count", 0) + 1
         state.lootbug_last_click_ts = time.time()
         _sleep_interruptible(1.7)
-        presented = _phone_dialog(_fresh_own_screen())
+        result = _fresh_own_screen()
+        if loot_all.panel(result):
+            return _handle_all(loot_all.panel(result), opened=False)
+        presented = _phone_dialog(result)
     if not presented:
         _log("[LOOTBUG] No dialog confirmed. No additional tap.", "LOOTBUG_LOG_LEVEL_CLICK")
         return False
