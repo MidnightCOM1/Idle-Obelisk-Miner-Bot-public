@@ -170,27 +170,26 @@ def _phone_row():
     label = find_template(gray, "freebie/phone_banked.png", (580,y-30,738,y+30), .91)
     if not label["found"]:
         return None
-    x0, y0 = label["x"], label["y"]
     count = _observe_pack(gray, y)
-    digits = gray[y0:y0+28,x0+116:x0+157] > 130
-    if digits.sum() < 15:
+    if count is None:
         return None
     if button["found"]:
         x, cy = button["cx"], button["cy"]
         b, green, red = cv2.split(color[cy-38:cy+38,x-55:x+55])
         green_pixels = (green > 110) & (red < 85) & (b < 130)
         if green_pixels.mean() > .36:
-            return digits, (x,cy), y, count
-    return digits, None, y, count
+            return (x,cy), y, count
+    return None, y, count
 
 
 def _observe_pack(gray, y):
-    from core.freebie_timer import read_row
-    seconds, count = read_row(gray, y)
+    from core.freebie_timer import read_pack
+    seconds, count, capacity = read_pack(gray, y)
     if seconds is not None:
         state.freebie_ready_ts = time.time() + seconds
     if count is not None:
         state.freebie_banked = count
+        state.freebie_capacity = capacity
     return count
 
 
@@ -199,9 +198,9 @@ def _phone_collect_all(generation):
     import random
     row = _phone_row()
     collected = 0
-    while row and row[1] and collected < 40 and _cycle_active(generation):
-        before, target, y, count = row
-        if count == 0:
+    while row and row[0] and collected < 40 and _cycle_active(generation):
+        target, y, count = row
+        if not count:
             break
         started = time.monotonic()
         if not _click_with_log(*target, "claim-button"):
@@ -211,26 +210,26 @@ def _phone_collect_all(generation):
             if not _cycle_wait(delay, generation):
                 return collected
             check = _phone_row()
-            if not check or abs(check[2]-y) > 12:
+            if not check or abs(check[1]-y) > 12:
                 continue
-            if count is not None and check[3] is not None:
-                delta = count - check[3]
-                if delta <= 0 or (delta > 1 and (check[3] != 0 or check[1])):
-                    continue
-            elif (before != check[0]).sum() >= 16:
-                delta = 1
-            else:
+            if check[2] is None:
+                continue
+            delta = count - check[2]
+            if delta <= 0 or (delta > 1 and (check[2] != 0 or check[0])):
                 continue
             row = check
             collected += delta
-            _log(f"[FREEBIES] Banked: {count} -> {check[3]} ({delta} packs)")
+            if _thread_started:
+                from features.reward_history import track
+                track(packs=delta)
+            _log(f"[FREEBIES] Banked: {count} -> {check[2]} ({delta} packs)")
             for _ in range(delta):
                 _record_claim(verified=True)
             break
         if row is None:
             _log("[FREEBIES] Counter change not confirmed. Recheck next cycle.")
             break
-        if row[1] and row[3] != 0:
+        if row[0] and row[2] != 0:
             if not _cycle_wait(random.uniform(.5, 1.) - (time.monotonic()-started), generation):
                 return collected
     _log(f"[FREEBIES] Batch complete: {collected} confirmed packs.")
@@ -371,7 +370,7 @@ def _run_claim_cycle() -> bool:
     if not _cycle_active(generation):
         return False
     if phone:
-        _phone_collect_all(generation)
+        confirmed = _phone_collect_all(generation)
     else:
         if not _click_with_log(m["cx"], m["cy"], "claim-button"):
             return False
@@ -396,7 +395,7 @@ def _run_claim_cycle() -> bool:
                 return False  # claim was sent, but the complete cycle failed
         else:
             _log(f"[FREEBIES] close button NOT found (score={cm['score']:.3f}) -> menu stays open")
-    return True
+    return not phone or confirmed > 0
 
 
 def _worker():
@@ -466,7 +465,7 @@ def _sync_statistics(active):
     """Keep statistics failures from stopping game automation or its switch."""
     try:
         from features.gem_statistics import get_gem_statistics
-        get_gem_statistics().set_active(active and getattr(state, "gem_statistics_enabled", True))
+        get_gem_statistics().set_active(active and not bot_pause.paused() and getattr(state, "gem_statistics_enabled", True))
     except Exception as exc:
         _log(f"[FREEBIES] statistics state update failed: {type(exc).__name__}: {exc}")
 

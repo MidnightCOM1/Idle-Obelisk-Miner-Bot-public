@@ -33,20 +33,24 @@ def number(strip, sizes):
     return result
 
 
-def read_row(gray, y):
+def read_pack(gray, y):
     strip = gray[y-21:y+20]
     clock = number(strip[:, 455:530], (3,))
     seconds = None
-    if clock is not None and clock % 100 < 60 and clock < 400:
+    if clock is not None and clock % 100 < 60:
         seconds = clock // 100 * 60 + clock % 100
-    # Anchor to the slash in the fixed denominator. A single digit shifts the label.
+    # Read both sides of the slash. Sticker upgrades can change capacity.
     area = strip[:, 710:819]
     boxes = [cv2.boundingRect(c) for c in cv2.findContours(
         (area > 120).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]]
-    count = None
     for x, _, width, height in boxes:
-        if 46 <= x <= 62 and 22 <= height <= 28 and 9 <= width <= 16:
-            if number(area[:, x+width:], (2,)) == 35:
-                count = number(area[:, x-32:x], (1, 2))
-            break
-    return seconds, count if count is not None and count <= 35 else None
+        if 28 <= x <= 76 and 22 <= height <= 28 and 9 <= width <= 16:
+            capacity = number(area[:, x+width:], (1, 2, 3))
+            count = number(area[:, max(0, x-48):x], (1, 2, 3))
+            if capacity and count is not None and count <= capacity:
+                return seconds, count, capacity
+    return seconds, None, None
+
+
+def read_row(gray, y):
+    return read_pack(gray, y)[:2]

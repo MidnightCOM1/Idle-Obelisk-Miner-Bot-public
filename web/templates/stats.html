@@ -25,9 +25,10 @@
     <div class="line">
       <input id="query" type="search" placeholder="Search stats or keys" aria-label="Search stats">
       <select id="group" aria-label="Category"></select>
-      <label><input id="changes" type="checkbox" disabled> Changes only</label>
+      <label><input id="changes" type="checkbox" aria-describedby="changes-hint" disabled> Changes only</label>
       <span id="count"></span>
     </div>
+    <p id="changes-hint">Turning on Changes only saves this export as your reference in this browser.</p>
     <div class="scroll"><table>
       <thead><tr><th>Stat</th><th class="compare">Reference</th><th>Latest</th><th class="compare">Change</th></tr></thead>
       <tbody id="rows"></tbody>

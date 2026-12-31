@@ -110,7 +110,8 @@ function updateStatus(d) {
     pack.hidden=!fb.ready_ts && fb.banked==null;
     const left=Math.max(0, Math.ceil(fb.ready_ts-Date.now()/1000));
     const clock=left ? Math.floor(left/60)+':'+String(left%60).padStart(2,'0') : 'due';
-    pack.textContent=(fb.banked==null?'':fb.banked+'/35 · ')+(fb.banked===35?'Full':fb.ready_ts?'Next pack '+clock:'Reading timer');
+    const balance=fb.banked==null?'':fb.banked+'/'+(fb.capacity??'?')+' · ';
+    pack.textContent=balance+(fb.capacity && fb.banked===fb.capacity?'Full':fb.ready_ts?'Next pack '+clock:'Reading timer');
   }
 
   /* Action lock indicator under Game tile (small, dim) */

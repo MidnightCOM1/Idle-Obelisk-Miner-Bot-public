@@ -76,6 +76,7 @@ def build_state_dict():
             "gem_statistics": _get_gem_statistics() if getattr(state, 'gem_statistics_enabled', True) else {},
             "freebies": {
                 "banked": getattr(state, "freebie_banked", None),
+                "capacity": getattr(state, "freebie_capacity", None),
                 "ready_ts": getattr(state, "freebie_ready_ts", 0.0),
                 "enabled": getattr(state, 'freebies_enabled', True),
                 "claimed": getattr(state, 'freebies_claimed_count', 0),

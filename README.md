@@ -4,6 +4,17 @@
 
 # Idle Obelisk Miner Bot
 
+### Experimental Root Savegame Viewer
+
+On localhost, open **Configuration → Experimental → Root Savegame Viewer**.
+This optional page reads `Z:\data\user\0\com.checkbox.minershminer\files\save.dat`
+through an existing SSHFS mount. It never writes to the phone. You can also
+open a local file without mounting the drive. **Back up phone** saves a complete
+copy in `save/` at the repository root, independent of the working directory.
+Git ignores this folder. Keep a separate copy before removing the repository.
+Select a backup and use **Compare with phone** to see net changes.
+The standard Stats viewer uses only the in-game export and needs no root access.
+
 ### Loot-All settings
 
 On the phone profile, open **Controls → Loot-All · Settings**. Paid offers
@@ -37,6 +48,8 @@ Exports replace the phone clipboard every 30 minutes or on manual request.
 The importer requires firmware that allows the ADB shell to read the clipboard.
 It was tested on Android API 36. No root access is required.
 Use **Keep as reference** to compare future exports in the same browser and origin.
+Turning on **Changes only** without a reference saves the current export first.
+The filter shows new, changed and removed fields after the next import.
 Settings and the last validated export stay in ignored local JSON files.
 
 Automate **Idle Obelisk Miner** with Python, ADB and a browser dashboard. Collect Freebies, handle Lootbugs and Founders Bundles, save game notices, and build custom workflows with visual steps and conditions.

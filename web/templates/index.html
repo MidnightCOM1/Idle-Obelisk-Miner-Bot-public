@@ -101,6 +101,9 @@
     <div class="tab-bar">
       <div class="tab-btn active" onclick="switchTab('settings',this)">Settings</div>
       <div class="tab-btn" onclick="switchTab('workflows',this)">Workflows</div>
+      {% if request.remote_addr in ('127.0.0.1', '::1') and request.host.split(':')[0] in ('localhost', '127.0.0.1') %}
+      <button type="button" class="tab-btn" onclick="switchTab('experimental',this)">Experimental</button>
+      {% endif %}
     </div>
 
     <div class="tab-content active" id="tab-settings">
@@ -111,6 +114,14 @@
       <div style="font-size:.6rem;color:var(--text-dim);margin-top:4px">
         Saves to user_settings.json &#x2192; Restart the bot to apply settings.
       </div>
+    </div>
+
+    <div class="tab-content" id="tab-experimental">
+      <a class="btn primary" href="/save" target="_blank" rel="noopener" style="text-decoration:none">Root Savegame Viewer ↗</a>
+      <p style="font-size:.68rem;color:var(--text-dim);line-height:1.6;margin:10px 0 0">
+        Read save.dat from your rooted phone via SSHFS (Z:). Backups and comparisons stay on this PC.
+        The phone save is read-only.
+      </p>
     </div>
 
     <div class="tab-content" id="tab-workflows">

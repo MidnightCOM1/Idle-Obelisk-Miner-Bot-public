@@ -1,0 +1,27 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--base:#0c1320;--surface:#141f30;--edge:#283953;--muted:#a0b0c7;--mint:#63dfbe;--bright:#ebf3ff}
+body{margin:0;background:var(--base);color:var(--bright);font:15px/1.45 system-ui;font-variant-numeric:tabular-nums}
+main,header{width:min(1160px,94%);margin:auto}header,.line,nav,.record{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{height:76px;border-bottom:1px solid var(--edge);margin-bottom:25px}header span{font-size:12px;letter-spacing:2px;font-weight:650;color:var(--muted)}
+h1,h2,p{margin:0}h1{font-size:30px;letter-spacing:-1px}h2{font-size:17px;font-weight:600}small,p,footer,.pages{color:var(--muted);font-size:14px}
+p{margin:5px 0}a,button,summary,select,#files label{cursor:pointer}a,.gain,.panel [data-link]{color:var(--mint);text-decoration:none}
+button,summary,input,select{background:#1b2a40;border:1px solid #334661;border-radius:8px;color:inherit;padding:10px 15px;font:inherit;min-width:0;max-width:100%}
+button:disabled,option:disabled{opacity:.55;cursor:default}#backup{background:var(--mint);color:#082922;font-weight:650}#delta{border-color:var(--mint);color:var(--mint)}
+button:hover,select:hover,summary:hover,input:focus{border-color:var(--mint)}#files{position:relative}summary{list-style:none}#files div{position:absolute;z-index:4;right:0;width:210px;padding:8px;border:1px solid var(--edge);background:#172438;border-radius:10px;box-shadow:0 12px 30px #0006}
+#files button,#files label{background:none;border:0;text-align:left;width:100%;display:block;padding:10px}#files button:hover,#files label:hover{background:#223856}
+.panel,article{background:var(--surface);border:1px solid var(--edge);padding:19px;border-radius:13px}
+#toolbar{margin:19px 0 0;padding:14px 18px;font-size:14px}#backups,#q{flex:1;min-width:175px}
+nav{justify-content:flex-start;gap:24px;border-bottom:1px solid var(--edge);margin:14px 0 20px;overflow-x:auto;flex-wrap:nowrap}
+nav button,.panel [data-link]{background:none;border:0;padding:0;white-space:nowrap}nav button{padding:12px 2px;color:var(--muted);border-radius:0;border-bottom:3px solid transparent}nav button.active{border-color:var(--mint);color:var(--mint)}
+#cards,#eventCards,.pair{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}
+.pair{grid-template-columns:1fr 1fr;margin-top:18px}.pair .panel{min-width:0}article{padding:15px 19px}
+strong{font-size:24px;line-height:1.75;display:block;overflow-wrap:anywhere}strong.long{font-size:clamp(15px,1.58vw,19px);line-height:2.2}
+#eventCards{margin:12px 0 18px}.record{padding:12px 0;border-bottom:1px solid var(--edge);gap:4px}.record:last-child{border:0}.record small{font-size:13px}.panel .line:first-child{margin-bottom:10px}
+.scroll{overflow:auto;max-height:58vh}table{border-collapse:collapse;width:100%}td,th{padding:11px 12px;border-bottom:1px solid var(--edge);text-align:left}th{position:sticky;top:0;background:#1a293e;color:var(--muted);font-size:13px}
+th.num,td.num{text-align:right;white-space:nowrap}td:first-child{white-space:nowrap}tr:hover{background:#1b2b43}
+td small{font:12px monospace;display:block}#note{margin:10px 0}#note:empty,#message:empty{display:none}.pages{margin-top:14px}#message{padding:12px 0;color:var(--mint)}.loss,#message.error{color:#ffa093}
+footer{padding:21px 0;font-size:13px;overflow-wrap:anywhere}#section{max-width:350px}.panel [data-link]{font-size:13px}
+@media(max-width:980px){#cards,#eventCards{grid-template-columns:repeat(2,minmax(0,1fr))}.pair{grid-template-columns:1fr}}
+@media(max-width:660px){header span{display:none}header{margin-bottom:16px}body{font-size:14px}#backups,#section,#q{max-width:100%;flex-basis:100%}#toolbar,.panel,article{padding:12px}button,select,summary,input{padding:9px 10px}nav{gap:16px}#cards,#eventCards{gap:8px}article:has(.long){grid-column:span 2}strong{font-size:20px}#filters{align-items:stretch}.pages{font-size:12px;gap:4px}.record{font-size:13px}td,th{padding:8px 7px}}
+ 
+#live .line,#statsStatus{margin:12px 0}#live td,#live td small{white-space:normal;overflow-wrap:anywhere}#live td:last-child{text-align:right}#statsCount{color:var(--mint)}

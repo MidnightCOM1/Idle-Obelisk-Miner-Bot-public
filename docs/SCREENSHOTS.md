@@ -171,7 +171,8 @@ The tray menu can quit the process. Dashboard switches affect this session only.
 
 * Freebies checks the store and menu icons, then requires the store header, the
   Freebie Pack label and the Claim button on the same row. The store can be
-  checked before it is full. The 11-gem estimate is specific to this save.
+  checked before it is full. The bot reads capacity from the counter and
+  requires a readable decrease to confirm a claim. The 11-gem estimate is specific to this save.
 * Phone Lootbug prioritizes the banked All icon. It requires the confirmation
   prompt before a second tap. Single rewards remain manual for paid bonuses.
   The Loot-All settings in Controls allow individual Buy 1x offers only on

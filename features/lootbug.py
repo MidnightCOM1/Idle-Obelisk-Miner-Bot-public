@@ -243,7 +243,7 @@ def _buy_selected(initial, rules):
             if loot_all.panel(after) != initial:
                 return False
             remaining = loot_all.offer(after, key)
-            if option.quantity == 1 and remaining is None:
+            if option.quantity == 1 and remaining is None and loot_all.row_gone(after, key):
                 break
             if (not remaining or remaining.quantity != option.quantity - 1
                     or remaining.price != option.price):
@@ -273,11 +273,16 @@ def _handle_all(panel, opened, image=None):
                 image = _fresh_own_screen()
                 if loot_all.panel(image) != panel:
                     return False
+        rows = {}
         if image is not None:
             for key in purchases.OFFERS:
                 row = loot_all.offer(image, key)
                 if row:
+                    rows[key] = dict(quantity=row.quantity, price=row.price, total=row.total)
                     _log(f"[LOOTBUG] {key}: {row.quantity} x {row.price} = {row.total} gems")
+        if opened and panel[1] and _thread_started:
+            from features.reward_history import track
+            track(looted=panel[1], rows=rows)
         rules = purchases.current()
         if opened and rules["selected"] and _all_active():
             _buy_selected(panel, rules)

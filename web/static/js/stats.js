@@ -32,9 +32,12 @@ function stickerDetails(cell, sticker, count) {
 
 const storageKey = 'iom.stats.reference.v1';
 let current, reference, busy = false;
-try { reference = JSON.parse(localStorage.getItem(storageKey)); } catch {}
+try {
+  const saved = JSON.parse(localStorage.getItem(storageKey));
+  if (saved?.stats && Number.isFinite(saved.exported)) reference = saved;
+} catch {}
 const format = v => typeof v === 'boolean' ? (v ? 'Yes' : 'No') :
-  v == null ? 'â€”' : v.toLocaleString('en-US', {maximumSignificantDigits:12});
+  v == null ? '—' : v.toLocaleString('en-US', {maximumSignificantDigits:12});
 const title = k => k.replaceAll('_',' ').replace(/\b[a-z]/g, c => c.toUpperCase());
 
 function add(parent, tag, text, cls='') {
@@ -64,9 +67,10 @@ function fields(data) {
 function render() {
   const base = reference?.stats ? new Map(fields(reference).map(r=>[r.key,r.value])) : null;
   document.body.classList.toggle('comparing', !!base);
-  $('changes').disabled = !base;
+  $('changes').disabled = !current;
+  $('changes-hint').hidden = !!base;
   if (base) {
-    $('reference').textContent = reference.version+' Â· '+stamp(reference.exported)+' Â· Stored in this browser';
+    $('reference').textContent = reference.version+' · '+stamp(reference.exported)+' · Stored in this browser';
     $('keep').textContent = 'Replace reference';
   }
   if (!current) return;
@@ -75,6 +79,12 @@ function render() {
   const body = $('rows');
   body.replaceChildren();
   const all = fields(current);
+  if (base) {
+    const keys = new Set(all.map(row=>row.key));
+    for (const row of fields(reference)) {
+      if (!keys.has(row.key)) all.push({...row, value:undefined});
+    }
+  }
   for (const {key,name,value,group:g,sticker} of all) {
     const old = base?.get(key);
     if ((group && g!==group) || ![key,name,sticker?.effect,sticker?.unlock].join(' ').toLowerCase().includes(q)) continue;
@@ -87,31 +97,36 @@ function render() {
     add(row,'td',format(value));
     if (base) {
       const d = typeof old==='number' && typeof value==='number' ? value-old : null;
-      const change = d===null ? (old===undefined?'New':old===value?'â€”':'Changed') :
+      const change = d===null ? (old===undefined?'New':value===undefined?'Removed':old===value?'—':'Changed') :
         (d>0?'+':'')+format(d);
       add(row,'td',change,d>0?'gain':d<0?'loss':'');
     }
   }
   $('count').textContent = body.childElementCount+' / '+all.length;
   $('empty').hidden = !!body.childElementCount;
-  $('empty').textContent = 'No matching stats.';
+  $('empty').textContent = $('changes').checked && base
+    ? (current.exported===reference.exported
+      ? 'This export is the reference. Changes will appear after the next import.'
+      : 'No changes match the current filters.')
+    : 'No matching stats.';
 }
 
 function update(data) {
   current = data;
-  $('date').textContent = data.version+' Â· '+stamp(data.exported)+' Â· '+Object.keys(data.stats).length+' stats';
+  $('date').textContent = data.version+' · '+stamp(data.exported)+' · '+Object.keys(data.stats).length+' stats';
   $('cards').replaceChildren();
   for (const [key,label] of Object.entries({obelisk_level:'Obelisk level',current_floor:'Floor',
     game_speed_multi:'Game speed',bomb_capacity:'Bomb capacity',freebie_bank_cap:'Freebie capacity'})) {
     if (data.stats[key] == null) continue;
     const tile = add($('cards'),'article','');
     add(tile,'small',label);
-    add(tile,'strong',format(data.stats[key])+(key==='game_speed_multi'?'Ã—':''));
+    add(tile,'strong',format(data.stats[key])+(key==='game_speed_multi'?'×':''));
   }
   const old = $('group').value || (!$('group').options.length && location.hash === '#stickers' ? 'stickers' : '');
   $('group').replaceChildren(new Option('All groups',''));
-  for (const g of new Set(fields(data).map(r=>r.group))) $('group').add(new Option(title(g),g));
-  $('group').value = old;
+  const groups = new Set([...fields(data), ...(reference ? fields(reference) : [])].map(r=>r.group));
+  for (const g of groups) $('group').add(new Option(title(g),g));
+  $('group').value = groups.has(old) ? old : '';
   render();
 }
 
@@ -124,27 +139,35 @@ async function refresh(manual=false) {
     if (!response.ok) throw Error();
     const {data,status,due,enabled} = await response.json();
     $('status').textContent = (manual && enabled?'Export requested':status) +
-      (enabled && !manual && due>Date.now()/1000?' Â· Next check '+stamp(due):'');
+      (enabled && !manual && due>Date.now()/1000?' · Next check '+stamp(due):'');
     $('export').disabled = !enabled || status==='Exporting' || manual;
     if (data.stats && current?.exported!==data.exported) update(data);
     $('keep').disabled = !current || current.exported===reference?.exported;
   } catch {
-    $('status').textContent = 'Connection unavailable. Retryingâ€¦';
+    $('status').textContent = 'Connection unavailable. Retrying…';
     $('export').disabled = true;
   } finally { busy = false; }
 }
 
-$('keep').onclick = () => {
+function keepReference(filter = false) {
   if (!current || (reference && !confirm('Replace your reference with the latest game export?'))) return;
   try {
     localStorage.setItem(storageKey,JSON.stringify(current));
     reference = current;
     $('keep').disabled = true;
+    $('changes').checked = filter;
+    update(current);
+  } catch {
     $('changes').checked = false;
-    render();
-  } catch { $('reference').textContent = 'Browser storage unavailable.'; }
+    $('reference').textContent = 'Browser storage unavailable. Could not save a reference.';
+  }
+}
+$('keep').onclick = () => keepReference();
+$('changes').oninput = () => {
+  if ($('changes').checked && !reference) keepReference(true);
+  else render();
 };
 $('export').onclick = () => refresh(true);
-for (const id of ['query','group','changes']) $(id).oninput = render;
+for (const id of ['query','group']) $(id).oninput = render;
 refresh();
 setInterval(()=>{if (!document.hidden) refresh();},5000);

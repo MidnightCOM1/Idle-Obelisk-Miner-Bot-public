@@ -11,18 +11,14 @@ OFFERS = {
     "speed": ("Game Speed 2x", 15),
     "vein": ("Vein Spawn Rate 3x", 15),
     "fish": ("Fishing Ticks +19", 35),
-}
-# Display-only catalog. Keep these out of OFFERS until both the icon and
-# the English label have been verified on the phone's paid rows.
-MANUAL_OFFERS = {
     "items": ("Item Chests", 15),
     "relic": ("Relic Chest", 15),
-    "cherry": ("Cherry Charges", 15),
-    "bomb": ("Bomb Recharge 10x", 15),
     "stars": ("Star Spawn Rate 2x", 25),
     "catch": ("Auto-Catch 100%", 25),
     "archaeology": ("Archaeology Banked Seconds", 25),
 }
+# Keep unverified offers out of the purchasing allowlist.
+MANUAL_OFFERS = {"cherry": ("Cherry Charges", 15), "bomb": ("Bomb Recharge 10x", 15)}
 _lock = threading.RLock()
 
 

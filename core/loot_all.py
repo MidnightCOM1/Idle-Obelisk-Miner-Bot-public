@@ -13,7 +13,8 @@ def hit(img, key, box, threshold=.95):
 def target(img):
     if img is None or img.shape != (1872, 864):
         return None
-    btn = hit(img, "button", (78, 195, 175, 1720))
+    area = (78, 195, 175, 1720)
+    btn = hit(img, "button", area) or hit(img, "button_wide", area)
     if not btn:
         return None
     x, y = btn
@@ -28,7 +29,8 @@ def target(img):
         return None
     if find_template(img, "freebie/phone_close.png", (455,1728,630,1832), .90)["found"]:
         return None
-    again = hit(img, "again", (x+20, y-16, x+340, y+16), .91)
+    prompt = (x+20, y-16, x+340, y+16)
+    again = hit(img, "again", prompt, .91) or hit(img, "again_wide", prompt, .95)
     return x, y, bool(again)
 
 
@@ -61,7 +63,7 @@ def _amount(img, y, left, right, *, gems=False):
     strip = img[y-19:y+19, left:right]
     contours = cv2.findContours((strip > 120).astype("uint8"),
                                cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
-    boxes = sorted(cv2.boundingRect(c) for c in contours)
+    boxes = sorted(box for box in map(cv2.boundingRect, contours) if max(box[2:]) > 2)
     if len(boxes) < 2:
         return None
     if gems:
@@ -77,10 +79,24 @@ def _amount(img, y, left, right, *, gems=False):
             return None
     if any(not (7 <= w <= 12 and 17 <= h <= 21) for _, _, w, h in boxes):
         return None
+    # Red buttons have a brighter background than the original gray templates.
+    # Binarize only the digits. Keep the gem icon out of the digit classifier.
+    if gems:
+        strip = cv2.threshold(strip[:, boxes[0][0]:], 145, 255, cv2.THRESH_BINARY)[1]
     value = number(strip, (1, 2, 3) if gems else (1, 2))
     if value and len(str(value)) == len(boxes):
         return value
     return None
+
+
+def row_gone(img, key):
+    """Missing price OCR alone cannot confirm the last unit was bought."""
+    header = hit(img, "column", (505, 545, 650, 1140), .98)
+    if not header:
+        return False
+    top = header[1] + 24
+    return not (hit(img, key + "_icon", (88, top, 168, 1620), .90)
+                or hit(img, key, (222, top, 518, 1620), .90))
 
 
 def offer(img, key):
@@ -91,11 +107,11 @@ def offer(img, key):
     if not column or abs(column[0]-579)>2:
         return None
     top = column[1]+24
-    icon = hit(img, key+"_icon", (88,top,168,1620), .98)
+    icon = hit(img, key+"_icon", (88,top,168,1620), .96)
     if not icon:
         return None
     y = icon[1]
-    if not hit(img, key, (222,y-40,518,y+31), .98):
+    if not hit(img, key, (222,y-40,518,y+31), .96):
         return None
     bulk = hit(img, "total", (644,column[1]-30,790,column[1]+30), .96)
     if not bulk or abs(bulk[0]-716)>2 or abs(bulk[1]-column[1])>3:

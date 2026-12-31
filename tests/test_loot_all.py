@@ -110,6 +110,15 @@ class LootAllTests(unittest.TestCase):
         self.assertIsNone(vision.offer(img, "ore"))
         self.assertIsNone(vision.offer(dialog()//2, "ore"))
 
+    def test_unreadable_price_is_not_a_sold_row(self):
+        img = dialog()
+        obscured = img.copy()
+        obscured[900:950,535:623] = 0
+        data = rules.save(50, {"ore":13})
+        self.stub(bot, "_fresh_own_screen", side_effect=[img,img,obscured])
+        self.assertFalse(bot._buy_selected(vision.panel(img), data))
+        self.tap.assert_called_once()
+
     def test_multiple_units_require_decrement(self):
         a,b,c = dialog(3),dialog(2),dialog()
         empty = dialog()
@@ -178,7 +187,7 @@ class LootAllTests(unittest.TestCase):
         client = app.test_client()
         path = "/api/loot-all"
         data = client.get(path).json
-        self.assertEqual(len(data["manual"]), 7)
+        self.assertEqual(set(data["manual"]), {"bomb", "cherry"})
         self.assertFalse(set(data["manual"]) & set(data["offers"]))
         for key in data["manual"]:
             response = client.post(path, headers={"X-Loot-All":"settings"},
