@@ -18,6 +18,15 @@ Detection primarily uses OpenCV template matching within fixed regions of
 interest (ROIs), without an OCR library. Levels are assembled from digit
 templates; Rainbow Floors are detected using HSV values and hue distribution.
 
+## Android companion
+
+The optional [Companion](../companion/README.md) runs independently from
+the bot and the web dashboard. Android MediaProjection requires explicit
+user consent. GameVision samples the shared portrait window on-device.
+The standalone Python monitor reads status over an ADB forward. No
+Companion signal authorizes bot actions or replaces verified screenshots.
+Tests under companion/tests use loopback sockets and mocked ADB calls.
+
 ## Architecture and Module Dependencies
 
 | Component | Responsibilities and Main Connections |

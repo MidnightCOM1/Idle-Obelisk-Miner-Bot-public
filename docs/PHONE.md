@@ -4,6 +4,9 @@
 
 [Connect a phone](#connect-a-phone) · [Stats viewer](#stats-viewer) · [Loot-All settings](#loot-all-settings) · [Experimental tools](#experimental-tools)
 
+The optional [IOM Companion](../companion/README.md) shows on-device
+recognition results in a USB monitor for Android 14 and later.
+
 ## Connect a phone
 
 > [!WARNING]
