@@ -78,7 +78,60 @@ function setStatusMarkup(element, html){
   statusMarkup.set(element,html);
 }
 
+function updateActionQueue(queue) {
+  const card=document.getElementById('card-queue');
+  if(!card)return;
+  card.hidden=!queue;
+  if(!queue)return;
+  const {active,waiting=[],scheduled=[],paused}=queue;
+  const list=document.getElementById('queue-rows');
+  const summary=document.getElementById('queue-summary');
+  const clock=seconds=>seconds<60?Math.ceil(seconds)+'s':fmtSec(Math.ceil(seconds));
+  const eta=(seconds,queued)=>{
+    if(paused)return 'Paused';
+    if(!Number.isFinite(seconds))return queued?'Waiting':'No ETA';
+    if(seconds<=0)return queued?'Ready':'Due';
+    return (queued?'Est. start in ':'Due in ')+clock(seconds);
+  };
+  let index=0;
+  function row(kind,state,label,time){
+    let node=list.children[index++];
+    if(!node){
+      node=document.createElement('li');
+      for(let i=0;i<3;i++)node.append(document.createElement('span'));
+      list.append(node);
+    }
+    if(node.dataset.kind!==kind)node.dataset.kind=kind;
+    for(const [i,text] of [state,label,time].entries()){
+      if(node.children[i].textContent!==text)node.children[i].textContent=text;
+    }
+    if(node.children[1].title!==label)node.children[1].title=label;
+  }
+  const count=waiting.length;
+  const caption=paused?'Paused':count?count+' waiting':active?'In progress':'Idle';
+  if(summary.textContent!==caption)summary.textContent=caption;
+  if(active){
+    const elapsed=clock(Math.floor(active.elapsed_s))+' elapsed';
+    const remaining=active.overdue?'Past estimate':Number.isFinite(active.remaining_s)
+      ?'Est. '+clock(active.remaining_s)+' left':'';
+    row(active.overdue?'late':'active',paused?'Finishing':'Running',active.label,
+      remaining?elapsed+' · '+remaining:elapsed);
+  }
+  waiting.forEach((item,i)=>{
+    const waited=item.wait_s>=1?clock(Math.floor(item.wait_s))+' waited · ':'';
+    row('waiting',i?'Queued '+(i+1):'Next',item.label,waited+eta(item.eta_s,true));
+  });
+  // Only scheduled checks are sorted. Queue order belongs to the scheduler.
+  const due=item=>Number.isFinite(item.eta_s)?item.eta_s:Infinity;
+  for(const item of [...scheduled].sort((a,b)=>due(a)-due(b))){
+    row('scheduled','Scheduled',item.label,eta(item.eta_s,false));
+  }
+  if(!index)row('empty',paused?'Paused':'Idle','No upcoming actions','');
+  while(list.children.length>index)list.lastElementChild.remove();
+}
+
 function updateStatus(d) {
+  updateActionQueue(d.action_queue);
   const reloadEl = document.getElementById('workflow-reload-status');
   if(reloadEl){
     const status = d.workflows_reload_status;

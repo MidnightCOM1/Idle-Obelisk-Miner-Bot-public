@@ -69,9 +69,11 @@ lazy imports to avoid circular imports. Level detection writes
   the phase; cancelled or older activation scans cannot reset it.
   Restart or reactivation resets to FIRST. The countdown uses the chosen
   delay; game-absent retries remain capped at 30 seconds. Freebies still waits
-  for the shared action lock. Logs show startup intervals, FIRST on activation,
+  for the shared action lock. The planner uses a separate same-frame bank
+  and clock observation. It expires on the next due pack or claim attempt.
+  Logs show startup intervals, FIRST on activation,
   transitions to FIRST after icon misses and to SLOW after detection,
-  action-lock waits and next-check delay,
+  next-check delay,
   mode and reason (`ok`, `no_game`), routed via `FREEBIES_LOG_LEVEL` (default
   TXT, file only). On the phone, an unreadable bank digit gets up to three
   additional binarizations with the same glyph confidence limits and digit
@@ -310,8 +312,12 @@ rationale is not documented:
   without game access. The dashboard editor tests cover rendering and saving
   the new controls. Real-game registration of the varied holds is unverified.
 - Feature workers are daemon threads. Game actions normally coordinate through
-  `state.ingame_action_lock`; pure detection does not need this lock. Freebies
-  waits for it; Lootbugs and Workflows postpone if it is busy.
+  `core/action_queue.py`. Freebies, Lootbugs, Founders, Notices, Stats export
+  and normal workflows wait in FIFO order for `state.ingame_action_lock`.
+  Only the head attempts acquisition after release. Pause and activation
+  checks cancel stale requests. Read-only detection can run independently.
+  The state builder publishes active and waiting tickets plus timer deadlines.
+  Busy retry settings cover unexpected contention outside the queue.
 - Workflows run serially and normally hold the lock for the full flow, including
   subworkflows. `ignore_action_lock` is an existing intentional exception that
   allows interaction with other features.
@@ -502,8 +508,28 @@ for formulas and limits. Obelisk and Black Hole models live in
 `web/static/js/obelisk.js`. World monument budgets and World 4 quests use `worlds.js` and
 `world-view.js`. The latter also draws the research budget from
 `vein-research.js` and links to the yield estimates in `resource-view.js`.
+Offline banks in `resource-view.js` uses `Farm.away` for one absence.
+It shares the real-hour and speed inputs. Optional progress import fills
+both bank counts, the two distinct timers and Founder status. Visible
+Lootbugs and the Freebie tick multiplier stay manual.
+Dig time bank reads the shared hours, Overnight membership fallback and
+Founder Lounge inputs. `Dig.bank` models credited time and active update
+batches. `Dig.supplyBank` uses the full Founder cycle distribution.
+The existing opt-in progress import fills banked seconds, unlock status,
+membership and batch size. Disabling it restores the manual scenario.
+Dig stamina in `dig-view.js` reuses Dig blocks scenario values. Its
+manual stamina budget is distinct from banked archaeology attacks.
+`Dig.strike` models nested critical hits and `Dig.route` compares
+whole-block combinations under the weakest possible damage roll.
+No new save fields are read.
+All 16 pet quests have linked previews. Dwarf uses regular upgrade gates,
+Rabbit uses the contract counter before the planned batch, Happy-Bot uses
+Prestige levels and Dino reads the stage and planned clears in Dig blocks.
+Axolotl shares chestMeters and Rhino shares essenceScenario. These
+previews assume the required skin for locked pets at current stat values.
 Pet quest forecasts in `pet-quests.js` read Mining, Vein zones and
 Lootfrogs inputs. Each pet has an independent hourly override.
+Totem shares refillScenario with Fuel coverage. Mr Nibbles shares Models.angler with the Angler drone calculator. Both use the linked scenario without a separate save read.
 Crab, Whale and Starfish previews share the Bomb banks and Stars
 session models. Their forecasts use the selected scenario duration.
 Mining, Vein zones and Upgrade impact share the Void portal branches

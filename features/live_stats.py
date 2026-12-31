@@ -9,6 +9,7 @@ import threading
 import time
 
 from config import app_state as state, settings
+from core.action_queue import actions
 from core import adb_helper as bridge, bot_pause
 from core.file_logger import bot_log
 from core.scroll import scroll_up
@@ -158,12 +159,14 @@ def request_export():
 def _worker():
     global _status, _due
     _due = latest().get("exported", 0) + INTERVAL
+    state.live_stats_next_check_ts = _due
     while True:
         if not bot_pause.begin_cycle():
             continue
         if time.time() < _due and not _wake.wait(1):
             continue
-        if bot_pause.interrupted() or not state.ingame_action_lock.acquire(timeout=1):
+        if not actions.acquire(state.ingame_action_lock, "live_stats"):
+            time.sleep(.25)
             continue
         try:
             if bot_pause.interrupted():
@@ -184,7 +187,8 @@ def _worker():
             _due = time.time() + 180
             bot_log(f"[STATS] Retry in 3 minutes ({type(exc).__name__})")
         finally:
-            state.ingame_action_lock.release()
+            state.live_stats_next_check_ts = _due
+            actions.release(state.ingame_action_lock)
 
 
 def start():

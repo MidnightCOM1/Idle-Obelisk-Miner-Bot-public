@@ -11,9 +11,10 @@ cfg = None
 # ========= In-game action lock =========
 # Acquired by any feature that is about to perform real ingame interaction
 # (taps, scrolls). Pure detection / screenshotting does NOT need the lock.
-# Features should prefer non-blocking acquire and reschedule themselves if
-# the lock is held by another feature.
+# Use core.action_queue.actions for FIFO admission and release.
 ingame_action_lock = threading.Lock()
+live_stats_next_check_ts = 0.0
+freebie_observation = None  # One complete phone reading for planner scenarios.
 
 # ========= Game State =========
 game_running = False

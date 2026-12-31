@@ -205,11 +205,68 @@ compute expected outcomes. They do not predict the next random draw.
   A five-roll jackpot adds four loot rolls. For refresh probability r and
   Stonks chance p, mean claims from N consumed packs are N/(1−r). The chance
   to miss one Stonks type through one pack is (1−p)(1−r)/(1−r(1−p)).
-  Projections assume constant speed, a fresh cooldown and independent attempts.
+  Projections assume constant speed and independent attempts. Leave **Next pack
+  in (s)** blank for average rates and a fresh cooldown. Enter real seconds
+  to count whole arrivals, including an arrival exactly at the horizon.
+  **Use bot reading** copies a single phone observation from the running bot.
+  It requires the counter, capacity and clock from one frame and matching
+  exported capacity. The bot subtracts elapsed time and rejects expired
+  readings. This snapshot stays fixed until you edit or replace it. The
+  selected speed affects subsequent intervals. No save access is needed.
+  Open **Rewards → Stonks odds & time to first hit** for one reward type at
+  a time. Super includes Ultra. Multiply the nested chances to get p for each
+  tier. With D = 1−r+rp, the probability of exactly one hit from a single
+  consumed pack is (1−r)p/D². For N packs, multiply by N and the probability
+  that the other N−1 packs all miss. The 50% and 90% targets use the first
+  whole pack count reaching each threshold. Time excludes packs already
+  banked. With collection off, targets above capacity require another visit.
 - `controllerLootbugUi_Step_0` (0x2695788) applies the spawn rate to the
   1,200-second interval. A bank slot holds one spawn event. The triple roll
   in `_spawnlootbug` occurs on release. The overflow estimate assumes all
   on-screen slots are occupied.
+- **Farming → Loot-All forecast** compares a single bulk opening now and
+  after the selected online hours. Count visible golden bugs as part of the
+  visible total. Enter elapsed game seconds since the last spawn. The next
+  event takes (1,200 / spawn rate − elapsed) / game speed real seconds.
+  The timer assumes occupied screen slots and no collection during the wait.
+  Use Offline banks for time away from the game.
+- In Android 2.2.66 the UI calls `funOpenAllLootbug` at 0x269525c.
+  The bank contributes B + 2 × partialRound(B × triple chance) bugs
+  (0x203b704–0x203b8f8). For example, 16 events at 35% give five extra
+  pairs with 40% probability or six pairs with 60% probability. Visible
+  bugs are added once. The bulk action preserves the visible gold count
+  and tests additional bugs for gold (0x203ba94–0x203be9c). With no visible
+  gold, weight the chance 1 − (1 − gold rate)^N by each possible bank
+  outcome N. The target uses the first attainable bank size at or above
+  the current count. Each bug contributes a free roll. Golden bugs also
+  grant a premium roll at no cost (0x203bf44–0x203c190). The forecast
+  counts rolls before grouping and sends no purchase requests.
+- **Show reward odds for** switches between free rewards, premium rewards
+  granted by a golden bug and paid offers. Expand **Reward assumptions**
+  to set Archaeology, Fishing and the auto-catch rate before buffs.
+  The example assumes both activities are active. A temporary auto-catch
+  buff can make the exported rate unsuitable. Override it when needed.
+  `funLootBugRoll` (0x2038e40) builds separate weighted lists. Fishing
+  removes paid Cherry charges and reduces the item chest weight by four.
+  With the Telescope unlocked, auto-catch of at least 75% moves ten weight
+  points to Stars in each pool and removes Auto-catch. Estimates normalize
+  the active weights and treat rolls as independent. For a premium reward
+  of probability p, a banked bug has chance gp of granting it for free and
+  (1−g)p of offering it for gems, where g is the golden probability.
+  Visible bugs already have their golden status. The price comparison
+  applies the exported discount per offer and assumes every matching
+  offer is bought. It does not change automatic purchase settings.
+- **Gem budget** compares one opening now with one opening after the wait.
+  Enter a whole number of gems and select the offers you would buy.
+  The example starts with 500 gems and all eligible offers selected.
+  Each non-golden visible bug adds one random price. Excluded offers
+  cost zero. Each banked bug also has a chance to be golden and cost zero.
+  The calculator combines these price distributions and weights both
+  possible batch sizes. The 90% and 95% reserves are the smallest budgets
+  covering that share of openings. **Mean gap when short** averages only
+  openings over budget. The maximum uses the highest eligible selected
+  price for every possible paid roll. The calculation accepts up to 1,000
+  bugs in one opening. Changes stay in this tab and never set purchase limits.
 - `funLootbugSetupLootArrays` (0x268dba4), `_lootbugLoot` (0x20359a8)
   and `funLootbugGetGemPrice` (0x2038bec) supply reward units, partial
   rounding and per-unit discounts. An expected 19.1664 ticks means 19 or
@@ -315,7 +372,19 @@ The rate is measured in credited clears per real hour, with boosts included.
   tiers and rounds each outcome. The estimate uses the mean hit at a constant
   attack speed. Coverage bounds use only possible nested critical outcomes
   and assume uninterrupted whole attacks. The damage target searches for the lowest base damage that
-  covers the selected HP within whole attacks at that mean. Bomb stock is a separate unarmored scenario based on
+  covers the selected HP within whole attacks at that mean.
+- **Victory odds** in Combat and Obelisk roadmap checks the best and weakest
+  possible hits against the full timer. The two base damage targets use
+  the same armor and per-hit rounding as the mean target. A best-roll
+  win may require exceptionally unlikely outcomes. For two distinct hit
+  values, the chance uses the binomial tail for the required number of
+  stronger hits. For more outcomes, 16,384 repeatable simulated fights
+  sample counts from conditional binomial distributions. The 95% Wilson
+  interval covers sampling noise only. The model assumes independent
+  rolls, constant boosts and uninterrupted attacks. At over 100,000
+  attacks only deterministic verdicts and damage thresholds are shown.
+  The estimates exclude input delays and do not initiate a fight.
+- Bomb stock is a separate unarmored scenario based on
   `funBombAttackTest` (0x1b7acf0). Fire All has separate handling.
 - `funRollRocks` and `funClickRock` (34300652–34354072) roll Golden
   separately from Rainbow floors. Galactic follows Rainbow and Prismatic
@@ -359,6 +428,17 @@ The rate is measured in credited clears per real hour, with boosts included.
   The next successful non-Cherry action spends the shared pool
   (0x1b82614–0x1b826f0). Enter it manually or use the optional import
   of `single_vars.bombCherryCount`. Both forecasts ignore action delays.
+- **Fire All now** and **Fire All after** compare isolated volleys of the
+  selected bomb before and after natural recharge. Both use the same starting
+  Cherry pool. No earlier rotation is assumed. The game rounds fractional
+  uses before adding Cherry charges. It then splits the remaining group by
+  critical, Super, Ultra and Omega chances in order (0x1b82950–0x1b83220).
+  The calculator follows both possible counts at each split and reports
+  exclusive tier counts. Fractional rolls use 10,000 steps (0x1f5ce5c,
+  0x1f5ce9c and 0x1f5cf28). The payout rows show Gem rewards, newly generated
+  Cherry charges, Battery increases before the capacity multiplier, or
+  D20 charges before allocation and receiving bank limits. These are
+  modeled rolls, independent of rock HP and actual damage dealt.
 - **With refills** compares the natural baseline with a mean projection.
   `fireAllBombs` gives Battery 0.001 expected increases per effective use
   (0x1b7f6dc) and distributes twice the uses (0x1b820c0). Each increase
@@ -449,6 +529,24 @@ The rate is measured in credited clears per real hour, with boosts included.
   bonuses and no purchases until all costs are covered. Actual completion
   times vary. Enter stock manually or use the Experimental progress import.
   Fishing upgrades links directly to the matching plan.
+- **Activities → Offline fishing** compares the power entered for each
+  open dock with a fixed assignment maximizing the fish expected during
+  one absence. It uses the same caps as Overnight. Enter meter progress
+  below each threshold, reserve drones and select fisher availability.
+  The optional progress import fills meter ticks, current dock power,
+  fishing status, Founder status and Angler fuel. With zero power entered
+  the page still recommends an assignment. The recommendation respects
+  the available fleet even if the entered power assumes a larger fleet.
+- The offline handler (0x272be54–0x272c970) uses real seconds × 60
+  divided by tick speed for natural ticks. Angler uses twice the elapsed
+  game seconds divided by cooldown. Fueled time contributes another
+  (grade + 1) / 16 ticks per cooldown. Select the loadout, grade and suit
+  level in Angler drone. Its online cooldown progress and random bonus
+  are separate. The offline preview floors natural and drone totals
+  separately before applying the mean 2×, 3× and 5× multipliers. It
+  weights both possible whole tick counts when estimating dock fills.
+  This models one aggregate period at fixed stats. The game can round
+  at multiple time boundaries, and boosts can expire during an absence.
 - Natural fishing ticks advance by dt × 60 / statGameSpeed in
   controllerFishing_Step_0 (0x25f8c3c–0x25f8c94). The scaled delta time
   already includes game speed. Production, Fishing, Dock allocation, Fish
@@ -460,6 +558,25 @@ The rate is measured in credited clears per real hour, with boosts included.
   Enter only eligible clears. Variant yield assumes independent rolls.
   `objStar_Step_0` and `objSuperStar_Step_0` apply the Novagiant bonus
   when Supernova and Supergiant occur together.
+- **Farming → Offline banks** estimates one absence. Enter both bank
+  counts, the Freebie countdown and elapsed Lootbug time in game seconds.
+  The optional progress import fills these from the mounted save.
+  Confirm whether a Lootbug is visible. Founder -1 follows Overnight.
+  The model holds speed and bonuses constant for the credited time.
+  Temporary buffs and the game's simulation steps can shift the result.
+- The offline handler accumulates game seconds times the spawn rate
+  (0x272cbf8) and the separate Freebie tick multiplier (0x272cdfc).
+  The multiplier starts at 1 (0x2151d68). The normal export provides
+  the pack cooldown and omits the multiplier. Full pack periods credit
+  the bank first (0x2731674–0x2731820). The remainder reduces the
+  previous countdown to a minimum of zero. A full bank resets it.
+  The reward estimate assumes subsequent collection of all banked packs.
+- One whole Lootbug interval can spawn directly on an empty screen
+  (0x2731bfc). Remaining intervals and any event from the prior counter
+  fill the bank (0x2731d40–0x273217c). If the bank is already full,
+  prior elapsed time can cause an earlier overflow before the direct
+  spawn becomes available. The safe duration stops before the first
+  possible loss or at the offline cap. No timer or collection is started.
 - `controllerOfflineNew_Other_62` (0x273a064) caps elapsed time at 12 or
   24 hours. `funUpdateBank` applies 0.92 to ore and bar output and 0.85 to
   stars and veins. Use the combined ore and bar factor for transmuted bars.
@@ -867,6 +984,36 @@ Catches differ from spawn events in Contracts & chests.
   assumes every eligible spawn is caught. These previews require skin B
   to earn XP and use the selected scenario hours. They do not extrapolate
   starting bomb balances into a repeatable hourly rate.
+- Pet quests links to the scenario used for each pet. For Rabbit, set the
+  previous contract count and the planned batch in Contracts & chests.
+  The first eligible completion takes the counter from 749 to 750
+  (0x1bdfa20). Happy-Bot counts levels reached from 225 (0x1e95200).
+  Prestige sets the start and goal. Extra cycles assume the current
+  level cap remains fixed and each run starts below 225.
+- Dino checks the stage before advancing (0x23d18a0). Dig blocks uses
+  consecutive clears starting at the selected stage. Dwarf counts
+  purchases at upgrade ID 33 or higher (0x2ba3aac). Upgrades estimates
+  remaining room under current caps, without checking affordability
+  or predicting future cap increases.
+- Axolotl receives the quantity of relic chests awarded (0x1ebd63c,
+  0x1ebe074). Chest meters supplies the fills and double chance. Rhino
+  earns one XP on a shiny brittle spawn (0x22ccb1c). Essence mines
+  uses the selected mine and natural spawn count, assuming independent
+  rolls. Both estimates hold chances constant even if a rank changes.
+  The previews assume skin B at the current stats. Acquiring a skin
+  or unlocking a mine may change the inputs. Refresh after doing so.
+- Angler drone uses suit 9 (array index 8). Its cooldown is 1140 minus
+  40 game seconds per level (funGetDroneCooldown, 0x200fdc8). Enter the
+  time already spent in the current cycle. While equipped it banks two
+  ticks per activation. With fuel a 1% roll adds six times (grade + 1).
+  The target probability uses independent rolls at a fixed fuel status.
+  Mr Nibbles receives one XP per banked tick with skin B (0x288ee88).
+  Ordinary fishing cycles are separate.
+- Totem earns one XP per refill with skin B, including saved fuel.
+  Both tap and hold handlers credit the selected batch of 1, 10 or 100
+  (0xe768a0 and 0xe83464 for single refills). Fuel coverage models
+  individual refills and shows the no-save result up to the first
+  shortage alongside the fully supplied session.
 - `funArchGetXpForLevelX` (0x23b3488) uses ceil(10 × 1.2^level).
   `funArchCheckForLevelUp` requests the next level. Each level is rounded
   separately. The skill comparison uses the five base attributes in
@@ -894,6 +1041,44 @@ Catches differ from spawn events in Contracts & chests.
   cards use the non-contiguous order at 35235216. The local card
   bonus reduces HP and raises both rewards. Enter remaining applicable
   multipliers separately. Hit counts assume constant damage minus armor.
+- **Dig time bank** compares two separate scenarios over the shared
+  real hours. Start with current banked seconds and a target balance.
+  The in-game stats export omits the bank. Enter the balance manually
+  or use the optional progress import. Founder set to -1 follows the
+  Overnight checkbox. Set 0 or 1 to override the offline cap.
+- Once Archaeology starts, the offline handler adds the credited
+  offline seconds to the existing bank (0x272930c and 0x2729590).
+  The 12 or 24 hour cap applies to each absence. Multiple sessions
+  assume no spending between them. The controller takes up to 60
+  seconds per eligible update, or one in processing state 1, adding
+  60 attack-counter frames per second consumed (0x23fdb1c–0x23fdccc).
+  The update rate is an assumption. Processing time excludes delays,
+  pauses and attack resolution. These seconds are separate from stamina.
+- Online supply drops use the VIP points, timer and highest dig stage
+  in Founder Lounge. No offline credit is added to this alternative.
+  `funGetArchTicks` rounds the reward into the same bank (0x1ebc548).
+  For up to 300 cycles the planner combines the double and triple rolls
+  with independent Golden rolls for each drop. It reports the mean,
+  upper median, the largest gain reached with at least 90% probability
+  and the chance to reach the target before spending banked time.
+- **Dig stamina** uses the stage, tier, final damage before armor,
+  multipliers and cards from Dig blocks. Enter current stamina, flat
+  penetration, conditional critical chances, damage factors and the
+  counts of reachable, full-health blocks of that tier. A factor of 2
+  doubles damage. Stamina is separate from banked offline attacks.
+  The ordinary controller attack subtracts armor after penetration
+  (0x23fead4–0x23feb48), rolls critical, super and ultra in sequence,
+  rounds after multiplication (0x23ff648) and spends one stamina
+  (0x2401084). The preview excludes instant kills, crosshairs, special
+  attacks, temporary effects and stamina recovery.
+- Choose XP or one fragment rarity. The plan compares combinations
+  of up to 40 blocks and budgets for the weakest possible hit. Fragment
+  ties favor XP, then lower cost. Combinations assume free target choice
+  without movement or path constraints. One- and two-hit odds include
+  all three critical tiers. Mean hits use the expected remaining attacks
+  after each possible hit, including overkill and zero-damage rolls.
+  Above 100,000 distinct HP steps after scaling, the mean is omitted
+  for variable damage. The conservative plan remains available.
 - `training_get_stats` (0x1c23850) and `training_get_cost` (0x1d494bc)
   give 39 Christmas training rows and rounded base × growth^level costs.
   Eight rows require Corrupted mode. The override in struct 540 raises

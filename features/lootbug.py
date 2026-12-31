@@ -7,9 +7,7 @@ Phone mode handles free rewards and opt-in Loot-All offers separately.
 Emulator flow:
     1. Wait LOOTBUG_CHECK_INTERVAL_S +/- LOOTBUG_INTERVAL_VARIANCE_PCT between scans.
     2. Skip the tick if the game isn't running.
-    3. Try to acquire the global ingame_action_lock (non-blocking). If another
-       feature is currently performing taps/scrolls, postpone — retry after
-       LOOTBUG_BUSY_RETRY_S.
+    3. Queue for exclusive game input and recheck Founders priority.
     4. Reuse temp/game_scr.png if younger than LOOTBUG_SCREEN_REUSE_AGE_S.
        Otherwise pull a fresh frame into temp/lootbug_scr.png.
     5. Match LOOTBUG_TEMPLATE inside LOOTBUG_DETECT_ROI. No hit -> done.
@@ -25,6 +23,7 @@ import glob
 import os
 import random
 import threading
+from core.action_queue import actions
 from core import bot_pause, loot_all
 from config import loot_all as purchases
 import time
@@ -43,6 +42,7 @@ from core.game_state import is_game_running
 _thread = None
 _thread_started = False
 _stop_evt = threading.Event()
+_activation_generation = 0
 _wake_evt = threading.Event()   # set to make the worker run a cycle ASAP
 
 
@@ -288,6 +288,7 @@ def _handle_all(panel, opened, image=None):
             _buy_selected(panel, rules)
         else:
             # Give the player time to use the optional paid offers manually.
+            actions.expect_wait(grace_ticks * .25)
             for _ in range(grace_ticks):
                 if not _all_active():
                     return False
@@ -377,6 +378,7 @@ def _open_phone_lootbug(img, match, roi, threshold):
     state.lootbug_visible = True
     _log("[LOOTBUG] Reward dialog open. Optional gem purchase is manual.", "LOOTBUG_LOG_LEVEL_CLICK")
     # Keep other features from tapping behind the 30-second game dialog.
+    actions.expect_wait(30)
     deadline = time.monotonic() + 35
     try:
         while state.lootbug_enabled and not _stop_evt.is_set() and time.monotonic() < deadline:
@@ -436,32 +438,35 @@ def _run_scan_cycle() -> bool:
 
 def _try_run_with_lock() -> str:
     """Acquire the action lock and run a cycle.
-    Returns: "ok" | "busy" | "no_game" | "founders_due"
+    Returns: "ok" | "cancelled" | "busy" | "no_game" | "founders_due"
     """
     if _founders_due():
-        _log("[LOOTBUG] Founders check due soon/pending -> waiting without action lock",
-             "LOOTBUG_LOG_LEVEL_BUSY")
         return "founders_due"
-    if not is_game_running():
-        _log("[LOOTBUG] game not running -> skipping tick")
-        return "no_game"
-
     lock = getattr(state, "ingame_action_lock", None)
-    if lock is None:
-        # No lock available — just run.
-        _run_scan_cycle()
-        return "founders_due" if _founders_due() else "ok"
+    generation = _activation_generation
 
-    if not lock.acquire(blocking=False):
+    def valid():
+        return (generation == _activation_generation and not _stop_evt.is_set()
+                and state.lootbug_enabled and not bot_pause.interrupted())
+
+    if lock is not None and not actions.acquire(lock, "lootbug", valid):
+        if not valid():
+            return "cancelled"
         _log("[LOOTBUG] another feature is busy -> postponing",
              "LOOTBUG_LOG_LEVEL_BUSY")
         return "busy"
     try:
+        if not is_game_running():
+            _log("[LOOTBUG] game not running -> skipping tick")
+            return "no_game"
+        if not valid():
+            return "cancelled"
         if _founders_due():
             return "founders_due"
         _run_scan_cycle()
     finally:
-        lock.release()
+        if lock is not None:
+            actions.release(lock)
     return "founders_due" if _founders_due() else "ok"
 
 
@@ -490,6 +495,8 @@ def _worker():
                 continue
 
             result = _try_run_with_lock()
+            if result == "cancelled":
+                continue
             if not state.lootbug_enabled:
                 state.lootbug_next_check_ts = 0.0
                 continue
@@ -511,6 +518,7 @@ def _worker():
 
 
 def _sleep_interruptible(seconds: float):
+    actions.expect_wait(seconds)
     if _wake_evt.wait(timeout=seconds):
         _wake_evt.clear()
 
@@ -528,6 +536,8 @@ def start():
 
 def toggle() -> bool:
     """Toggle Lootbug on/off; also interrupt any pending buy retry."""
+    global _activation_generation
+    _activation_generation += 1
     state.lootbug_enabled = not state.lootbug_enabled
     state.lootbug_next_check_ts = 0.0
     _wake_evt.set()

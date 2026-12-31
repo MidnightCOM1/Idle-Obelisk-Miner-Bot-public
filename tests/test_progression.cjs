@@ -57,7 +57,11 @@ test('optional import rejects incomplete data and uses exact card categories',()
   for(const name of p.categories)rows.push(name==='Legendary fish'?['fish','lvlCardLegoFish_0',4]:['cards','cards'+name+'_0',3]);
   assert.equal(p.readProgress(rows).inventory.floorProgress,null);
   rows.push(['single_vars','screensUnlocked',42],['single_vars','screenProgressAm',37]);
+  assert.deepEqual(p.readProgress(rows).inventory.away,[null,null,null,null]);
+  rows.push(['single_vars','banked_freebies',2],['single_vars','banked_lootbugs',3],
+    ['single_vars','countdownTillFreebie',45],['single_vars','lootbug_counter',18.25]);
   const data=p.readProgress(rows);
+  assert.deepEqual(data.inventory.away,[2,45,3,18.25]);
   assert.equal(data.inventory.floorProgress,37);
   assert.equal(data.itemMeter,null);
   rows.push(['chests','chestsEarnedThisRun',628],['chests','chestDamageDoneTally',1e32]);

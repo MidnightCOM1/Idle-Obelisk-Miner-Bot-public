@@ -389,14 +389,18 @@ const Progression=(()=>{
       return Object.fromEntries(entries);
     }
     const inventory={Gold:number('single_vars','gold'),gems:number('single_vars','gems'),ores:{},
+      away:['banked_freebies','countdownTillFreebie','banked_lootbugs','lootbug_counter']
+        .map(key=>optional('single_vars',key)),
       challengeProgress:optional('single_vars','challengeProgress'),
       coins:['','Extreme','Divine'].map(suffix=>optional('single_vars','challengeCoins'+suffix)),
       orionCard:optional('cards','cardsStar_13'),challenge:optional('single_vars','challengeID'),
-      arch:{level:optional('arch','arch_lvl'),xp:optional('arch','arch_xp_gained'),
+      arch:{bank:optional('arch','arch_banked_attacks'),process:optional('single_vars','arch_process_banked_state'),
+        founder:optional('single_vars','isFounder'),level:optional('arch','arch_lvl'),xp:optional('arch','arch_xp_gained'),
         started:optional('arch','arch_is_started'),stage:optional('arch','arch_current_stage'),highest:optional('arch','arch_highest_stage_ever'),
         ascension:optional('arch','arch_ascension_lvl'),points:series('arch','arch_stat_point_allocation_',7),
         upgrades:series('arch','lvl_arch_upg_',51),fragments:series('arch','fragment_',6)},
       fishingStarted:optional('fish','fish_is_started'),
+      dockMeters:series('fish','dock_ticks_filled_',11),dockPowers:series('fish','dock_power_',11),
       minerSkins:rows.filter(([section,key])=>section==='skins'&&/^is_new_skin_unlocked_\d+$/.test(key))
         .map(([section,key])=>number(section,key)),
       blackHole:{level:optional('stars','lvlBlackHole'),indices:series('stars','BH_RES_INDEX_',3),

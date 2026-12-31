@@ -129,20 +129,107 @@ const Obelisks=(()=>{
     return [...amounts].map(([key,count])=>[names[key]??'Reward '+key,count]);
   }
   // The next tier only rolls if the previous tier triggered.
-  function bounds(model,s,boss){
-    let raw=Math.max(0,s.pickaxe_damage-boss.armor);
-    const outcomes=[];
-    for(const tier of ['','super_','ultra_','omega_']){
-      const chance=s['pickaxe_'+tier+'crit_chance'];
-      if(chance<100)outcomes.push(model.gameRound(raw,s.obelisk_level));
-      if(chance<=0)break;
-      raw*=s['pickaxe_'+tier+'crit_damage'];
-      if(tier==='omega_')outcomes.push(model.gameRound(raw,s.obelisk_level));
+  function hitTable(model,s,boss){
+    let raw=Math.max(0,s.pickaxe_damage-boss.armor),left=1;
+    const table=new Map();
+    function add(p){
+      const damage=model.gameRound(raw,s.obelisk_level);
+      if(p>0)table.set(damage,(table.get(damage)||0)+p);
     }
+    for(const tier of ['','super_','ultra_','omega_']){
+      const chance=model.prob(s['pickaxe_'+tier+'crit_chance']);
+      add(left*(1-chance));
+      left*=chance;
+      if(!left)break;
+      raw*=s['pickaxe_'+tier+'crit_damage'];
+    }
+    add(left);
+    return Array.from(table,([damage,p])=>({damage,p})).sort((a,b)=>a.damage-b.damage);
+  }
+  function bounds(model,s,boss){
+    const outcomes=hitTable(model,s,boss);
     const hits=Math.floor(boss.timer*s.pickaxe_attack_speed_per_second);
     const coverage=hit=>hits*hit/boss.hp;
-    return {hits,min:coverage(Math.min(...outcomes)),max:coverage(Math.max(...outcomes)),
+    return {hits,min:coverage(outcomes[0]?.damage),max:coverage(outcomes.at(-1)?.damage),
       mean:coverage(model.attack(s,'pickaxe',boss.armor).hit)};
+  }
+
+  // Build relative binomial masses outward from the mode. Starting at
+  // zero successes would underflow for long fights. Cache per trial count.
+  function binomial(n,p){
+    const mode=Math.floor((n+1)*p),q=1-p;
+    const below=[],cdf=[1];
+    let mass=1;
+    for(let i=mode;i>0&&mass>1e-16;i--){
+      mass*=i*q/((n-i+1)*p);
+      below.push(mass);
+    }
+    mass=1;
+    for(let i=mode;i<n&&mass>1e-16;i++){
+      mass*=(n-i)*p/((i+1)*q);
+      cdf.push(mass);
+    }
+    const start=mode-below.length,weights=below.reverse().concat(cdf);
+    for(let i=1;i<weights.length;i++)weights[i]+=weights[i-1];
+    const total=weights.at(-1);
+    return u=>{
+      let lo=0,hi=weights.length-1;
+      while(lo<hi){
+        const mid=(lo+hi)>>1;
+        if(weights[mid]<u*total)lo=mid+1;
+        else hi=mid;
+      }
+      return start+lo;
+    };
+  }
+
+  function fight(model,s,boss,atLeast){
+    const rows=hitTable(model,s,boss);
+    const hits=Math.floor(boss.timer*s.pickaxe_attack_speed_per_second);
+    if(!rows.length||!Number.isSafeInteger(hits)||hits<1||!(boss.hp>0)||
+       !rows.every(r=>Number.isFinite(r.damage)&&Number.isFinite(r.p)))return null;
+    const safe=model.requiredDamage(s,boss,(stats,target)=>hitTable(model,stats,target)[0].damage);
+    const possible=model.requiredDamage(s,boss,(stats,target)=>hitTable(model,stats,target).at(-1).damage);
+    const result={safe,possible,hits,trials:0};
+    const low=rows[0].damage,high=rows.at(-1).damage;
+    if(low*hits>=boss.hp)return {...result,win:1};
+    if(high*hits<boss.hp)return {...result,win:0};
+    if(hits>100000)return {...result,win:null};
+    if(rows.length===2){
+      let lo=1,hi=hits;
+      while(lo<hi){
+        const mid=Math.floor((lo+hi)/2);
+        if(mid*high+(hits-mid)*low>=boss.hp)hi=mid;
+        else lo=mid+1;
+      }
+      return {...result,win:atLeast(lo,rows[1].p,hits),needed:lo};
+    }
+    // Draw the count of each outcome among attacks left, conditioning on
+    // earlier outcomes being absent. A fixed sequence keeps comparisons stable.
+    const trials=16384;
+    let seed=713413,wins=0;
+    function uniform(){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      return (seed+.5)/4294967296;
+    }
+    const samplers=rows.slice(0,-1).map(({p},index)=>{
+      const chance=p/rows.slice(index).reduce((sum,r)=>sum+r.p,0);
+      const cache=new Map();
+      return n=>{
+        if(!cache.has(n))cache.set(n,binomial(n,chance));
+        return cache.get(n)(uniform());
+      };
+    });
+    for(let i=0;i<trials;i++){
+      let left=hits,damage=0;
+      for(let j=0;j<samplers.length;j++){
+        const count=samplers[j](left);
+        damage+=count*rows[j].damage;
+        left-=count;
+      }
+      if(damage+left*high>=boss.hp)wins++;
+    }
+    return {...result,trials,wins,win:wins/trials};
   }
   function roadmap(model,s,target){
     const rows=[];
@@ -207,6 +294,6 @@ const Obelisks=(()=>{
     "23.0": "Fuel",
     "24.0": "Lucky Tokens"
 };
-  return {bounds,effects,slots,cost,menus,claims,roadmap,rewards,unlocks,names};
+  return {bounds,fight,effects,slots,cost,menus,claims,roadmap,rewards,unlocks,names};
 })();
 if(typeof module!=='undefined')module.exports=Obelisks;

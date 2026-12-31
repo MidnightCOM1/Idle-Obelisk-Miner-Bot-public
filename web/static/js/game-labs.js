@@ -1,7 +1,7 @@
 'use strict';
 const labs={...arcanaPages,...worldPages,...obeliskPages,...digPages,...resourcePages,...progressPages,...catalogPages,
-  stickers:'Sticker packs',gifts:'Gift rewards',golden:'Golden Gifts',rolls:'Card odds',cardbook:'Card effects',transmute:'Transmuter',grades:'Drone grades',combat:'Combat',rockhits:'Rock damage',fleet:'Dock allocation',mining:'Mining',docks:'Fishing',power:'Drones',sky:'Stars',
-  chests:'Item chests',vip:'Founder Lounge',recharge:'Bomb banks',items:'Item timers',report:'Progress report',frogs:'Lootfrogs',economy:'Contracts & chests',collection:'Collection',pets:'Pets',petquests:'Pet quests',targets:'Goals & rates',supplies:'Buffs & supplies',impact:'Upgrade impact'
+  stickers:'Sticker packs',gifts:'Gift rewards',golden:'Golden Gifts',rolls:'Card odds',cardbook:'Card effects',transmute:'Transmuter',grades:'Drone grades',combat:'Combat',rockhits:'Rock damage',fleet:'Dock allocation',fishaway:'Offline fishing',mining:'Mining',docks:'Fishing',angler:'Angler drone',power:'Drones',sky:'Stars',
+  lootall:'Loot-All forecast',chests:'Item chests',vip:'Founder Lounge',recharge:'Bomb banks',items:'Item timers',report:'Progress report',frogs:'Lootfrogs',economy:'Contracts & chests',collection:'Collection',pets:'Pets',petquests:'Pet quests',targets:'Goals & rates',supplies:'Buffs & supplies',impact:'Upgrade impact'
 };
 const fields={...arcanaInputs,...worldInputs,...obeliskInputs,...digInputs,...resourceInputs,...progressInputs,...catalogInputs,
   stickers:[['Sticker packs',5],['Additional copies',1,1],['Golden Ore before items (%)',-1,-1]],
@@ -24,6 +24,9 @@ const fields={...arcanaInputs,...worldInputs,...obeliskInputs,...digInputs,...re
   frogs:[['Frogs caught',100],['Catches per real hour',0],['Target chance (%)',90]],
   petquests:petFields,
   pets:[['Eligible actions',1000],['Level cap',10,1]],
+  lootall:[['Banked events',1],['Visible Lootbugs',3],['Golden among visible',0],
+    ['Elapsed spawn time (game s)',0],['Target chance of gold (%)',50],
+    ['Archaeology started (0/1)',1],['Fishing started (0/1)',1],['Auto-catch before buffs (% or -1 for export)',-1,-1]],
   supplies:[['Item rolls',1000],['Banked packs',0],['Banked Lootbugs',0],['Relic chance % / roll',0],['Skill Bit chance % / roll',0]],
   impact:[['Upgrade increase %',10]],
   rockhits:[['Rock HP',1e20,1],['Pickaxe boost %',0],['Fleet hits / real second',0]],
@@ -31,10 +34,14 @@ const fields={...arcanaInputs,...worldInputs,...obeliskInputs,...digInputs,...re
   mining:[['Screens cleared / h',1000],['Base vein chance %',1],['Base ore / rock',1],['Base sell price',1],['Void fueled % (-1 = export)',-1,-1]],
   fleet:[['Docks to include (0 = all open)',0],['Drones to reserve',0],['Use fisher (0 or 1)',1],['Levels to buy',1,1],
     ...Tackle.species.map(name=>[name,0])],
+  fishaway:[['Fishing started (0 or 1)',1],['Founder (-1 uses Overnight)',-1,-1],
+    ['Angler fuel (game s, -1 = full session)',-1,-1],['Reserve drones',0],['Fisher available (0 or 1)',1],
+    ...Tackle.docks.flatMap(name=>[[name+' meter ticks',0],[name+' power',0]])],
+  angler:[['Suit level (-1 uses export)',-1,-1],['Fuel grade (-1 uses export)',-1,-1],['Elapsed game seconds',0],['Banked tick goal',100]],
   docks:[['Dock power',100],['Fish rating',100,1],['Ticks per cycle',5,1],['Fish goal',1000],['Drones assigned',0],['Fisher assigned (0 or 1)',1]],
   power:[['Generator level',1],['Fueled drones',1],['Coal / refill',50],['Base duration (s)',60,1],['Coal on hand',0]],
   sky:[['Eligible clears / h',1000],['Star goal',100],['Minutes remaining on floor',30]],
-  economy:[['Contracts completed',100],['Points goal',1000],['Chests opened',100],['Lootfrog spawns',10]],
+  economy:[['Contracts to complete',100],['Points goal',1000],['Chests opened',100],['Lootfrog spawns',10],['Contracts completed before plan',0]],
   collection:[['Gifts per reward type',100]],
   targets:[['Start balance',0],['End balance',100],['Elapsed hours',1,.000001],['Goal',1000]]
 };
@@ -57,6 +64,21 @@ function initLabs(){
     add(pane,'p',catalogNotes[id]||(id==='report'?'Compares the latest game export with the reference saved in this browser. Matching arrays only.':id==='impact'?'Compare changes in output, then check upgrade costs in game.':
       'Scenario inputs are examples. Replace them with your own values.'));
     const controls=add(pane,'div','','inputs');
+    if(id==='fishaway'){
+      pane.querySelector('p').textContent='Use the real hours above. Angler level, grade and loadout follow Angler drone. Enter current meter ticks and power for each open dock to compare your setup with the suggested allocation.';
+      const section=add(pane,'details');
+      add(section,'summary','Current dock meters and power');
+      const grid=add(section,'div','','inputs');
+      grid.append(...Array.from(controls.children).slice(5));
+      add(pane,'a','Change Angler settings').href='#angler';
+    }
+    if(id==='angler'){
+      const select=add(add(controls,'label','Loadout'),'select');
+      select.id='angler-mode';
+      select.add(new Option('Use export','auto'));
+      select.add(new Option('Simulate without fuel','dry'));
+      select.add(new Option('Simulate with fuel','fuel'));
+    }
     if(id==='targets'||id==='report'){
       const jump=add(pane,'a','Stats viewer ↗');
       jump.href='/stats';jump.target='_blank';jump.rel='noopener';
@@ -64,6 +86,33 @@ function initLabs(){
     for(const [label,value,min=0] of fields[id]){
       const input=add(add(controls,'label',label),'input');
       Object.assign(input,{type:'number',step:'any',min,value,required:true});
+    }
+    if(id==='lootall'){
+      const settings=add(pane,'details');
+      add(settings,'summary','Reward assumptions · check unlocks and auto-catch');
+      const grid=add(settings,'div','','inputs');
+      grid.append(...Array.from(controls.children).slice(5));
+      add(settings,'p','The example assumes both activities have started. If a temporary buff changes auto-catch, enter the rate before that buff.');
+      const spending=add(pane,'details');
+      add(spending,'summary','Gem budget · compare all offers or choose a subset');
+      const budget=add(add(spending,'label','Gems for one opening '),'input');
+      Object.assign(budget,{id:'loot-budget',type:'number',step:1,min:0,value:500,required:true});
+      const pick=add(spending,'div','','inputs');
+      pick.id='loot-selection';
+      for(const [label,checked] of [['Select all',true],['Clear selection',false]]){
+        const button=add(pick,'button',label);
+        button.onclick=()=>{
+          for(const input of pick.querySelectorAll('input'))input.checked=checked;
+          render();
+        };
+      }
+      add(spending,'p','Local scenario only. Includes every copy of each selected offer. It does not change automatic purchases or apply daily limits.');
+      add(spending,'div','','pair lab-results').id='loot-budget-results';
+      const view=add(add(pane,'label','Show reward odds for '),'select');
+      view.id='loot-pool';
+      for(const [key,name] of [['paid','Gem offers'],['bonus','Golden bonuses'],['free','Free rewards']])
+        view.add(new Option(name,key));
+      pane.querySelector('p').textContent='Enter the displayed bank and count the Lootbugs on screen, including gold. The bank timer assumes all visible slots stay occupied online. Use zero elapsed time for a fresh interval.';
     }
     if(id==='targets'){
       const label=add(pane,'label','Use in-game measurements ');
@@ -243,6 +292,60 @@ function initFleet(controls){
   group.append(...Array.from(controls.children).slice(5));
   const link=add(pane,'a','Check upgrade costs');link.href='#tackle';
 }
+function drawOfflineFishing(s,values,h,{card,n,pct}){
+  const [started,flag,fuel,reserved,fisher,...inputs]=values;
+  const capacity=s.fishing_drone_capacity-reserved;
+  if(![0,1].includes(started)||![-1,0,1].includes(flag)||![0,1].includes(fisher)||
+    !Number.isInteger(reserved)||capacity<0||fuel<0&&fuel!==-1)
+    return card('Check inputs','Use 0 or 1 for switches, -1 for automatic Founder status or full fuel coverage and whole reserved drones within your capacity.',[]);
+  if(!started)return card('Fishing inactive','Set Fishing started to 1 to simulate an unlocked session.',[]);
+  const founder=flag===-1?$('founder').checked:flag===1;
+  const hours=Farm.offline(h,founder,false,false).h;
+  const [level,grade]=progressFields('angler').slice(0,2).map(e=>e.validity.valid?e.valueAsNumber:NaN);
+  const mode=$('angler-mode').value;
+  const angler=Models.angler(s,hours,mode,level,grade,0,0,Rolls.atLeast);
+  if(!angler)return card('Check Angler drone','Review the suit level, fuel grade and export.',[]);
+  const progress=inputs.filter((_,i)=>i%2===0),powers=inputs.filter((_,i)=>i%2===1);
+  const session=Models.offlineFishing(s,hours*3600,angler,fuel,progress);
+  if(!session){
+    const count=1+s.fishing_upgrades_array?.[2]+s.fishing_upgrades_array?.[12];
+    return card('Check dock meters','Use whole ticks below each threshold. Check your fishing upgrades and tick speed in the export.',
+      Tackle.docks.slice(0,count).map((dock,i)=>[dock+' meter',n(progress[i])+' / '+n(Models.dockTicks(s,i))]));
+  }
+  const ticks=card('Offline fishing / '+n(hours)+' h',
+    'Assumes fixed speed and bonuses. Natural and Angler ticks round down separately. This forecast rounds the combined bonus once. The game can round in multiple time slices.',[
+      ['Hours credited',n(hours)+' / '+n(h)],['Offline cap',founder?'24 h':'12 h'],
+      ['Natural ticks',session.natural],['Angler',!angler.equipped?'Inactive':mode==='auto'?'Equipped':'Simulated'],
+      ['Fueled game seconds',session.powered],['Angler ticks before fuel',session.regular],
+      ['Fuel bonus before rounding',session.bonus],['Whole Angler ticks',session.drone],
+      ['Average tick multiplier',n(session.multi)+'×'],['Expected ticks',session.ticks],
+      ['Chance of rounding to '+n(session.low+1),pct(session.extra)]]);
+  add(ticks,'a','Check Overnight settings').href='#offline';
+  const model=cardScenario(s);
+  const cards=model&&s.fishing_regular_card_array?.map(t=>Cards.effect(t,model.poly.Fish,model.scales.Fish));
+  const result=Models.offlineFleet(s,session,capacity,fisher,cards,powers);
+  if(!result)return card('Check fishing data','Review the fishing stats export, Card effects and dock powers.',[]);
+  const {best,rows,total}=result;
+  const baseline=rows.some(row=>row.power>0);
+  const summary=card('Suggested allocation',
+    'Maximizes expected fish across open docks. Current power is entered independently of available drones. '+
+    (baseline?'Both estimates include species cards and shiny bonuses.':'Enter dock powers to compare your current setup.'),[
+      ['Drones assigned',best.used+' / '+capacity],['Fisher',Tackle.docks[best.rows.find(row=>row.rod)?.dock]??'Unused'],
+      ['Expected fish',best.total],...(baseline?[['At current power',total],['Difference',best.total-total]]:[])]);
+  add(summary,'a','Compare steady hourly rates').href='#fleet';
+  rows.forEach((row,i)=>{
+    const choice=best.rows[i];
+    const panel=card(Tackle.docks[i]+' · '+choice.drones+' drones'+(choice.rod?' + fisher':''),
+      'Starting meter '+n(row.start)+' / '+n(row.cost)+' ticks. Power and yield show your input followed by the suggestion.',[
+        ['Expected meter fills',row.fills],['Power',n(row.power)+' → '+n(choice.power)],
+        ['Expected fish',n(row.fish)+' → '+n(choice.total)]]);
+    if(row.power||choice.power){
+      const detail=add(panel,'details');
+      add(detail,'summary','Fish by species');
+      choice.species.forEach(({index,rate},j)=>metric(detail,Tackle.species[index],n(row.income[j])+' → '+n(rate)));
+    }
+  });
+}
 function drawFleet(s,values,h,{card,n,eta}){
   const [limit,reserved,fisher,steps,...stock]=values;
   const pick=$('fleet-pick').value,upgrade=Tackle.regular[Number(pick)];
@@ -293,6 +396,7 @@ function drawFleet(s,values,h,{card,n,eta}){
       ['Expected ticks / h',result.ticks],['Fish / h',result.total],['Fish in '+n(h)+' h',result.total*h],
       ...(upgrade?[['Time to cover deficits',time(result.hours)]]:[])]);
   add(summary,'a','Compare a single dock').href='#docks';
+  add(summary,'br');add(summary,'a','Compare offline fishing').href='#fishaway';
   for(const row of result.rows){
     if(!row.rod&&!row.drones)continue;
     card(Tackle.docks[row.dock]+' · '+row.drones+' drones'+(row.rod?' + fisher':''),
@@ -302,7 +406,9 @@ function drawFleet(s,values,h,{card,n,eta}){
 }
 function drawLab(id,s,h){
   const out=clear(id+'-results');
-  const values=Array.from($(id).querySelectorAll('input'),e=>e.validity.valid?e.valueAsNumber:NaN);
+  if(id==='lootall')clear('loot-budget-results');
+  const selector=id==='lootall'?'input:not(#loot-budget):not([type=checkbox])':'input';
+  const values=Array.from($(id).querySelectorAll(selector),e=>e.validity.valid?e.valueAsNumber:NaN);
   if(id==='supplies'&&(values[3]>100||values[4]>100)){
     add(out,'p','Enter chances between zero and 100%.');return;
   }
@@ -315,6 +421,13 @@ function drawLab(id,s,h){
   if(id==='petquests'){
     syncPetFields();
     progressFields(id).forEach((input,i)=>{if(input.parentElement.hidden)values[i]=0;});
+  }
+  if(id==='fishaway'){
+    const levels=s.fishing_upgrades_array,count=1+levels?.[2]+levels?.[12];
+    progressFields(id).slice(5).forEach((input,i)=>{
+      input.parentElement.hidden=i>=count*2;
+      if(input.parentElement.hidden)values[i+5]=0;
+    });
   }
   const shared=id==='handins'?0:id==='fleet'?3:id==='items'?1:id==='recharge'?3:values.length;
   if(!values.slice(0,shared).every(Number.isFinite)||!Number.isFinite(h)||!Number.isFinite(s.game_speed_multi)){
@@ -362,6 +475,7 @@ function drawLab(id,s,h){
       'For eligible Founders. Enter the points shown in the Lounge. The stats export omits them.',[
         ['Points',points],['VIP '+goal+' threshold',thresholds[goal]],['Points needed',r.gap]]);
     bar(panel,Math.min(1,points/thresholds[goal]));
+    add(panel,'a','Plan banked Archaeology time').href='#digbank';
     const loot=Models.founderLoot(s,r,stage,fishing,auto);
     if(goal!==tier){
       const other=Models.founderPlan(thresholds[goal],goal,elapsed,h);
@@ -414,7 +528,7 @@ function drawLab(id,s,h){
   if(Object.hasOwn(arcanaPages,id)){drawArcana(id,values,s,{card,n,pct,eta});return;}
   if(Object.hasOwn(worldPages,id))return drawWorlds(id,values,s,{card,n,pct});
   if(Object.hasOwn(obeliskPages,id))return drawObelisk(id,values,s,{card,n,eta});
-  if(Object.hasOwn(digPages,id)){drawDig(id,values,{card,n});return;}
+  if(Object.hasOwn(digPages,id)){drawDig(id,values,{card,n,h,pct,eta});return;}
   if(Object.hasOwn(resourcePages,id)){drawResourcePlan(id,values,s,h,{card,n,pct,eta});return;}
   if(id==='rolls'){drawRolls(values,s,{card,n,pct});return;}
   if(id==='cardbook'){drawCards(s,card,n);return;}
@@ -464,6 +578,7 @@ function drawLab(id,s,h){
       const hits=Math.ceil(boss.hp/pick.hit);
       card('Obelisk · victory '+(level+1),'Pickaxe alone at a constant attack rate. The game applies armor before critical hits. The displayed time is a mean-damage estimate.',
         [['HP',boss.hp],['Armor',boss.armor],['Claimable gems',Obelisks.rewards[level][2]],['Game seconds',boss.timer],['Mean hit',pick.hit],['Real time to clear',pick.hit>0?eta(hits/rate):'Blocked by armor'],['Time available',eta(boss.timer/s.game_speed_multi)],['Damage coverage',pct(pick.hit*Math.floor(s.pickaxe_attack_speed_per_second*boss.timer)/boss.hp)]]);
+      drawFight(s,boss,card,n);
       const minimum=Models.requiredDamage(s,boss);
       card('Pickaxe target','The boost field changes this scenario only. This threshold uses expected damage. Individual attempts can vary.',
         [['Exported damage',stats.pickaxe_damage],['With selected boost',s.pickaxe_damage],['Damage needed before armor',minimum],
@@ -535,6 +650,24 @@ function drawLab(id,s,h){
     });
   }
   if(id==='fleet')return drawFleet(s,values,h,{card,n,eta});
+  if(id==='angler'){
+    const mode=$('angler-mode').value;
+    const r=Models.angler(s,h,mode,...values,Rolls.atLeast);
+    if(!r)return card('Check Angler inputs','Use whole values, a level up to '+s.drone_suit_cap+' and elapsed time below one cooldown.',[]);
+    const panel=card('Angler / '+n(h)+' h',mode==='auto'?'Uses the exported loadout. Select a simulation to try another loadout.':'Hypothetical loadout. Fuel status stays fixed throughout the session.',[
+      ['Export',!r.owned?'Locked':s.is_drone_angler_equipped?'Equipped':'Unequipped'],
+      ['Scenario',!r.equipped?'Inactive':r.fueled?'Fueled':'Without fuel'],
+      ['Suit level',r.level],['Fuel grade',r.grade],['Cooldown in game seconds',r.period],
+      ['Next activation',r.equipped?eta(Math.ceil(r.next)):'Inactive'],['Activations',r.runs]]);
+    add(panel,'a','Check fuel coverage').href='#refuels';add(panel,'br');
+    add(panel,'a','Compare offline fishing').href='#fishaway';
+    const ticks=card('Banked fishing ticks','Each activation adds two ticks. With fuel, each has a 1% chance of extra ticks. Normal fishing cycles are separate.',[
+      ['Guaranteed ticks',r.base],['Extra ticks per bonus',r.bonus],['Expected ticks',r.mean],
+      ['Chance of reaching '+n(values[3])+' ticks',pct(r.chance)]]);
+    petLink(ticks,12);
+    return;
+  }
+  if(id==='fishaway')return drawOfflineFishing(s,values,h,{card,n,pct});
   if(id==='docks'){
     const [power,rating,required,goal,drones,fisher]=values;
     if(![0,1].includes(fisher)||!Number.isInteger(drones)||drones>s.fishing_drone_capacity){
@@ -542,6 +675,8 @@ function drawLab(id,s,h){
     }
     const tier1=Models.dockPower(s,0,fisher,drones),tier2=Models.dockPower(s,6,fisher,drones);
     const assignment=card('Assigned power','The species list uses this loadout on each dock separately. The custom calculation uses the manual power above.',[['Tier 1',tier1],['Tier 2',tier2]]);
+    add(assignment,'a','Compare offline fishing').href='#fishaway';add(assignment,'br');
+    add(assignment,'a','Plan Angler ticks').href='#angler';add(assignment,'br');
     add(assignment,'a','Allocate across docks').href='#fleet';
     add(assignment,'span',' · ');
     add(assignment,'a','Plan fishing upgrades').href='#tackle';
@@ -704,6 +839,23 @@ function drawLab(id,s,h){
     card('All bombs','Current → ending charges · time to full. Uses the same capacity setting across rows. Availability and temporary cooldown progress are not exported.',
       rows.map((row,i)=>[Models.bombNames[i],row?n(row.stock)+' → '+n(row.stored)+' · '+(row.full?eta(Math.ceil(row.full)):'Full'):'Check stock']));
     const [pool,interval,first,,,founders,skins,vip]=values.slice(-8);
+    const singleGem=Models.gemBomb(s,skins,founders,vip,0);
+    function singleVolley(stock,when){
+      const volley=Models.salvo(s,pick,stock,pool,singleGem);
+      if(!volley)return card('Fire All · '+when,'Check stock, Cherry pool and exported critical chances.',[]);
+      if(!stock)return card('Fire All · '+when,'No charges available. The shared Cherry pool stays intact.',[]);
+      const outcomes=rows=>rows.map(row=>n(row.count)+' ('+pct(row.p)+')').join(' · ');
+      const detail=card(title+' · Fire All '+when,
+        'One isolated use of this bank. Counts are exclusive by highest critical tier. Each row gives the possible range and mean. No target damage or other rotation actions included.',[
+        ['Stock',stock],['Shared Cherry used',volley.bonus],['Effective uses',outcomes(volley.uses)],
+        ...volley.tiers.map((row,i)=>[['Normal','Critical','Super','Ultra','Omega'][i],
+          (row.low===row.high?n(row.low):n(row.low)+'–'+n(row.high))+' · '+n(row.mean)+' mean']),
+        ['At least one Omega',pct(volley.tiers[4].any)]]);
+      if(volley.rewards.length)metric(detail,volley.label,outcomes(volley.rewards));
+      else if(volley.label)add(detail,'p','Check the unlock and bonus inputs for the payout estimate.');
+    }
+    singleVolley(r.stock,'now');
+    singleVolley(r.stored,'after '+n(h)+'h');
     const plan=Models.rotation(s,rows,h,interval,first,pool);
     if(!plan)return card('Fire All forecast','Enter whole bank and Cherry pool counts, an interval of at least 10 seconds and valid export chances.',[]);
     const order=card('Natural recharge / '+n(plan.runs)+' runs','Gem → Cherry → Battery → D20. Each successful action empties its bank. The next non-Cherry action with stock takes the shared Cherry charges. Skips empty banks.',[
@@ -815,6 +967,7 @@ function drawLab(id,s,h){
       ['At least one 10×',pct(chanceOf(count,s.contract_10x_points_chance))],
       ['Cost reduction',s.contract_cost_reduction],['Upgrade discount',pct(1-s.contract_upgrade_cost_reduction)]]);
     add(contracts,'a','Plan contract upgrades').href='#contracts';
+    add(contracts,'br');petLink(contracts,3);
     const rolls=Models.chestRolls(s);
     const itemPanel=card('Item chests','Stored chests already include acquisition bonuses. Each opening uses the base roll plus the chest upgrade.',[['Rolls per chest',rolls],['Total rolls',rolls*chests],['Double chance when acquired',pct(s.chest_double_chance/100)]]);
     const preview=add(itemPanel,'button','Preview chest contents');
@@ -852,6 +1005,87 @@ function drawLab(id,s,h){
     add(sets,'a','Compare statue tiers').href='#statues';
     card('Progress','', [['Worlds',s.worlds_unlocked],['Floor',s.current_floor],['Obelisk',s.obelisk_level],['Black hole',s.black_hole_level],['XP multiplier',s.experience_multi],['Prestige multiplier',s.prestige_point_multi],['Pet level-up multiplier',s.pet_levelup_chance_multi]]);
   }
+  if(id==='lootall'){
+    const plan=Models.lootSchedule(s,h,...values.slice(0,5));
+    if(!plan){
+      card('Check your inputs','Use whole counts, at most one golden count per visible bug and a target above 0% up to 100%. The export must include Lootbug rates.',[
+        ['Bank capacity',s.lootbug_bank_cap],['Elapsed must be below (game s)',1200/s.lootbug_spawn_rate]]);
+      return;
+    }
+    const clock=x=>eta(Math.ceil(x));
+    const odds=x=>x>0&&x<.0001?'<0.01%':x<1&&x>.9999?'>99.99%':pct(x);
+    const goldOdds=x=>x===1&&!values[2]&&s.lootbug_golden_chance<100?'>99.99%':odds(x);
+    function batch(title,b){
+      card(title,'Golden Lootbugs grant a premium roll for free. Offer counts precede grouping by reward type.',[
+        ...b.outcomes.map(row=>[row.total+' Lootbugs in total',row.weight===1?'100%':odds(row.weight)]),
+        ['Mean free rolls',b.mean],['Mean golden bonuses',b.gold],
+        ['Mean paid offers',b.offers],['At least one golden',goldOdds(b.any)]]);
+    }
+    batch('Open now · '+values[0]+' banked',plan.now);
+    batch('After '+n(h)+'h · '+plan.bank+' banked',plan.later);
+    const timer=card('Online bank','One spawn event takes one slot. Loot-All rounds the pooled triple bonus once. The game controls when the button appears.',[
+      ['Next event',clock(plan.next)],['Bank full',clock(plan.fill)],
+      ['First event lost',clock(plan.overflow)],['Events lost in '+n(h)+'h',plan.lost]]);
+    add(timer,'a','Check offline banking').href='#away';
+    card('Golden target','Visible golden Lootbugs are already known. Only the bank rolls for additional gold. This forecast never sends input or spends gems.',[
+      ['Chance at capacity',goldOdds(plan.full.any)],['Target',n(values[4])+'%'],
+      ['Minimum bank from here',plan.goal?plan.goal.bank:'Unreachable in one bank'],
+      ['Wait',plan.goal?(plan.goal.seconds?clock(plan.goal.seconds):'Already reached'):'—']]);
+    const [,,golden,,,arch,fish,manual]=values,visible=values[1];
+    const auto=manual===-1?s.star_auto_catch_chance:manual;
+    const pools=Models.lootPools(s,arch,fish,auto);
+    if(!pools){
+      add(out,'p','Check the export and reward assumptions. Use 0 or 1 for each activity and a nonnegative auto-catch rate.');return;
+    }
+    const selection=$('loot-selection'),results=$('loot-budget-results');
+    if(!selection.querySelector('input')){
+      for(const row of pools.premium){
+        const box=add(add(selection,'label',row.name),'input');
+        Object.assign(box,{type:'checkbox',checked:true,value:row.name});
+      }
+    }
+    const selected=new Set();
+    selection.querySelectorAll('input').forEach((box,i)=>{
+      box.disabled=!pools.premium[i].weight;
+      box.parentElement.hidden=box.disabled;
+      if(!box.disabled&&box.checked)selected.add(box.value);
+    });
+    const budget=val('loot-budget');
+    function costPanel(label,batch){
+      const price=Models.lootBudget(s,batch,visible,golden,pools,budget,selected);
+      if(!price)return add(results,'p','Use a whole gem budget and a batch of up to 1,000 bugs.');
+      const item=add(results,'article','','panel');
+      add(item,'h2',label);
+      metric(item,'Mean cost',n(price.mean)+' gems');
+      metric(item,'No gems needed',odds(price.zero));
+      metric(item,'Over budget',odds(price.over));
+      if(price.over)metric(item,'Mean gap when short',n(price.shortfall)+' gems');
+      metric(item,'Median cost',n(price.median));
+      metric(item,'90% / 95% reserve',n(price.p90)+' / '+n(price.p95));
+      metric(item,'Maximum cost',n(price.max)+' gems');
+    }
+    if(!selected.size)add(results,'p','Select at least one available offer.');
+    else if(!Number.isSafeInteger(budget)||budget<0)add(results,'p','Enter a nonnegative whole gem budget.');
+    else{
+      costPanel('Open now',plan.now);
+      costPanel('After '+n(h)+'h',plan.later);
+    }
+    const kind=$('loot-pool').value,paid=kind==='paid';
+    const title={paid:'Gem offers',bonus:'Free golden bonuses',free:'Free rewards'}[kind];
+    const choices=b=>Models.lootChoices(s,b,visible,golden,pools);
+    const now=choices(plan.now),later=choices(plan.later);
+    const summary='Archaeology '+(arch?'on':'off')+' · Fishing '+(fish?'on':'off')+' · Auto-catch '+n(auto)+'%. Check reward assumptions above.';
+    const pool=card(title+' · chance of at least one','Estimated chance now → after '+n(h)+'h. '+summary,
+      now[kind].map((row,i)=>[row.name,row.weight?odds(row.any)+' → '+odds(later[kind][i].any):'Outside pool']));
+    const costs=card(paid?'Mean gem cost by offer':'Mean reward rolls',paid?
+      'Each row assumes buying every copy of that offer. Includes the exported discount of '+n(s.lootbug_gem_cost_reduction)+' gems per unit. No spending limits applied.':
+      'Mean number of rolls now → after the wait, before reward quantities and multipliers.',
+      now[kind].flatMap((row,i)=>row.weight?[[row.name+(paid?' · '+row.price+' each':''),
+        n(paid?row.cost:row.units)+' → '+n(paid?later[kind][i].cost:later[kind][i].units)]]:[]));
+    if(paid)metric(costs,'Buy All · mean gems',n(now.buyAll)+' → '+n(later.buyAll));
+    add(pool,'p','Estimates use normalized game weights and independent rolls.');
+    return;
+  }
   if(id==='supplies'){
     const [rolls,packs,bugs,relic,bits]=values;
     if(packs>s.freebie_bank_cap||bugs>s.lootbug_bank_cap){
@@ -859,11 +1093,12 @@ function drawLab(id,s,h){
     }
     const r=Farm.reward(s,h,packs);
     const perHour=Farm.reward(s,1).lootSpawns;
-    card('Collection schedule','Assumes all on-screen slots are occupied. Bank slots count spawn events. Triples roll when a spawn is released. Collect earlier to avoid overflow.',[
+    const schedule=card('Collection schedule','Assumes all on-screen slots are occupied. Bank slots count spawn events. Triples roll when a spawn is released. Collect earlier to avoid overflow.',[
       ['Freebie bank full in',eta(r.fill)],['Lootbug bank full in',eta(timeTo(s.lootbug_bank_cap-bugs,perHour)*3600)],
       ['Packs lost if idle',Math.max(0,packs+r.incoming-s.freebie_bank_cap)],
       ['Spawn events above capacity',Math.max(0,bugs+r.lootSpawns-s.lootbug_bank_cap)],
       ['Expected relic chests',r.rolls*prob(relic)+r.extraRelics],['Expected Skill Bits',r.rolls*prob(bits)],['Skill point equivalents',r.rolls*prob(bits)/10]]);
+    add(schedule,'a','Check offline timers and overflow').href='#away';
     const activeBoosts=Models.timedBoosts.flatMap((name,i)=>{
       const left=Models.boostRuntime(s,i);
       return left>0?[[name,eta(left)+' · '+pct(Math.min(1,left/(h*3600)))]]:[];

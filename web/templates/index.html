@@ -67,6 +67,17 @@
     </div>
   </div>
 
+  <!-- ACTION QUEUE -->
+  <section class="card" id="card-queue" hidden aria-label="Action queue">
+    <button class="card-hdr" type="button" aria-controls="body-queue" aria-expanded="true" onclick="toggleCard('queue')">
+      <span class="card-title">Action queue <span id="queue-summary"></span></span>
+      <span class="card-toggle" id="tog-queue" aria-hidden="true">&#x2212;</span>
+    </button>
+    <div class="card-body" id="body-queue">
+      <ol id="queue-rows" aria-label="Current, waiting and scheduled actions"></ol>
+    </div>
+  </section>
+
   <!-- WORKFLOWS -->
   <div class="card" id="card-wf">
     <div class="card-hdr" onclick="toggleCard('wf')">

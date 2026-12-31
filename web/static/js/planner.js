@@ -35,18 +35,18 @@ function selectPage(){
     if(selected)category.dataset.last=active;
     $('group-'+ids[0]).hidden=!selected;
   }
-  $('scenario').hidden=Object.hasOwn(worldPages,active)||Object.hasOwn(obeliskPages,active)||Object.hasOwn(arcanaPages,active)||Object.hasOwn(catalogPages,active)||Object.hasOwn(progressPages,active)||['chests','arch','event','transmute','collection','stickers','gifts','golden','economy','frogs','report','impact','pets','petquests','cardbook','rolls','gild','tributes','coalshop','digskills','digshop','blocks'].includes(active);
-  $('speed').parentElement.hidden=['offline','mining','veins','sky','docks','fleet','targets','vip'].includes(active);
+  $('scenario').hidden=Object.hasOwn(worldPages,active)||Object.hasOwn(obeliskPages,active)||Object.hasOwn(arcanaPages,active)||Object.hasOwn(catalogPages,active)||Object.hasOwn(progressPages,active)||['chests','arch','event','transmute','collection','stickers','gifts','golden','economy','frogs','report','impact','pets','petquests','cardbook','rolls','gild','tributes','coalshop','digskills','digshop','blocks','digroute'].includes(active);
+  $('speed').parentElement.hidden=['offline','mining','veins','sky','docks','fleet','targets','vip','digbank'].includes(active);
   render();
 }
 const groups={
-  'Farming':['rewards','rates','recharge','smithing','transmute','mining','descent','veins','economy','frogs','supplies','items','offline'],
+  'Farming':['rewards','lootall','away','rates','recharge','smithing','transmute','mining','descent','veins','economy','frogs','supplies','items','offline'],
   'Upgrades':['regular','gemshop','workshop','contracts','skills','coalshop','prestige','artifacts','impact'],
   'Collection':['collection','chests','meters','skins','stickers','gifts','golden','cardbook','rolls','gild','statues','relicplan','relicbook','idolbook','infernal'],
-  'Activities':['combat','rockhits',...Object.keys(worldPages),...Object.keys(obeliskPages),'docks','fleet','tributes','tackle','power','refuels','generator','grades','sky','pets','petquests'],
+  'Activities':['combat','rockhits',...Object.keys(worldPages),...Object.keys(obeliskPages),'docks','fleet','fishaway','angler','tributes','tackle','power','refuels','generator','grades','sky','pets','petquests'],
   'Arcanist':Object.keys(arcanaPages),
-  'Archaeology':['arch','digskills','digshop','blocks'],
-  'Planning':['report','vip','challenges','telescope','starlevels','fishboard','handins','targets','event']
+  'Archaeology':['arch',...Object.keys(digPages)],
+  'Planning':['checkin','report','vip','challenges','telescope','starlevels','fishboard','handins','targets','event']
 };
 const assigned=new Set(Object.values(groups).flat());
 const other=Object.keys(pages).filter(id=>!assigned.has(id));
@@ -462,6 +462,78 @@ $('from-save').onclick=async()=>{
     eventPlan();
   }catch(error){if(error.name!=='AbortError'&&!$('from-save').hidden)$('event-note').textContent='No compatible Christmas training save on Z:. Manual values kept.';}
 };
+const packInputs=$('bank').closest('.inputs');
+const nextPack=add(add(packInputs,'label','Next pack in (s)'),'input');
+Object.assign(nextPack,{type:'number',id:'next-pack-seconds',min:'0',step:'1',placeholder:'Full cycle'});
+const copyPack=add(packInputs,'button','Use bot reading');
+const packNote=add(packInputs,'small');
+packNote.setAttribute('role','status');
+let readingId=0;
+function forgetReading(){readingId++;packNote.textContent='';}
+nextPack.oninput=forgetReading;
+$('bank').oninput=forgetReading;
+copyPack.onclick=async()=>{
+  const id=++readingId;
+  copyPack.disabled=true;
+  try{
+    const response=await fetch('/api/state',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+    if(!response.ok)throw Error();
+    const {freebies}=await response.json();
+    if(id!==readingId)return;
+    const sample=freebies?.observation;
+    if(!sample||!Number.isSafeInteger(sample.bank)||sample.bank<0||sample.bank>sample.capacity||
+       !Number.isFinite(sample.remaining_s)||sample.remaining_s<=0||!Number.isFinite(sample.age_s)){
+      packNote.textContent=freebies&&!Object.hasOwn(freebies,'observation')?
+        'Restart the bot to enable paired readings.':'Waiting for a fresh bank and timer reading. Values kept.';
+      return;
+    }
+    if(sample.capacity!==stats.freebie_bank_cap){
+      packNote.textContent='Capacity differs. Refresh the in-game stats export first.';return;
+    }
+    $('bank').value=sample.bank;
+    nextPack.value=Math.ceil(sample.remaining_s);
+    packNote.textContent='Snapshot at '+new Date().toLocaleTimeString()+' · read '+Math.floor(sample.age_s)+'s earlier';
+    render();
+  }catch{if(id===readingId)packNote.textContent='Bot reading unavailable. Values kept.';}
+  finally{copyPack.disabled=false;}
+};
+function stonksPanel(s,r,bank,auto){
+  let panel=$('stonks-odds');
+  if(!panel){
+    panel=document.createElement('details');
+    panel.id='stonks-odds';panel.className='panel';
+    add(panel,'summary','Stonks odds & time to first hit');
+    add(panel,'div');
+    $('extras').parentElement.before(panel);
+  }
+  const body=panel.lastElementChild;
+  body.replaceChildren();
+  const packs=Math.floor(r.used),tiers=Farm.stonksOdds(s,packs);
+  if(!tiers||!Number.isFinite(r.interval)||!Number.isFinite(bank)||!Number.isFinite(r.timeFor(1))){
+    add(body,'p','Check the pack count, speed and chances.');return;
+  }
+  const percent=x=>x>0&&x<.0001?'<0.01%':x<1&&x>.9999?'>99.99%':fmt(100*x)+'%';
+  add(body,'p',fmt(packs)+' whole packs including your bank. Odds apply separately to gems, item chests or relic chests. Higher tiers count toward lower tiers.');
+  const target=n=>{
+    if(n===null)return '—';
+    const seconds=r.timeFor(n-bank);
+    const when=!auto&&n>s.freebie_bank_cap?'Exceeds bank':seconds===0?'In bank':
+      seconds>=86400?fmt(seconds/86400)+' days':duration(Math.ceil(seconds));
+    return fmt(n)+(n===1?' pack · ':' packs · ')+when;
+  };
+  tiers.forEach((row,i)=>{
+    add(body,'h3',['Any Stonks','Super or Ultra','Ultra'][i]);
+    if(!row.chance){add(body,'p','No chance at these rates.');return;}
+    metric(body,'At least one hit',percent(row.any));
+    bar(body,row.any,true);
+    metric(body,'No hits',percent(row.none));
+    metric(body,'Exactly one',percent(row.one));
+    metric(body,'Two or more',percent(row.multiple));
+    metric(body,'50% chance',target(row.median));
+    metric(body,'90% chance',target(row.high));
+  });
+  add(body,'p','Times use the selected first countdown and constant rates. Thresholds include refresh attempts. A miss does not improve the odds of the next claim.');
+}
 function render(){
   const h=$('scenario').hidden?1:val('hours');
   const useSpeed=!$('scenario').hidden&&!$('speed').parentElement.hidden;
@@ -501,6 +573,9 @@ function render(){
       metric(el,label,fmt(m[k]*val('rate-'+k))+' · '+fmt(m[k]/h*100)+'% of online');
       bar(el,m[k]/h);
     }
+    add(el,'a','Compare offline fishing').href='#fishaway';add(el,'br');
+    add(el,'a','Check Freebie and Lootbug banks').href='#away';add(el,'br');
+    add(el,'a','Plan banked Archaeology time').href='#digbank';
     $('off-note').textContent=fmt(m.h)+' effective hours · '+fmt(m.items)+' item chests · '+fmt(m.relics)+' relic chests on average. Offline cap: '+($('founder').checked?24:12)+'h.';
     return;
   }
@@ -531,7 +606,9 @@ function render(){
     return;
   }
   const bank=val('bank'),auto=$('continuous').checked;
-  const r=Farm.reward(s,h,bank,auto),baseline=Farm.reward(stats,h,bank,auto);
+  const first=nextPack.value===''&&!nextPack.validity.badInput?null:val('next-pack-seconds');
+  const r=Farm.reward(s,h,bank,auto,first),baseline=Farm.reward(stats,h,bank,auto,first);
+  stonksPanel(s,r,bank,auto);
   const el=clear('reward-cards');
   tile(el,'Expected gems',fmt(r.gems),fmt(r.gems/h)+' per hour incl. bank');
   tile(el,'Packs used',fmt(r.used),fmt(r.claims)+' claims incl. refresh');
@@ -542,15 +619,21 @@ function render(){
   metric(mix,'Stonks',fmt(r.bonus));bar(mix,r.bonus/r.gems,true);
   $('compare').textContent='Compared with the exported rates: '+(r.gems>=baseline.gems?'+':'')+fmt(r.gems-baseline.gems)+' gems.';
   metric(mix,'At least one gem Stonks ('+Math.floor(r.used)+' whole packs)',fmt(100*r.hitProbability)+'%');
+  add(mix,'a','Stonks odds & time to first hit').href='#stonks-odds';
   const capacity=clear('bank-info');
+  metric(capacity,'First pack',first===null?'Full cycle · average rates':duration(first)+' · whole packs');
   metric(capacity,'Pack interval',duration(r.interval));metric(capacity,'Time until full if idle',duration(r.fill));
   metric(capacity,'Capacity',fmt(s.freebie_bank_cap));bar(capacity,bank/s.freebie_bank_cap);
   metric(capacity,'Lost to cap',fmt(Math.max(0,r.incoming+bank-r.used)));
+  add(capacity,'a','Plan next online check').href='#checkin';add(capacity,'br');
+  add(capacity,'a','Check offline timers and overflow').href='#away';
   const extra=clear('extras');
+  add(extra,'a','Compare Loot-All now and later').href='#lootall';
   for(const [name,value] of Object.entries({'Base loot rolls incl. jackpot':r.rolls,'Item chests incl. Stonks':r.items,
     'Relic chests from Stonks only':r.extraRelics,'Lootbug spawn events':r.lootSpawns,'Lootbug capacity':s.lootbug_bank_cap}))metric(extra,name,fmt(value));
 }
 function reset(){
+  forgetReading();nextPack.value='';
   $('speed').value=Number((stats.game_speed_multi??1).toFixed(6));$('bank').max=stats.freebie_bank_cap??999;
   $('bank').value=0;$('stonks').value=stats.stonks_chance??0;$('refresh').value=stats.freebie_refresh_chance??0;
   render();
@@ -570,8 +653,16 @@ async function load(){
 }
 $('reset').onclick=reset;$('reload').onclick=load;
 document.querySelector('main').addEventListener('input',render);
+function showStonks(){
+  if(location.hash!=='#stonks-odds')return false;
+  const panel=$('stonks-odds');
+  panel.open=true;
+  panel.scrollIntoView({block:'start'});
+  return true;
+}
 window.addEventListener('hashchange',()=>{
   selectPage();
+  if(showStonks())return;
   if(matchMedia('(max-width: 850px)').matches)$('jump').scrollIntoView({block:'start'});
 });
 window.addEventListener('storage',e=>{
@@ -580,4 +671,4 @@ window.addEventListener('storage',e=>{
     if(['impact','report'].includes(active))render();
   }
 });
-connectProgress();selectPage();load();
+connectProgress();selectPage();load().then(showStonks);

@@ -86,3 +86,50 @@ test('Legendary catch percentile is the minimum sufficient trial count',()=>{
   assert.equal(R.legendTrials(0,.5),null);
   assert.equal(R.legendTrials(1,.9),1);
 });
+
+const offlineStats={...stats,fishing_upgrades_array:Array(13).fill(0),game_speed_multi:2,
+  fishing_tick_speed:3600,fishing_5x_tick_chance:0};
+const angler={equipped:true,fueled:true,period:1140,grade:7};
+test('Offline fishing floors natural and Angler ticks independently before tick bonuses',()=>{
+  const short=M.offlineFishing(offlineStats,250,angler,0,[0]);
+  assert.equal(short.natural,4);
+  assert.ok(short.regular>.85&&short.regular<1);
+  assert.equal(short.drone,0);
+  assert.equal(short.ticks,4);
+  const s={...offlineStats,fishing_5x_tick_chance:25};
+  const full=M.offlineFishing(s,1140,angler,-1,[0]);
+  assert.equal(full.natural,19);
+  assert.equal(full.regular,4);
+  assert.equal(full.bonus,1);
+  assert.equal(full.drone,5);
+  assert.equal(full.ticks,48);
+  const partial=M.offlineFishing(s,1140,angler,1140,[0]);
+  assert.equal(partial.bonus,.5);
+  assert.equal(partial.ticks,46);
+  const dry=M.offlineFishing(s,1140,{...angler,fueled:false},-1,[0]);
+  assert.equal(dry.bonus,0);
+  const slower=M.offlineFishing({...s,game_speed_multi:1},1140,angler,-1,[0]);
+  assert.equal(slower.natural,19);
+  assert.equal(slower.drone,2);
+});
+test('Partially filled meters affect expected catches and the optimal assignment',()=>{
+  const s={...offlineStats,fishing_upgrades_array:[0,0,1,...Array(10).fill(0)],fishing_double_tick_chance:50};
+  const inactive={...angler,equipped:false,fueled:false};
+  const session=M.offlineFishing(s,60,inactive,0,[0,6]);
+  assert.equal(session.ticks,1.5);
+  assert.equal(session.docks[0].fills,0);
+  assert.equal(session.docks[1].fills,.5);
+  const plan=M.offlineFleet(s,session,1,1,cards,[50,0]);
+  assert.equal(plan.total,0);
+  assert.equal(plan.best.used,1);
+  assert.equal(plan.best.rows[1].rod,1);
+  assert.ok(plan.best.total>0);
+  const same=M.offlineFleet(s,session,1,1,cards,plan.best.rows.map(r=>r.power));
+  assert.equal(same.total,plan.best.total);
+  assert.equal(M.offlineFleet(s,session,1,1,cards,[0]),null);
+  assert.equal(M.offlineFleet(s,session,1,1,cards,[0,-1]),null);
+  assert.equal(M.offlineFishing(s,60,inactive,0,[5,0]),null);
+  assert.equal(M.offlineFishing(s,60,inactive,0,[0]),null);
+  assert.equal(M.offlineFishing(s,60,inactive,-2,[0,0]),null);
+  assert.equal(M.offlineFishing(s,86401,inactive,0,[0,0]),null);
+});

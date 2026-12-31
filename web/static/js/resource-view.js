@@ -1,6 +1,9 @@
 'use strict';
-const resourcePages={refuels:'Fuel coverage',coalshop:'Coal upgrades',veins:'Vein zones',generator:'Fuel & generator',gild:'Gilding',tributes:'Fish tributes'};
+const resourcePages={away:'Offline banks',refuels:'Fuel coverage',coalshop:'Coal upgrades',veins:'Vein zones',generator:'Fuel & generator',gild:'Gilding',tributes:'Fish tributes'};
 const resourceInputs={
+  away:[['Banked Freebies',0],['Pack countdown (game s, -1 = fresh)',-1,-1],
+    ['Banked Lootbug events',0],['Lootbug elapsed (game s)',0],
+    ['Lootbug already visible (0 or 1)',1],['Founder (-1 uses Overnight)',-1,-1],['Freebie tick multiplier',1]],
   refuels:[['Generator level',1,1],['Coal on hand',0],['Fuel on hand',0],['Gems on hand',0],['Gem reserve',0],
     ['Cycle elapsed (game s)',0],['Coverage target (%)',95],
     ...Models.suits.map(name=>[name+' loaded (game s)',0])],
@@ -33,7 +36,7 @@ function initRefuels(controls){
     render();
   };
 }
-function drawRefuels(s,values,h,{card,n,pct,eta}){
+function refillScenario(s,values,h){
   const [generator,coal,fuel,gems,reserve,elapsed,confidence,...bank]=values;
   const unit=Resources.price(s,generator);
   const active=Models.suits.map(name=>{
@@ -41,9 +44,14 @@ function drawRefuels(s,values,h,{card,n,pct,eta}){
     return choice==='auto'?!!s['is_drone_'+name+'_equipped']:choice==='yes';
   });
   const selected=active.filter(Boolean).length;
+  return {selected,r:selected?Models.refuels(s,h,{generator,coal,fuel,gems,reserve,elapsed,confidence:confidence/100,unit,bank,active},Rolls.atLeast):null};
+}
+function drawRefuels(s,values,h,{card,n,pct,eta}){
+  const [,coal,fuel,gems,,,confidence]=values;
+  const {selected,r}=refillScenario(s,values,h);
   if(s.obelisk_level<18)return card('Generator locked','Coal generation starts at Obelisk 18.',[]);
   if(!selected||selected>s.drone_count)return card('Check suits','Choose one to '+s.drone_count+' suits in the loadout.',[['Selected',selected]]);
-  const r=Models.refuels(s,h,{generator,coal,fuel,gems,reserve,elapsed,confidence:confidence/100,unit,bank,active},Rolls.atLeast);
+  const unit=r?.unit;
   if(!r)return card('Check inputs','Use whole inventory counts, a positive generator level, confidence between 0 and 100% exclusive and elapsed seconds below '+n(s.coal_generation_seconds)+'. Check your export and keep the forecast within one million refills.',[]);
   const time=t=>t<=0?'Now':eta(Math.ceil(t));
   const speed=s.game_speed_multi;
@@ -53,6 +61,9 @@ function drawRefuels(s,values,h,{card,n,pct,eta}){
     ['Refills needed',r.count],['Fuel save chance',pct(r.save)],
     ['Mean fuel consumed',r.odds.expected],['Fuel if none saved',r.count]]);
   add(run,'a','Check drone grades').href='#grades';
+  const quest=card('Totem / skin B','Each refill counts even if fuel is saved. The no-save plan stops at the first shortage. XP shown before the rank cap.',[
+    ['XP with continuous supply',r.count],['XP with no saves',r.funded],['Refills missing without saves',r.count-r.funded]]);
+  petLink(quest,7);
   const chance=r.odds.coverage;
   const available=card('Prepare before leaving','Each refill needs fuel on hand before the save roll. The probability assumes independent rolls and includes all fuel craftable now after the gem reserve.',[
     ['Fuel on hand',fuel],['Craftable now',r.craftable],
@@ -76,6 +87,10 @@ function drawRefuels(s,values,h,{card,n,pct,eta}){
   }
 }
 function initResourcePlan(id,controls){
+  if(id==='away'){
+    controls.parentElement.querySelector('p').textContent='Enter balances before closing the game. Use real hours above. Timer inputs use game seconds. Keep the tick multiplier at 1 unless a separate Freebie speed bonus applies.';
+    return;
+  }
   if(id==='refuels'){initRefuels(controls);return;}
   if(id==='coalshop'){
     const pick=add(add(controls,'label','Upgrade '),'select');pick.id='coalshop-pick';
@@ -100,6 +115,7 @@ function initResourcePlan(id,controls){
   }
 }
 function drawResourcePlan(id,values,s,h,{card,n,pct,eta}){
+  if(id==='away')return drawAway(values,s,h,{card,n,pct,eta});
   if(id==='refuels')return drawRefuels(s,values,h,{card,n,pct,eta});
   const inv=progressInventory;
   if(id==='veins'){
@@ -281,4 +297,48 @@ function setTributeFields(reset){
     if(reset)input.value=({star:inv?.stars[id],bar:inv?.[Progression.materials[id]],vein:inv?.veins[id],
       fish:inv?.fish[id],gems:inv?.gems}[currency])??0;
   });
+}
+
+function drawAway(values,s,h,{card,n,pct,eta}){
+  const [packs,timer,bugs,counter,visible,flag,tick]=values;
+  const founder=flag===-1?$('founder').checked:flag===1,limit=(founder?24:12)*3600;
+  const r=Farm.away(s,h,packs,timer,bugs,counter,visible,founder,tick);
+  if(!r||![-1,0,1].includes(flag))return card('Check offline inputs',
+    'Use whole balances within capacity and a positive tick multiplier. Check the export, game speed and timers.',[
+      ['Freebie cap',s.freebie_bank_cap],['Countdown limit (game s)',s.freebie_cooldown_seconds],
+      ['Lootbug cap',s.lootbug_bank_cap],['Elapsed must be below (game s)',1200/s.lootbug_spawn_rate]]);
+  const {pack,bug}=r;
+  const when=t=>t>limit?'Beyond offline cap':t<=0?'Now':eta(Math.ceil(t));
+  const deadline=Math.min(pack.firstLoss,bug.earlyLoss??bug.firstLoss);
+  const lost=pack.lost+bug.lost;
+  const firstBank=deadline===pack.firstLoss&&deadline===(bug.earlyLoss??bug.firstLoss)?'Both':
+    deadline===pack.firstLoss?'Freebies':'Lootbugs';
+  const safe=Math.max(0,Math.ceil(Math.min(deadline,limit+1))-1);
+  const overview=card(lost?'Overflow on return':'No overflow on return',
+    'One absence at constant speed. The return estimate excludes new online ticks and manual claims. Timers may shift when boosts expire.',[
+    ['Credited time',eta(r.credited)],['Offline cap',limit/3600+' h'],
+    ['First bank at risk',deadline>limit?'Neither':firstBank],
+    ['First possible overflow',when(deadline)],['Safe absence (whole seconds)',eta(safe)],
+    ['Freebies lost',pack.lost],['Lootbug events lost',bug.lost]]);
+  add(overview,'a','Review Overnight settings').href='#offline';
+  const rewards=Farm.reward(s,0,pack.total);
+  const free=card('Freebie packs','Only whole offline intervals grant packs. The remainder reduces the previous countdown unless the bank fills. Gem estimates include refresh and Stonks.',[
+    ['Bank on return',pack.total+' / '+s.freebie_bank_cap],['Added',pack.added],
+    ['Full after',when(pack.full)],['First missed pack',when(pack.firstLoss)],
+    ['Next pack after return',pack.total===s.freebie_bank_cap?'Full':pack.left===0?'Ready on resume':eta(Math.ceil(pack.left/(s.game_speed_multi*tick)))],
+    ['Expected gems from bank',Number.isFinite(rewards.gems)?rewards.gems:'Check refresh chance'],
+    ['Expected gems lost to cap',Number.isFinite(rewards.gems)?Farm.reward(s,0,pack.lost).gems:'Check refresh chance']]);
+  bar(free,s.freebie_bank_cap?pack.total/s.freebie_bank_cap:0);
+  add(free,'a','Review Freebie rewards').href='#rewards';
+  const panel=card('Lootbug events','An empty screen can receive one direct spawn from a full interval. Progress carried from before the absence can add a bank event. Triple rolls happen on release.',[
+    ['Bank on return',bug.total+' / '+s.lootbug_bank_cap],['Added to bank',bug.added],
+    ['Direct spawn events',bug.direct],['Extra from prior timer',bug.carry],
+    ['Stays full from',when(bug.full)],['Sustained overflow from',when(bug.firstLoss)],
+    ['Elapsed on return (game s)',bug.counter],
+    ['Expected bugs from bank',bug.total*Farm.factor(s.lootbug_triple_chance,3)]]);
+  bar(panel,s.lootbug_bank_cap?bug.total/s.lootbug_bank_cap:0);
+  add(panel,'a','Plan a Loot-All batch').href='#lootall';
+  if(bug.earlyLoss!==null&&bug.earlyLoss<=limit)
+    add(panel,'p','A full bank can also overflow on return between '+when(bug.earlyLoss)+' and the first direct spawn at '+when(bug.directAt)+'.');
+  add(panel,'a','Compare online collection').href='#supplies';
 }

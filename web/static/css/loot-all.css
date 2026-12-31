@@ -41,7 +41,12 @@
 #loot-dialog #loot-last{color:#86c5de}
 .cfg-tools,.reward-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 #cfg-search{flex:1;min-width:120px;padding:9px 10px;border:1px solid var(--border);background:var(--bg);color:var(--text-hi);border-radius:7px;font:inherit;font-size:.78rem}
-#cfg-container .cfg-section-title{font-size:.8rem;text-transform:none;letter-spacing:0;padding:8px 0 9px;margin:0}
+#cfg-container{margin-top:5px}
+#cfg-container .cfg-section{margin:0}
+#cfg-container .cfg-section-title{font-size:.8rem;text-transform:none;letter-spacing:0;line-height:1.35;padding:7px 0;margin:0}
+#cfg-container .cfg-section-title:not(.open) small{display:none}
+#cfg-container .cfg-fields.open{padding-bottom:6px}
+@media (pointer:coarse){#cfg-container .cfg-section-title{padding:11px 0}}
 #cfg-container small{display:block;color:var(--text-dim);font-size:.68rem;line-height:1.45;font-weight:400;margin:3px 0}
 #cfg-container .cfg-section-title small{padding-left:14px}
 #cfg-container .cfg-key{white-space:normal;overflow-wrap:anywhere;color:var(--text-hi);cursor:text}

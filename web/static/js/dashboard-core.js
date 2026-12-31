@@ -16,11 +16,16 @@ let _safariHintTimer = setTimeout(()=>{
 
 function updateConnectionStatus(isConnected){
   connected=isConnected;
+  if(!isConnected)hideActionQueue();
   if(isConnected) clearTimeout(_safariHintTimer);
   const hint = document.getElementById('safari-hint');
   if(hint && isConnected) hint.style.display = 'none';
   document.getElementById('conn-dot').classList.toggle('on',isConnected);
   document.getElementById('conn-text').textContent=isConnected?'connected':'disconnected';
+}
+function hideActionQueue(){
+  const queue=document.getElementById('card-queue');
+  if(queue)queue.hidden=true;
 }
 socket.on('connect',()=>updateConnectionStatus(true));
 socket.on('disconnect',()=>updateConnectionStatus(false));
@@ -45,6 +50,7 @@ function loadCardStates() {
         if (body && tog) {
           body.classList.toggle('collapsed', collapsed);
           tog.textContent = collapsed ? '+' : '−';
+          tog.closest?.('button')?.setAttribute('aria-expanded',String(!collapsed));
         }
         const card = document.getElementById('card-'+id);
         if(card && collapsed) card.classList.add('log-collapsed');
@@ -63,6 +69,7 @@ function toggleCard(id) {
   const collapsed = !body.classList.contains('collapsed');
   body.classList.toggle('collapsed', collapsed);
   tog.textContent = collapsed ? '+' : '−';
+  tog.closest?.('button')?.setAttribute('aria-expanded',String(!collapsed));
   cardStates[id] = collapsed;
   saveCardStates();
   // sync collapsed class on card element (used by log-filter hide)
@@ -94,7 +101,7 @@ socket.on('bot_state', (data) => {
   // Live state also repairs a stale badge if a connect notification was missed.
   updateConnectionStatus(true);
   botState = data;
-  if (!data.started) return;
+  if (!data.started) return hideActionQueue();
   updateStatus(data);
   updateButtons(data);
   updateWorkflows(data);

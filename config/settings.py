@@ -238,7 +238,7 @@ WF_INTERVAL_VARIANCE_PCT = 15.0          # global +/- variance applied to interv
 WORKFLOWS_TAP_JITTER_PX = 4              # default jitter for tap_roi/tap_xy
 WORKFLOWS_SCREEN_REUSE_AGE_S = 2.0       # click_template: reuse wf_scr.png if younger
 WORKFLOWS_OWN_SCREEN_SLOT = "wf_scr"
-WORKFLOWS_BUSY_RETRY_S = 10.0            # retry delay when ingame_action_lock held by other feature
+WORKFLOWS_BUSY_RETRY_S = 10.0            # fallback retry for an input lock held outside the queue
 WORKFLOWS_MAX_CALL_DEPTH = 5             # max nested call_workflow depth
 
 # Per-event log levels — pro-WF override possible via WF dict

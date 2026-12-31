@@ -29,6 +29,32 @@ function importObelisk(inventory){
     progressFields('blackhole')[i].value=inventory[kind][pick.value]??0;
   });
 }
+function drawFight(s,boss,card,n){
+  const r=Obelisks.fight(Models,s,boss,Rolls.atLeast);
+  if(!r)return;
+  const percent=p=>p>0&&p<.0001?'<0.01%':p<1&&p>.9999?'>99.99%':n(100*p)+'%';
+  const lines=[['Whole pickaxe attacks',r.hits]];
+  let note='Uses the full timer, constant stats and uninterrupted independent pickaxe attacks.';
+  if(r.trials){
+    const z=1.96,t=r.trials,scale=1+z*z/t;
+    const center=(r.win+z*z/(2*t))/scale;
+    const radius=z*Math.sqrt((r.win*(1-r.win)+z*z/(4*t))/t)/scale;
+    lines.push(['Simulated wins',n(r.wins)+' / '+n(t)],
+      ['Estimated win chance',r.wins===0?'No wins sampled':r.wins===t?'All samples won':percent(r.win)],
+      ['95% sampling interval',percent(Math.max(0,center-radius))+' – '+percent(Math.min(1,center+radius))]);
+    note+=' The interval reflects simulation noise only. Rare outcomes may be absent from the sample.';
+  }else if(r.needed){
+    lines.push(['Stronger hits needed',r.needed],['Win chance',r.win===1?'>99.99%':r.win===0?'<0.01%':percent(r.win)]);
+    note+=' Two possible damage values. The chance uses a binomial calculation.';
+  }else{
+    lines.push(['Win chance',r.win===null?'Over 100,000 attacks':r.win?'100% at minimum rolls':'0% at maximum rolls']);
+  }
+  lines.push(['Base damage · best rolls',r.possible],
+    ['Gap to possible win',Math.max(0,r.possible-s.pickaxe_damage)],
+    ['Base damage · weakest rolls',r.safe],
+    ['Gap to minimum-roll win',Math.max(0,r.safe-s.pickaxe_damage)]);
+  card('Victory odds · '+(s.obelisk_level+1),note,lines);
+}
 function drawObelisk(id,values,s,{card,n,eta}){
   if(id==='blackhole')return drawBlackHole(s.black_hole_level,values,card,n);
   const [target,claimed,boost]=values,level=s.obelisk_level;
@@ -47,6 +73,7 @@ function drawObelisk(id,values,s,{card,n,eta}){
   if(plan.length){
     const boss=Models.obelisk(scenario,level);
     const {hits,min,max,mean}=Obelisks.bounds(Models,scenario,boss);
+    drawFight(scenario,boss,card,n);
     const verdict=max<1?'Below target even at best rolls':min>=1?'Enough at minimum rolls':'Depends on critical hits';
     card('Next fight / '+(level+1),'Coverage is damage as a share of HP, not a win probability. Assumes uninterrupted pickaxe attacks.',[
       ['Unlock',Obelisks.unlocks[level+1]??'No separate unlock'],['Claimable gems',Obelisks.rewards[level][2]],

@@ -23,6 +23,24 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.w.scroll.return_value = True
         self.w._push_toast = Mock()
 
+    def test_master_off_on_discards_manual_turn_before_screen_check(self):
+        w = self.w
+        lock = w.state.ingame_action_lock
+        self.assertTrue(w.actions.acquire(lock, "live_stats"))
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            try:
+                future = pool.submit(w._run_workflow, "wf", {"steps": [{"kind": "wait"}]}, True)
+                deadline = time.monotonic() + 2
+                while not w.actions.snapshot()["waiting"] and time.monotonic() < deadline:
+                    time.sleep(.01)
+                self.assertTrue(w.actions.snapshot()["waiting"])
+                w.toggle_master()
+                w.toggle_master()
+                self.assertEqual(future.result(timeout=2), "cancelled")
+                w.is_game_running.assert_not_called()
+            finally:
+                w.actions.release(lock)
+
     def test_scheduler_wake_does_not_shorten_action_wait_or_consume_wake(self):
         self.w.cfg_wf.WORKFLOWS = {"other": {"steps": []}}
         self.w.toggle_wf("other")

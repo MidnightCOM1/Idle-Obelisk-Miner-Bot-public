@@ -97,3 +97,35 @@ test('Crab and Whale use the refill scenario once and honor the Gem Bomb unlock'
   assert.equal(q.session(model,s,6,1,inputs),null);
   assert.equal(q.session(model,s,0,1,[]),null);
 });
+
+test('Rabbit and Happy-Bot check the incremented counter, Dino checks the cleared stage',()=>{
+  for(const [id,first] of [[3,749],[8,224],[11,110]]){
+    assert.equal(q.sequence(id,first-1,1,1).earned,0);
+    assert.equal(q.sequence(id,first,1,1).earned,1);
+    assert.equal(q.sequence(id,first-1,2,1).required,2);
+    assert.equal(q.sequence(id,first-1,2,0).required,0);
+    for(let start=first-5;start<=first+5;start++){
+      for(let count=0;count<=12;count++){
+        const earned=Array.from({length:count},(_,j)=>start+j).filter(v=>v>=first).length;
+        assert.equal(q.sequence(id,start,count,4).earned,earned);
+      }
+    }
+  }
+  assert.equal(q.sequence(3,0,.5,1),null);
+  assert.equal(q.sequence(8,0,1,1),null);
+  assert.equal(q.sequence(11,110,-1,1),null);
+});
+test('Dwarf excludes World 1, locked and capped upgrades',()=>{
+  const rows=[32,33,34,35].map(id=>({id,ready:id!==34,remaining:id===35?0:5}));
+  assert.deepEqual(q.upgradeRoom(rows),{types:1,levels:5});
+  assert.equal(q.upgradeRoom([{remaining:NaN}]),null);
+});
+test('Axolotl counts double chests and Rhino counts one XP per joint spawn',()=>{
+  const tail=require('../web/static/js/card-rolls').atLeast;
+  assert.deepEqual(q.randomXP(5,5,1,10,tail),{mean:10,chance:1});
+  assert.equal(q.randomXP(5,5,0,6,tail).chance,0);
+  assert.equal(q.randomXP(2,2,.5,4,tail).chance,.25);
+  assert.ok(Math.abs(q.randomXP(0,2,.1*.5,1,tail).chance-.0975)<1e-12);
+  assert.equal(q.randomXP(0,0,0,0,tail).chance,1);
+  assert.equal(q.randomXP(0,1000001,.1,1,tail),null);
+});

@@ -110,7 +110,27 @@ const PetQuests=(()=>{
     const sum=(field,k)=>rows.reduce((n,r)=>n+r[field][k],0);
     return {rows,missing:[0,1].map(k=>sum('costs',k)),available:[0,1].map(k=>sum('available',k))};
   }
-  return {session,activity,pets,skins,multiplier,cap,requirement,simulate,budget};
+  // The mining level and contract counter have already advanced at the XP check.
+  // Archaeology still refers to the stage that was just cleared.
+  function sequence(i,start,count,needed){
+    const gate={3:750,8:225,11:110}[i];
+    if(!gate||![start,count,needed,start+count].every(Number.isSafeInteger)||
+       start<(i===3?0:1)||count<0||needed<0)return null;
+    const first=start+(i===11?0:1),skip=Math.max(0,gate-first);
+    if(!Number.isSafeInteger(skip+needed))return null;
+    return {gate,skip,earned:Math.max(0,count-skip),required:needed?skip+needed:0};
+  }
+  function upgradeRoom(rows){
+    if(rows.some(row=>!Number.isSafeInteger(row.remaining)))return null;
+    const eligible=rows.filter(row=>row.id>=33&&row.ready&&row.remaining);
+    return {types:eligible.length,levels:eligible.reduce((sum,row)=>sum+row.remaining,0)};
+  }
+  function randomXP(base,trials,p,needed,atLeast){
+    if(![base,trials,needed].every(Number.isSafeInteger)||Math.min(base,trials,needed)<0||
+       !(p>=0&&p<=1)||trials>1000000)return null;
+    return {mean:base+trials*p,chance:atLeast(needed-base,p,trials)};
+  }
+  return {sequence,upgradeRoom,randomXP,session,activity,pets,skins,multiplier,cap,requirement,simulate,budget};
 })();
 if(typeof module!=='undefined')module.exports=PetQuests;
 
@@ -177,7 +197,7 @@ function drawPetQuests(s,values,{card,n,pct,eta}){
   const current=card(title,msg,[
     ['Quest',pet.quest],['Status',state],['Target rank',r.end],
     ['XP to next rank',r.steps[0]?.left??0],['XP to target',r.needed],
-    ['Rate used',r.needed===0?'Target met':rate?'Manual XP / h':forecast?'Activity estimate':'Manual rate required'],
+    ['Rate used',r.needed===0?'Target met':rate?'Manual XP / h':forecast?'Activity estimate':'See quest forecast'],
     ['Time to target',r.needed===0?'Reached':effective?hours(r.needed/effective):forecast?.reason||'Enter XP / h'],
     ['Rank after extra XP',r.projected],['XP carried forward',r.bank]
   ]);
@@ -209,6 +229,75 @@ function drawPetQuests(s,values,{card,n,pct,eta}){
       ...(r.owned&&r.needed?[['Target XP covered',pct(Math.min(1,session.earned/r.needed))]]:[])
     ]:[['Forecast','Check inputs and unlocks']]);
     add(panel,'a','Edit '+name+' scenario').href='#'+id;
+  }
+  if(rank<limit&&(i===7||i===12)){
+    const fish=i===12,id=fish?'angler':'refuels',h=val('hours');
+    const inputs=progressFields(id).map(el=>el.validity.valid?el.valueAsNumber:NaN);
+    const scenario={...s,game_speed_multi:val('speed')};
+    const plan=fish?Models.angler(scenario,h,$('angler-mode').value,...inputs.slice(0,3),r.needed,Rolls.atLeast):
+      refillScenario(scenario,inputs,h).r;
+    const name=fish?'Angler drone':'Fuel coverage';
+    const panel=card(name+' / quest forecast','Uses the linked scenario before the rank cap. Manual XP and hourly rates are separate.',!plan?
+      [['Forecast','Check the linked scenario']]:!r.owned?[['Quest XP','Requires skin B']]:fish?[
+        ['Hours',h],['Guaranteed XP',plan.base],['Expected XP',plan.mean],['Chance to reach target',pct(plan.chance)]
+      ]:[
+        ['Hours',h],['XP with continuous supply',plan.count],['XP with no saves',plan.funded],
+        ['XP still needed without saves',Math.max(0,r.needed-plan.funded)]
+      ]);
+    add(panel,'a','Edit '+name+' scenario').href='#'+id;
+  }
+  if(rank<limit&&[1,3,5,8,11,15].includes(i)){
+    const id={1:'regular',3:'economy',5:'meters',8:'prestige',11:'blocks',15:'essence'}[i];
+    const x=progressFields(id).map(el=>el.validity.valid?el.valueAsNumber:NaN);
+    const rows=[];
+    let note='';
+    if(i===1){
+      note='Upgrade IDs 33 and above grant one XP per purchase. Capacity assumes single purchases, all prerequisites and enough materials at the selected level and world.';
+      const room=PetQuests.upgradeRoom(Progression.upgradeList(s,x[0],x[1]));
+      if(room&&x.every(Number.isInteger)&&x[0]<=400&&x[1]<=4)rows.push(
+        ['Eligible upgrade types',room.types],['Potential XP to current caps',room.levels],
+        ['XP beyond these caps',Math.max(0,r.needed-room.levels)]);
+    }else if(i===5||i===15){
+      let plan;
+      if(i===5){
+        note='One XP per relic chest gained. The estimate includes double rewards from the relic meter only.';
+        x[x[6]>0?4:7]=0;
+        const meters=Progression.chestMeters(s,...x);
+        if(meters){
+          rows.push(['Relic meter fills',meters.relic.fills]);
+          plan=PetQuests.randomXP(meters.relic.fills,meters.relic.fills,meters.double,r.needed,Rolls.atLeast);
+        }
+      }else{
+        note='One XP per shiny brittle spawn. Assumes independent natural rolls at fixed odds in the selected mine, without forced spawns.';
+        const mine=essenceScenario(Number($('essence-pick').value),x,s);
+        if(!mine.error){
+          const p=mine.loot.shiny*mine.loot.brittle;
+          rows.push(['Mine',mine.block.name],['Access',mine.status],['Planned spawns',x[8]],['XP chance per spawn',pct(p)]);
+          plan=PetQuests.randomXP(0,x[8],p,r.needed,Rolls.atLeast);
+        }
+      }
+      if(plan)rows.push(['Expected XP',plan.mean],['Chance to reach target',pct(plan.chance)]);
+      else rows.length=0;
+    }else{
+      const start=i===3?x[4]:x[0],count=i===3?x[0]:i===8?x[2]-start:x.at(-1);
+      const run=PetQuests.sequence(i,start,count,r.needed);
+      const unit=i===3?'Contracts':i===8?'Level-ups':'Stage clears';
+      note=i===3?'The counter advances before the check. Contract point multipliers do not increase quest XP.':
+        i===8?'Each level reached from 225 earns one XP. The forecast ends at the selected level before prestige.':
+        'Clear consecutive stages starting with the selected stage. Stage 110 is the first that counts. Excludes resets and skips.';
+      if(run&&(i!==8||x[2]<=Math.min(1000,s.xp_level_cap))){
+        rows.push([unit+' planned',count],[unit+' before eligibility',run.skip],['Quest XP',run.earned],
+          [unit+' needed for target',run.required]);
+        if(i===8){
+          const perRun=Math.max(0,s.xp_level_cap-224);
+          const left=Math.max(0,r.needed-Math.max(0,s.xp_level_cap-Math.max(224,start)));
+          rows.push(['XP per full prestige cycle',perRun],['Extra cycles after reaching cap',!left?0:perRun?Math.ceil(left/perRun):'Raise level cap']);
+        }
+      }
+    }
+    const panel=card(labs[id]+' / quest forecast',note+' Preview at current stats before rank cap. Extra XP and manual rates are separate.',
+      rows.length?(r.owned?rows:[['Simulation','Requires skin B'],...rows]):[['Forecast','Check linked inputs and export']]);
+    add(panel,'a','Edit '+labs[id]+' scenario').href='#'+id;
   }
   const format=(v,u)=>(v>0?'+':'')+n(v)+u;
   card('Skin B bonuses','Current and target contributions. The export already includes active bonuses.',

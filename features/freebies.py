@@ -20,6 +20,7 @@ The worker runs in its own daemon thread and is gated by
 `state.freebies_enabled` (toggleable via WebUI).
 """
 import threading
+from core.action_queue import actions
 from core import bot_pause
 import time
 
@@ -77,6 +78,7 @@ def _cycle_active(generation):
 def _cycle_wait(seconds, generation):
     """Keep animation timing, but release a cancelled cycle within 100 ms."""
     remaining = max(0.0, float(seconds))
+    actions.expect_wait(remaining)
     while remaining > 0:
         if not _cycle_active(generation):
             return False
@@ -185,6 +187,9 @@ def _phone_row():
 def _observe_pack(gray, y):
     from core.freebie_timer import read_pack
     seconds, count, capacity = read_pack(gray, y)
+    # Never join a new counter with a timer retained from an older frame.
+    state.freebie_observation = ((time.monotonic(), count, capacity, seconds)
+                                 if None not in (seconds, count, capacity) else None)
     if seconds is not None:
         state.freebie_ready_ts = time.time() + seconds
     if count is not None:
@@ -204,6 +209,7 @@ def _phone_collect_all(generation):
         if not count:
             break
         started = time.monotonic()
+        state.freebie_observation = None
         if not _click_with_log(*target, "claim-button"):
             return collected
         row = None
@@ -229,6 +235,7 @@ def _phone_collect_all(generation):
                 _record_claim(verified=True)
             break
         if row is None:
+            state.freebie_observation = None
             _log("[FREEBIES] Counter change not confirmed. Recheck next cycle.")
             break
         if row[0] and row[2] != 0:
@@ -423,22 +430,25 @@ def _worker():
                 _sleep_interruptible(min(5.0, interval))
                 continue
 
-            if not is_game_running():
+            lock = getattr(state, "ingame_action_lock", None)
+            generation = _activation_generation
+            if lock is not None and not actions.acquire(lock, "freebies", lambda: _cycle_active(generation)):
+                if _cycle_active(generation):
+                    _wait_for_next_check(min(5, interval), "busy")
+                continue
+            try:
+                running = is_game_running()
+                if running and _cycle_active(generation):
+                    _run_claim_cycle()
+            finally:
+                if lock is not None:
+                    actions.release(lock)
+            if not running:
                 _log("[FREEBIES] game not running -> skipping tick")
                 wait = min(30.0, interval)
                 _wait_for_next_check(wait, "no_game")
                 continue
 
-            lock = getattr(state, "ingame_action_lock", None)
-            if lock is not None:
-                # Block — freebies cycles are infrequent, waiting is fine.
-                if lock.locked():
-                    _log("[FREEBIES] another feature is busy -> waiting for action lock")
-                with lock:
-                    if state.freebies_enabled:
-                        _run_claim_cycle()
-            else:
-                _run_claim_cycle()
             delay = _check_interval()
             if getattr(s, "PHONE_FRAME", None):
                 due = getattr(state, "freebie_ready_ts", 0)

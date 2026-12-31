@@ -6,6 +6,7 @@ Each detected Founders bundle is clicked once, then a fresh frame is checked
 for another bundle. Claim chains are bounded; no popup handling is needed.
 """
 import threading
+from core.action_queue import actions
 from core import bot_pause
 import time
 
@@ -165,26 +166,31 @@ def recover_from_lootbug(cancelled=lambda: False):
 
 def _try_run_with_lock() -> str:
     """Acquire the action lock and run a cycle.
-    Returns: "ok" | "busy" | "no_game" | "pending"
+    Returns: "ok" | "cancelled" | "busy" | "no_game" | "pending"
     """
-    if not is_game_running():
-        _log("[FOUNDERS] game not running -> skipping tick")
-        return "no_game"
-
     lock = getattr(state, "ingame_action_lock", None)
-    if lock is None:
-        # No lock available — just run.
-        _run_claim_chain()
-        return "pending" if state.founders_followup_pending else "ok"
+    generation = _activation_generation
 
-    if not lock.acquire(blocking=False):
+    def valid():
+        return (generation == _activation_generation and not _stop_evt.is_set()
+                and state.founders_enabled and not bot_pause.interrupted())
+
+    if lock is not None and not actions.acquire(lock, "founders", valid):
+        if not valid():
+            return "cancelled"
         _log("[FOUNDERS] another feature is busy -> postponing",
              "FOUNDERS_LOG_LEVEL_BUSY")
         return "busy"
     try:
+        if not is_game_running():
+            _log("[FOUNDERS] game not running -> skipping tick")
+            return "no_game"
+        if not valid():
+            return "cancelled"
         _run_claim_chain()
     finally:
-        lock.release()
+        if lock is not None:
+            actions.release(lock)
     return "pending" if state.founders_followup_pending else "ok"
 
 
@@ -208,6 +214,8 @@ def _worker():
                 continue
 
             result = _try_run_with_lock()
+            if result == "cancelled":
+                continue
             interval = _check_interval()
             if result in ("busy", "pending"):
                 wait = min(busy_retry, interval)
@@ -228,6 +236,7 @@ def _worker():
 
 
 def _sleep_interruptible(seconds: float):
+    actions.expect_wait(seconds)
     if _wake_evt.wait(timeout=seconds):
         _wake_evt.clear()
 

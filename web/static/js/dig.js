@@ -122,6 +122,126 @@ const Dig=(()=>{
       xp:row.xp*(1+c)*3**(tier-1),fragments:row.baseFragments*(1+c)*2**(tier-1),
       card:row.cardIds[tier-1]};
   }
-  return {skills,buffs,ascension,attributes,upgrades,currencies,limit,price,plan,blocks,block,cardNames};
+  // Standard attack path, controllerArchaeology_Step_0, Android 2.2.66.
+  function strike(hp,armor,damage,pen,crit,round){
+    if(![hp,armor,damage,pen,...crit].every(v=>Number.isFinite(v)&&v>=0)||
+       hp<=0||crit.length!==6||crit.some((v,i)=>i%2&&v<1))return null;
+    const defense=Math.max(0,armor-pen),raw=Math.max(0,damage-defense);
+    let branch=1,power=raw;
+    const rolls=[];
+    for(let i=0;i<6;i+=2){
+      const chance=Math.min(1,Math.floor(10*crit[i]+1e-8)/1000);
+      if(branch&&chance<1)rolls.push([round(power),branch*(1-chance)]);
+      branch*=chance;
+      power*=crit[i+1];
+    }
+    if(branch)rolls.push([round(power),branch]);
+    if(rolls.some(([hit])=>!Number.isSafeInteger(hit)))return null;
+    const normal=round(raw),best=rolls.at(-1)[0],low=rolls[0][0];
+    const sum=f=>rolls.reduce((total,[d,p])=>total+p*f(d),0);
+    const one=sum(d=>Number(d>=hp)),two=sum(d=>sum(e=>Number(d+e>=hp)));
+    // Expected attacks including overkill. Divide the state space by the
+    // common damage unit. Solve the zero-damage self-loop algebraically.
+    let mean=null;
+    if(!best)mean=Infinity;
+    else if(low===best)mean=Math.ceil(hp/best);
+    else{
+      const gcd=(a,b)=>b?gcd(b,a%b):a;
+      const scale=rolls.reduce((g,[d])=>gcd(g,d),0),size=Math.ceil(hp/scale);
+      if(size<=100000){
+        const dp=new Float64Array(size+1),positive=sum(d=>Number(d>0));
+        for(let i=1;i<=size;i++){
+          let left=1;
+          for(const [d,p] of rolls)if(d>0&&i>d/scale)left+=p*dp[i-d/scale];
+          dp[i]=left/positive;
+        }
+        mean=dp[size];
+      }
+    }
+    return {defense,normal,one,two,mean,best,low,
+      hits:low?Math.ceil(hp/low):Infinity,fastest:best?Math.ceil(hp/best):Infinity};
+  }
+  // Keep only nondominated combinations after each available block.
+  // Scores are integer units of the unscaled rewards for stable ties.
+  function route(rows,stock,stamina,priority){
+    if(rows.length!==stock.length||![...stock,stamina,priority].every(v=>Number.isSafeInteger(v)&&v>=0)||
+       priority>rows.length||stock.reduce((a,b)=>a+b,0)>40)return null;
+    const start={spent:0,score:0,focus:0,picks:stock.map(()=>0)};
+    const better=(a,b)=>a.focus-b.focus||a.score-b.score;
+    let frontier=[start],all=0;
+    rows.forEach(({hits,xp,fragments},i)=>{
+      if(!stock[i])return;
+      all+=hits*stock[i];
+      if(hits>stamina)return;
+      const score=Math.round(xp*10000),focus=priority===i+1?Math.round(fragments*10000):0;
+      for(let j=0;j<stock[i];j++){
+        const next=frontier.slice();
+        for(const candidate of frontier){
+          const spent=candidate.spent+hits;
+          if(spent>stamina)break;
+          const picks=candidate.picks.slice();
+          picks[i]++;
+          next.push({spent,score:candidate.score+score,focus:candidate.focus+focus,picks});
+        }
+        next.sort((a,b)=>a.spent-b.spent||better(b,a));
+        frontier=[];
+        for(const item of next)if(!frontier.length||better(item,frontier.at(-1))>0)frontier.push(item);
+      }
+    });
+    const best=frontier.at(-1);
+    return {all,spent:best.spent,picks:best.picks,xp:best.score/10000};
+  }
+  // Distribution of credited seconds measured in ordinary drop equivalents.
+  // A Golden roll replaces one ordinary grant with five. Build one cycle
+  // first so doubled and tripled drops retain their shared cycle count.
+  function supplyBank(plan,unit,needed){
+    if(!plan||![unit,needed].every(v=>Number.isSafeInteger(v)&&v>=0))return null;
+    const cycles=plan.tier?plan.cycles:0;
+    if(!Number.isSafeInteger(cycles)||cycles<0||cycles>300||!Number.isSafeInteger(unit*cycles*30))return null;
+    if(!cycles||!unit)return {cycles,min:0,max:0,mean:0,median:0,reliable:0,chance:Number(!needed)};
+    const gold=plan.current.golden,weights=new Map();
+    for(const [drops,prob] of plan.rolls){
+      if(!prob)continue;
+      let odds=[1];
+      for(let j=0;j<drops;j++){
+        odds=[...odds,0].map((p,k)=>p*(1-gold)+(odds[k-1]??0)*gold);
+      }
+      odds.forEach((p,k)=>{
+        const units=drops+k*4;
+        if(p)weights.set(units,(weights.get(units)??0)+prob*p);
+      });
+    }
+    const low=Math.min(...weights.keys()),high=Math.max(...weights.keys());
+    const min=low*cycles*unit,max=high*cycles*unit,mean=plan.drops*unit*(1+4*gold);
+    // Keep the full distribution for the median and the 90% lower bound.
+    const end=high*cycles;
+    let current=new Float64Array(end+1),next=new Float64Array(end+1);
+    current[0]=1;
+    for(let i=0;i<cycles;i++){
+      next.fill(0);
+      for(const [step,p] of weights){
+        for(let j=i*low;j<=i*high;j++)next[j+step]+=p*current[j];
+      }
+      [current,next]=[next,current];
+    }
+    let median=0,reliable=0,tail=0,chance=0;
+    for(let j=end;j>=cycles*low;j--){
+      tail+=current[j];
+      if(j*unit>=needed)chance=tail;
+      if(!median&&tail>=.5-1e-12)median=j*unit;
+      if(!reliable&&tail>=.9-1e-12)reliable=j*unit;
+    }
+    return {cycles,min,max,mean,median,reliable,chance:needed<=min?1:Math.min(1,chance)};
+  }
+  function bank(start,goal,hours,cap,active,batch,updates){
+    if(![start,goal].every(v=>Number.isFinite(v)&&v>=0&&v<=Number.MAX_SAFE_INTEGER-86400)||
+       ![12,24].includes(cap)||![1,60].includes(batch)||![0,1].includes(active)||
+       !(updates>0&&updates<=240&&hours>=0&&hours<=168))return null;
+    const credit=active?Math.min(hours,cap)*3600:0,total=start+credit;
+    const steps=Math.ceil(total/batch),needed=Math.max(0,goal-start);
+    return {credit,total,steps,seconds:steps/updates,needed,short:Math.max(0,goal-total),
+      sessions:needed===0?0:active?Math.ceil(needed/(3600*cap)):Infinity};
+  }
+  return {bank,supplyBank,strike,route,skills,buffs,ascension,attributes,upgrades,currencies,limit,price,plan,blocks,block,cardNames};
 })();
 if(typeof module!=='undefined')module.exports=Dig;

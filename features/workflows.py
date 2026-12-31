@@ -13,15 +13,14 @@ Scheduling rules:
     - Multiple WFs due at the same time run sequentially (FIFO by next_due).
     - WF execution holds `state.ingame_action_lock` for the ENTIRE workflow
       — other features (freebies/lootbug) wait until the WF is fully done,
-      including between steps and across nested call_workflow. If another
-      feature already holds the lock when a WF wants to start, the WF retries
-      after WORKFLOWS_BUSY_RETRY_S seconds.
+      including between steps and across nested call_workflow. Due workflows queue for input.
     - Manual trigger ("Run" button) is REJECTED with a toast if any WF is
       currently executing a step.
     - Master OFF cancels in-progress WFs cooperatively between steps.
 """
 import random
 import threading
+from core.action_queue import actions
 from core import bot_pause
 import time
 from functools import wraps
@@ -47,6 +46,7 @@ _thread = None
 _thread_started = False
 _stop_evt = threading.Event()
 _wake_evt = threading.Event()
+_master_generation = 0
 _cancel_evt = threading.Event()       # set on master-OFF -> abort step loop
 _manual_queue = []                    # list of slugs to run manually ASAP
 _manual_lock = threading.Lock()
@@ -806,10 +806,6 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
     Nested call_workflow runs under the same held lock (no re-acquire).
     Returns: "ok" | "busy" | "no_game" | "cancelled" | "error"
     """
-    if not is_game_running():
-        _log(f"[WF:{slug}] game not running -> skipping", wf)
-        return "no_game"
-
     top_steps = [st for st in wf.get("steps", []) if isinstance(st, dict) and not st.get("_disabled")]
     if not top_steps:
         _log(f"[WF:{slug}] no enabled steps -> skip", wf)
@@ -827,17 +823,31 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
     if ignore_lock:
         _log(f"[WF:{slug}] override: ignoring action lock", wf)
     elif lock is not None and not _call_stack:
-        if not lock.acquire(blocking=False):
+        generation = _master_generation
+        runtime = getattr(state, "workflows", {}).get(slug, {})
+        due = runtime.get("next_due_ts")
+
+        def valid():
+            return (not _stop_evt.is_set() and not _cancel_evt.is_set() and not bot_pause.interrupted()
+                    and generation == _master_generation and getattr(state, "workflows_master_enabled", True)
+                    and (manual or (runtime.get("enabled", True) and runtime.get("next_due_ts") == due)))
+
+        if not actions.acquire(lock, "wf:" + slug, valid, wf.get("name") or slug):
+            if not valid():
+                return "cancelled"
             _log_busy(f"[WF:{slug}] postponed — another feature busy", wf)
             return "busy"
         owns_lock = True
 
-    _log(f"[WF:{slug}] starting ({len(top_steps)} step(s){', manual' if manual else ''})", wf)
     with state.workflows_lock:
         prev_running = getattr(state, "workflows_running", None)
         state.workflows_running = slug
 
     try:
+        if not is_game_running():
+            _log(f"[WF:{slug}] game not running -> skipping", wf)
+            return "no_game"
+        _log(f"[WF:{slug}] starting ({len(top_steps)} step(s){', manual' if manual else ''})", wf)
         last_ok_ref = [False]  # mutable ref shared with _run_step_list + branches
         result = _run_step_list(slug, wf, top_steps, depth=0, last_ok_ref=last_ok_ref)
         if result == "ok":
@@ -847,7 +857,7 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
         with state.workflows_lock:
             state.workflows_running = prev_running
         if owns_lock:
-            lock.release()
+            actions.release(lock)
 
 
 # ============================================================
@@ -858,6 +868,7 @@ def _interruptible_sleep(seconds: float):
     """Preserve action timing; only stop/master-cancel may shorten a wait."""
     if seconds <= 0:
         return
+    actions.expect_wait(seconds)
     end = time.monotonic() + seconds
     while True:
         remaining = end - time.monotonic()
@@ -923,8 +934,11 @@ def _scheduler_tick():
     if _reload_evt.is_set():
         return  # another reload arrived while the candidate was being loaded
     # 1) Manual triggers first (already validated when enqueued).
+    generation = _master_generation
     manual_items = _drain_manual_queue()
     for index, slug in enumerate(manual_items):
+        if generation != _master_generation:
+            return
         wf = cfg_wf.WORKFLOWS.get(slug)
         if not wf:
             continue
@@ -961,14 +975,16 @@ def _scheduler_tick():
                 due.append((nxt, slug, wf, rt))
     due.sort(key=lambda t: t[0])
 
-    for _, slug, wf, rt in due:
+    for deadline, slug, wf, rt in due:
         if (bot_pause.interrupted() or _cancel_evt.is_set()) or not state.workflows_master_enabled:
             return
         with state.workflows_lock:
-            if not rt.get("enabled", False):
+            if not rt.get("enabled", False) or rt["next_due_ts"] != deadline:
                 continue
         result = _run_workflow(slug, wf, manual=False)
         with state.workflows_lock:
+            if rt["next_due_ts"] != deadline:
+                continue  # Preserve toggles and re-arming during a queued run.
             rt["last_status"] = result
             rt["last_run_ts"] = time.time()
             if result == "ok":
@@ -1022,6 +1038,8 @@ def start():
 @_with_state_lock
 def toggle_master() -> bool:
     """Flip master switch. Off => cancel any in-progress WF cooperatively."""
+    global _master_generation
+    _master_generation += 1
     new = not bool(getattr(state, "workflows_master_enabled", False))
     state.workflows_master_enabled = new
     if new:

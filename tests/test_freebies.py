@@ -237,22 +237,29 @@ class FreebieScheduleTests(unittest.TestCase):
         self.feature.get_screen.assert_not_called()
         self.feature.tap.assert_not_called()
 
-    def test_waiting_for_lock_is_logged_and_disable_prevents_queued_claim(self):
-        feature = self.feature
+    def test_queued_disable_is_silent_and_prevents_claim(self):
+        actions = self.feature.actions
+        lock = self.state.ingame_action_lock
+        self.assertTrue(actions.acquire(lock, "founders"))
+        queued = threading.Event()
+        original = self.feature._cycle_active
 
-        class BusyLock:
-            def locked(self):
-                return True
+        def check(generation):
+            queued.set()
+            return original(generation)
 
-            def __enter__(self):
-                feature.state.freebies_enabled = False
-
-            def __exit__(self, *args):
-                return False
-
-        self.state.ingame_action_lock = BusyLock()
-        self.assertEqual(self.run_checks(), [3, 300])
-        self.assertIn("[FREEBIES] another feature is busy -> waiting for action lock", self.messages())
+        with patch.object(self.feature, "_cycle_active", side_effect=check):
+            worker = threading.Thread(target=self.run_checks, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(queued.wait(2))
+                self.assertEqual(actions.snapshot()["waiting"][0]["label"], "Freebie packs")
+                self.state.freebies_enabled = False
+                worker.join(2)
+                self.assertFalse(worker.is_alive())
+            finally:
+                actions.release(lock)
+        self.assertFalse(any("busy" in line or "worker error" in line for line in self.messages()))
         self.feature.get_screen.assert_not_called()
         self.assertEqual(self.state.freebies_next_check_ts, 0)
 

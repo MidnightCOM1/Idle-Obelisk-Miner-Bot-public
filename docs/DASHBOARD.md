@@ -33,7 +33,19 @@ Tiles show game detection, the current action-lock state, estimated Freebie-Gems
 
 Freebie, Lootbug, Founders, Level and Notices scans have progress bars and countdowns. **Off** means disabled, **Ready** means due and **Setup** identifies a level-detection setup issue. Hover a countdown for scan ages or error details. Countdowns reflect actual schedules, including applicable variance and retries; they do not predict reward availability.
 
-### Controls
+### Action queue
+
+The collapsible panel below Controls shows the current action and the next
+workers in arrival order. **Scheduled** shows when a check is due. It joins
+the queue once its worker is ready. A workflow keeps its turn across steps.
+**Ignore Action Lock** workflows and independent screen detection run outside this queue.
+
+Estimates use recent durations in this session and known waits such as the
+Loot-All shopping window. The next worker starts on release, even if the
+estimate was longer. **Past estimate** hides uncertain start times. A prolonged
+overrun produces one log warning. Pause cancels queued turns.
+
+## Controls
 
 | Control | Effect |
 | --- | --- |
@@ -64,7 +76,7 @@ See the [workflow editor](WORKFLOWS.md) to create a sequence and [saving and res
 
 ## Configuration settings
 
-Expand **Configuration** and select **Settings**. Sections open independently. Fields provide descriptions and units where available; hover truncated labels for their hints.
+Expand **Configuration** and select **Settings**. Each category starts as a single row. Open it to see its description, fields and units. **Find a setting** also searches collapsed descriptions. Clearing the search restores the previously open categories.
 
 <img src="https://cdn.jsdelivr.net/gh/MidnightCOM1/Idle-Obelisk-Miner-Bot-public@5e377dff7472e8804de653477c99d9afd1517797/images/assets/readme-settings.jpg" width="680" alt="Configuration Settings with Freebies expanded">
 

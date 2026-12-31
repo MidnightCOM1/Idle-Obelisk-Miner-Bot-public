@@ -9,7 +9,8 @@ const arcanaShops={
 const arcanaInputs={
   essence:[['Measured seconds / block (0 = model)',0],['Essence card (0-3)',0],
     ['Card damage from Exchange #13',0],['Pack #45 (0/1)',0],['Runic Surge passive (%)',1],
-    ['Extra shiny (%)',0],['Extra super shiny (%)',0],['Extra ultra shiny (%)',0]],
+    ['Extra shiny (%)',0],['Extra super shiny (%)',0],['Extra ultra shiny (%)',0],
+    ['Natural spawns to simulate',1000]],
   ...Object.fromEntries(Object.entries(arcanaShops).map(([id,{rows,currencies}])=>[id,[
     ['Target level (0 = max)',0],
     ...rows.map(r=>['#'+(r.id+1)+' · '+r.name+' (max '+r.cap+')',0]),
@@ -287,18 +288,24 @@ function fillEssence(all){
   inputs[4].value=a.started?Arcana.spell(0,stats,a.level[0]??0,a.spell[0]??0,
     v.cardLevels.Spell[0]??0,a.pack48??0,a.exchange[27]??0,a.claimed??0).passive:0;
 }
-function drawEssence(i,x,s,{card,n,pct,eta}){
+function essenceScenario(i,x,s){
   const [measured,tier,cardDamage,pack,runic,extra,superExtra,ultraExtra]=x;
   const levels=[],inputs=progressFields('essenceshop');
   Arcana.mining.forEach((r,j)=>levels[r.id]=inputs[j+1].valueAsNumber);
   const bad=Arcana.mining.find(r=>!Number.isInteger(levels[r.id])||levels[r.id]<0||levels[r.id]>r.cap);
-  if(bad)return add($('essence-results'),'p','Check Essence upgrades #'+(bad.id+1)+' (max '+bad.cap+').');
-  if(![tier,cardDamage,pack].every(Number.isSafeInteger)||tier>3||pack>1||x.slice(4).some(v=>v>100))
-    return add($('essence-results'),'p','Check card tier, damage, pack ownership and chance percentages.');
+  if(bad)return {error:'Check Essence upgrades #'+(bad.id+1)+' (max '+bad.cap+').'};
+  if(!x.every(v=>Number.isFinite(v)&&v>=0)||![tier,cardDamage,pack,x[8]].every(Number.isSafeInteger)||
+     tier>3||pack>1||x.slice(4,8).some(v=>v>100)||x[8]>1000000)
+    return {error:'Check card tier, damage, pack ownership, percentages and up to one million spawns.'};
   const block=Arcana.blocks[i],b=Arcana.mineCombat(i,levels,cardDamage);
   const loot=Arcana.mineLoot(i,levels,s,{pack,runic,extra,superExtra,ultraExtra,card:[0,1,2,4][tier]});
-  const cycle=measured||b.clear+b.respawn;
   const status=progressInventory?.arcana.started===0?'Arcana not started':i>levels[0]?'Needs mine unlock '+i:'Assumes Arcana unlocked';
+  return {levels,block,b,loot,measured,status};
+}
+function drawEssence(i,x,s,{card,n,pct,eta}){
+  const {error,status,block,b,loot,measured}=essenceScenario(i,x,s);
+  if(error)return add($('essence-results'),'p',error);
+  const cycle=measured||b.clear+b.respawn;
   card(block.name,status+'. Preview uses real time. Brittle blocks start at one fifth of normal health.',[
     ['Health',block.maxHp],['Armor after penetration',b.armor],['Regen every '+block.regenTime+' s',b.regen],
     ['Respawn seconds',b.respawn],['Brittle chance',pct(loot.brittle)]]);
@@ -315,6 +322,11 @@ function drawEssence(i,x,s,{card,n,pct,eta}){
   card('Shiny rolls','Higher tiers add their loot to the preceding bonuses. Chances are per block.',[
     ['Normal yield',loot.min+'–'+loot.max],...['Shiny','Super shiny','Ultra shiny'].map((name,j)=>
       [name,pct([loot.shiny,loot.superShiny,loot.ultra][j])+' / +'+n(loot.bonuses[j])])]);
+  const joint=loot.brittle*loot.shiny;
+  const quest=card('Rhino / skin B',status+'. Assumes independent natural rolls on the selected mine. Higher shiny tiers count once.',[
+    ['Shiny and brittle',pct(joint)],['Expected XP before cap',x[8]*joint],
+    ['At least one match',pct(Rolls.atLeast(1,joint,x[8]))]]);
+  petLink(quest,15);
   const effects=['stun','weaken','daze'].filter(k=>block[k+'Chance']);
   card('Status effects','Base chance / negate bonus / seconds. Damage rates show each effect in isolation.',
     effects.length?effects.flatMap(k=>[[k,block[k+'Chance']+'% / '+n(b[k+'Block'])+'% / '+block[k+'Duration']+' s'],

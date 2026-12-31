@@ -3,7 +3,7 @@
 Builds the state dict pushed to dashboard clients every second.
 """
 import time
-from core import bot_pause
+from core import action_queue, bot_pause
 
 
 def _get_gem_statistics():
@@ -13,6 +13,17 @@ def _get_gem_statistics():
         return get_gem_statistics().get_stats()
     except Exception:
         return {}
+
+
+def _pack_snapshot(state):
+    reading = getattr(state, "freebie_observation", None)
+    if not reading or not state.game_running:
+        return None
+    observed, bank, capacity, seconds = reading
+    age = time.monotonic() - observed
+    if age < 0 or age >= seconds:
+        return None
+    return dict(bank=bank, capacity=capacity, age_s=age, remaining_s=seconds-age)
 
 
 def build_state_dict():
@@ -75,6 +86,7 @@ def build_state_dict():
             "screenshot_visible": getattr(state, 'screenshot_visible', True),
             "gem_statistics": _get_gem_statistics() if getattr(state, 'gem_statistics_enabled', True) else {},
             "freebies": {
+                "observation": _pack_snapshot(state),
                 "banked": getattr(state, "freebie_banked", None),
                 "capacity": getattr(state, "freebie_capacity", None),
                 "ready_ts": getattr(state, "freebie_ready_ts", 0.0),
@@ -98,6 +110,7 @@ def build_state_dict():
                 "last_error": getattr(state, 'detect_level_last_error', ""),
             },
             "paused": bot_pause.paused(),
+            "action_queue": action_queue.dashboard(state, wf_list),
             "action_lock": {
                 "locked": bool(getattr(state, 'ingame_action_lock', None) and state.ingame_action_lock.locked()),
             },

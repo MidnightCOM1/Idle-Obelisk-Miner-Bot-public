@@ -87,7 +87,7 @@ function initGemPlan(controls){
     for(const choice of ['Unknown','Owned','Missing','Plan'])select.add(new Option(choice,choice.toLowerCase()));
   });
 }
-const importPages=new Set(['idolbook','chests','vip','recharge','items','petquests','statues',...Object.keys(worldPages),...Object.keys(obeliskPages),'stickers','gifts','golden','arch',...Object.keys(arcanaPages),...Object.keys(digPages),...Object.keys(resourcePages),...Object.keys(progressPages),'cardbook','rolls','docks','fleet','power','grades','relicbook','challenges','starlevels','fishboard','telescope','tackle','skills','contracts','workshop']);
+const importPages=new Set(['idolbook','chests','vip','recharge','items','petquests','statues',...Object.keys(worldPages),...Object.keys(obeliskPages),'stickers','gifts','golden','arch',...Object.keys(arcanaPages),...Object.keys(digPages),...Object.keys(resourcePages),...Object.keys(progressPages),'cardbook','rolls','docks','fleet','fishaway','power','grades','relicbook','challenges','starlevels','fishboard','telescope','tackle','skills','contracts','workshop']);
 function inventoryCost(total,stock,n){
   if(stock==null)return n(total);
   return n(total)+(stock>=total?' · Covered':' · Short '+n(total-stock));
@@ -116,7 +116,7 @@ function connectProgress(){
   const button=$('progress-import'),status=$('progress-status');
   let saved=null,controller=null;
   const all=()=>[...importPages].flatMap(progressFields);
-  const picks=[...noticeSelects,...gemSelects,'fleet-pick','chest-item','petquests-pick','statues-pick','research-zone','research-double','research-world','bh-slot-0','bh-slot-1','bh-slot-2','stickers-pick',...Object.keys(arcanaPages).map(id=>id+'-pick'),'digshop-pick','veins-pick','tributes-pick','coalshop-pick','gild-card','roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
+  const picks=[...noticeSelects,...gemSelects,'fleet-pick','chest-item','petquests-pick','statues-pick','research-zone','research-double','research-world','bh-slot-0','bh-slot-1','bh-slot-2','stickers-pick',...Object.keys(arcanaPages).map(id=>id+'-pick'),'digshop-pick','dig-priority','veins-pick','tributes-pick','coalshop-pick','gild-card','roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
   function fillGrade(){
     const i=Number($('grade-suit').value),inputs=progressFields('grades');
     inputs[4].value=progressInventory?.cardLevels.Drone[i]??0;
@@ -193,6 +193,10 @@ function connectProgress(){
       fill('grades',[null,null,null,unit]);
       fill('veins',[null,null,v.inventory.legacy]);
       const arch=v.inventory.arch;
+      fill('fishaway',[v.inventory.fishingStarted,arch.founder,v.inventory.fuel[8],null,null,
+        ...v.inventory.dockMeters.flatMap((meter,i)=>[meter,v.inventory.dockPowers[i]])]);
+      fill('away',[...v.inventory.away,null,arch.founder]);
+      fill('digbank',[arch.bank,null,arch.started,arch.founder,arch.process==null?null:arch.process===1?1:60]);
       if(arch.level!=null){
         fill('arch',[arch.level,arch.xp,Math.min(1000,arch.level+1),null,Math.min(175,arch.level+(arch.upgrades[33]??0))]);
         fill('digskills',[arch.level,...arch.points,...Dig.buffs.map(i=>arch.upgrades[i])]);
@@ -292,6 +296,7 @@ function drawProgress(id,values,s,{card,n,pct,eta}){
     const shared=card(mode,plan.perHit?'Uses eligible damage before the meter multiplier. Each hit can fill each meter once. Assumes identical hits and immediate collection.':'Enter a measured gain per hour including boosts. Smooth flow ignores overfill, so this is an optimistic estimate.',[
       ['Exported meter multiplier',n(plan.multi)+'×'],['Meter per real hour',plan.rate],
       ['Double reward chance',pct(plan.double)],['Forecast duration',n(hours)+' h']]);
+    petLink(shared,5);
     if(plan.perHit)metric(shared,'Meter per hit',n(plan.perHit));
     add(shared,'p','Assumes active meters with no freeze or prestige. A double reward counts as one fill.');
     for(const [name,row,earned,progress,link] of [
@@ -382,6 +387,7 @@ function drawProgress(id,values,s,{card,n,pct,eta}){
     const prestigePanel=card('Prestige now or later','Requires level 20. Each level above 200 adds another 5% to the base multiplier.',
       [['Now',pp(level)],['At target',pp(goal)],['Additional points',pp(goal)-pp(level)],['Extra points / h of waiting',rate>0&&delta>0?(pp(goal)-pp(level))*rate/delta:'—']]);
     add(prestigePanel,'a','Plan artifact costs').href='#artifacts';
+    add(prestigePanel,'br');petLink(prestigePanel,8);
     const milestones=[level+1,level+5,level+10,20,100,200,201,goal,cap];
     card('Milestones','Total XP required · prestige points at current multiplier',
       [...new Set(milestones)].filter(x=>x>=level&&x<=cap).sort((a,b)=>a-b).map(x=>['Level '+x,n(threshold(x))+' · '+n(pp(x))+' PP']));
@@ -402,6 +408,7 @@ function drawProgress(id,values,s,{card,n,pct,eta}){
       [['Pickaxe level',s.regular_upgrades_array[0]],['At modeled cap',rows.filter(r=>!r.remaining).length],['Eligible with levels left',open.length],
        ['Next XP gate',upcoming.length?'Lv '+upcoming[0].gate+' · '+upcoming[0].name:'None in selected worlds']]);
     add(overview,'a','Check bar crafting costs').href='#smithing';
+    add(overview,'br');petLink(overview,1);
     card('Available by level','Current level / modeled cap · listed step size per upgrade.',
       open.length?open.map(r=>[title(r),r.owned+' / '+r.cap+' · '+r.step+r.unit]):[['Remaining upgrades','None']]);
     const totals={};

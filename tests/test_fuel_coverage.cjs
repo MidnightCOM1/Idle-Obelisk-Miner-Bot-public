@@ -94,3 +94,28 @@ test('Elixir and Midas grade bonuses use quest completion and optional exchange 
   assert.equal(cap(2,9),10);
   assert.equal(cap(2,9,{arcana:{exchange:{32:4}}}),18);
 });
+
+test('Totem counts completed refills up to the first shortage',()=>{
+  assert.equal(run(241,{fuel:5}).funded,2);
+  assert.equal(run(241,{fuel:1,gems:0}).funded,1);
+  assert.equal(run(481,{coal:100,gems:5}).funded,1);
+  assert.equal(run(241).funded,0);
+});
+test('Angler carries elapsed time, banks whole ticks and checks bonus thresholds',()=>{
+  const s={game_speed_multi:2,drone_suit_cap:10,angler_fuel_grade:2,
+    drones_suit_level_array:Array(9).fill(10),drones_suit_owned_array:Array(9).fill(1),
+    is_drone_angler_equipped:true,is_drone_angler_equipped_and_fueled:true};
+  const calc=(goal,mode='auto',elapsed=20)=>M.angler(s,730/3600,mode,-1,-1,elapsed,goal,R.atLeast);
+  assert.equal(calc(4).runs,2);
+  assert.equal(calc(4).next,360);
+  assert.equal(calc(4).mean,4.36);
+  assert.ok(Math.abs(calc(22).chance-.0199)<1e-10);
+  assert.ok(Math.abs(calc(23).chance-.0001)<1e-10);
+  assert.equal(calc(4,'dry').chance,1);
+  assert.equal(calc(5,'dry').chance,0);
+  assert.equal(calc(4,'auto',740),null);
+  assert.equal(calc(4,'auto',19).runs,1);
+  s.drones_suit_owned_array[8]=0;
+  assert.equal(calc(4).runs,0);
+  assert.equal(calc(4,'fuel').runs,2);
+});

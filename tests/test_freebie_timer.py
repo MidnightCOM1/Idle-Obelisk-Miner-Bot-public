@@ -6,6 +6,28 @@ from features import freebies
 
 
 class PackTests(unittest.TestCase):
+    def test_snapshot_requires_one_complete_unexpired_reading(self):
+        from web.state_builder import _pack_snapshot
+        state = freebies.state
+        with (patch.object(state, "game_running", True),
+              patch.object(state, "freebie_observation", None),
+              patch.object(state, "freebie_ready_ts", 0, create=True),
+              patch.object(state, "freebie_capacity", None, create=True),
+              patch.object(state, "freebie_banked", None, create=True),
+              patch.object(timer, "read_pack", side_effect=[(90, 8, 35), (None, 7, 35), (80, None, None)]),
+              patch("time.monotonic", return_value=100) as clock):
+            freebies._observe_pack(None, 0)
+            clock.return_value = 120
+            self.assertEqual(_pack_snapshot(state), dict(bank=8, capacity=35, age_s=20, remaining_s=70))
+            state.game_running = False
+            self.assertIsNone(_pack_snapshot(state))
+            state.game_running = True
+            clock.return_value = 190
+            self.assertIsNone(_pack_snapshot(state))
+            for _ in range(2):
+                freebies._observe_pack(None, 0)
+                self.assertIsNone(_pack_snapshot(state))
+
     def test_clock(self):
         image = np.zeros((80, 864), np.uint8)
         for x, digit in zip((464,495,510), (2,4,6)):

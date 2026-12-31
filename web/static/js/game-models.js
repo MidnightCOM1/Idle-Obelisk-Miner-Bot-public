@@ -111,15 +111,15 @@ const Models = (() => {
     if(![mixed,pick.high,drone.high].every(Number.isFinite))return null;
     return {pick,drone,mixed,match:drone.mean?pick.dps/drone.mean:Infinity};
   }
-  function requiredDamage(s,boss){
+  function requiredDamage(s,boss,hitValue=(stats,target)=>attack(stats,'pickaxe',target.armor).hit){
     const hits=Math.floor(boss.timer*s.pickaxe_attack_speed_per_second);
     if(!(hits>0))return Infinity;
     let low=0,high=Math.ceil(boss.armor+boss.hp+1);
-    // Find the first damage threshold that clears on mean damage, retaining hit rounding.
-    for(let i=0;i<80;i++){
+    // Search a monotone hit statistic while retaining per-hit rounding.
+    for(let i=0;i<256;i++){
       const damage=Math.floor(low+(high-low)/2);
       if(damage===low||damage===high)break;
-      const hit=attack({...s,pickaxe_damage:damage},'pickaxe',boss.armor).hit;
+      const hit=hitValue({...s,pickaxe_damage:damage},boss);
       if(hit*hits>=boss.hp)high=damage;
       else low=damage;
     }
@@ -164,7 +164,42 @@ const Models = (() => {
     return {base,ticks:base*factor(s.fishing_double_tick_chance,2)*
       factor(s.fishing_triple_tick_chance,3)*factor(s.fishing_5x_tick_chance,5)};
   }
-  function fleet(s,count,capacity,fisher,cards,needs=null){
+  // Offline simulation floors the two sources separately before avgMult.
+  // Aggregate at constant stats. The game can round again at buff boundaries.
+  function offlineFishing(s,seconds,angler,fuel,progress){
+    const levels=s.fishing_upgrades_array,count=1+levels?.[2]+levels?.[12];
+    if(!Number.isInteger(count)||count<1||count>11||!Array.isArray(progress)||progress.length<count||
+       !(seconds>0&&seconds<=86400&&s.game_speed_multi>0&&s.fishing_tick_speed>0)||
+       !Number.isFinite(fuel)||(fuel<0&&fuel!==-1)||!angler)return null;
+    const scaled=seconds*s.game_speed_multi;
+    const powered=angler.fueled?Math.min(scaled,fuel===-1?scaled:fuel):0;
+    const regular=angler.equipped?2*scaled/angler.period:0;
+    const bonus=powered*(angler.grade+1)/(16*angler.period);
+    const natural=Math.floor(seconds*60/s.fishing_tick_speed);
+    const drone=Math.floor(regular+bonus);
+    const multi=fishingTicks(s,s.fishing_tick_speed/60).ticks;
+    const ticks=(natural+drone)*multi;
+    if(![natural,drone].every(Number.isSafeInteger)||!Number.isFinite(ticks)||ticks<0||ticks>1e12)return null;
+    const low=Math.floor(ticks),extra=ticks-low;
+    const docks=[];
+    for(let i=0;i<count;i++){
+      const cost=dockTicks(s,i),start=progress[i];
+      if(!Number.isSafeInteger(cost)||!Number.isSafeInteger(start)||start<0||start>=cost)return null;
+      const complete=Math.floor((start+low)/cost),remaining=(start+low)%cost;
+      const chance=remaining===cost-1?extra:0;
+      docks.push({cost,start,complete,chance,fills:complete+chance,remaining});
+    }
+    return {natural,regular,bonus,drone,low,extra,ticks,multi,powered,docks};
+  }
+  function fishPerFill(s,dock,j,power,shiny,cards){
+    const r=rating(dock,j,s.obelisk_level);
+    return catchAverage(power/r).catchRate*shiny*s.fishing_income_multi*cards[dock*4+j];
+  }
+  function fishingShiny(s){
+    return 1+prob(s.fishing_shiny_chance)*(s.fishing_shiny_multi*
+      factor(s.fishing_super_shiny_chance,s.fishing_super_shiny_multi)-1);
+  }
+  function fleet(s,count,capacity,fisher,cards,needs=null,session=null){
     if(!Number.isInteger(count)||count<1||count>11||![0,1].includes(fisher)||
        !Number.isInteger(capacity)||capacity<0||capacity>500||!Number.isInteger(s.fishing_drone_capacity)||
        capacity>s.fishing_drone_capacity||!Number.isInteger(s.obelisk_level)||
@@ -176,18 +211,17 @@ const Models = (() => {
        (needs&&(!Array.isArray(needs)||needs.length!==44||!needs.every(x=>Number.isFinite(x)&&x>=0))))return null;
     const {ticks}=fishingTicks(s,3600);
     if(!(ticks>0&&Number.isFinite(ticks)))return null;
-    const shiny=1+prob(s.fishing_shiny_chance)*(s.fishing_shiny_multi*
-      factor(s.fishing_super_shiny_chance,s.fishing_super_shiny_multi)-1);
+    const shiny=fishingShiny(s);
+    if(session&&(needs||session.docks.length!==count))return null;
     if(!Number.isFinite(shiny)||!Number.isFinite(s.fishing_income_multi*shiny*ticks))return null;
     const rates=Array.from({length:count},(_,dock)=>{
-      const fills=ticks/dockTicks(s,dock);
-      const ratings=Array.from({length:4},(_,j)=>rating(dock,j,s.obelisk_level));
+      const fills=session?session.docks[dock].fills:ticks/dockTicks(s,dock);
       return Array.from({length:fisher+1},(_,rod)=>Array.from({length:capacity+1},(_,drones)=>{
         const power=dockPower(s,dock,rod,drones);
         let total=0,hours=0;
-        const species=ratings.map((r,j)=>{
+        const species=Array.from({length:4},(_,j)=>{
           const index=dock*4+j,need=needs?.[index]??0;
-          const rate=catchAverage(power/r).catchRate*fills*shiny*s.fishing_income_multi*cards[index];
+          const rate=fishPerFill(s,dock,j,power,shiny,cards)*fills;
           const wait=timeTo(need,rate);
           total+=rate;hours=Math.max(hours,wait);
           return {index,rate,need,wait};
@@ -217,7 +251,23 @@ const Models = (() => {
     const best=states.reduce((a,b)=>better(b,a)?b:a);
     const locked=needs?needs.flatMap((v,i)=>i>=count*4&&v>0?[i]:[]):[];
     if(locked.length)best.hours=Infinity;
-    return {...best,locked,ticks};
+    return {...best,locked,ticks:session?session.ticks:ticks};
+  }
+  function offlineFleet(s,session,capacity,fisher,cards,powers){
+    if(!session||!Array.isArray(powers)||powers.length<session.docks.length)return null;
+    const best=fleet(s,session.docks.length,capacity,fisher,cards,null,session);
+    if(!best)return null;
+    const shiny=fishingShiny(s);
+    let total=0;
+    const rows=session.docks.map((d,i)=>{
+      const power=powers[i];
+      const income=Array.from({length:4},(_,j)=>fishPerFill(s,i,j,power,shiny,cards)*d.fills);
+      const fish=income.reduce((a,b)=>a+b,0);
+      total+=fish;
+      return {...d,power,fish,income};
+    });
+    if(!Number.isFinite(total)||rows.some(r=>!Number.isFinite(r.power)||r.power<0))return null;
+    return {best,total,rows};
   }
   function catchAverage(ratio){
     const whole=Math.floor(ratio);
@@ -296,6 +346,23 @@ const Models = (() => {
     }
     return {target:hi,expected:count*(1-save),coverage:coverage(stock)};
   }
+  function angler(s,h,mode,level,grade,elapsed,target,atLeast){
+    const speed=s.game_speed_multi,owned=!!s.drones_suit_owned_array?.[8];
+    if(level===-1)level=s.drones_suit_level_array?.[8];
+    if(grade===-1)grade=s.angler_fuel_grade;
+    const period=1140-40*level;
+    if(!['auto','dry','fuel'].includes(mode)||![level,grade,elapsed,target].every(Number.isSafeInteger)||
+       Math.min(level,grade,elapsed,target)<0||level>s.drone_suit_cap||elapsed>=period||
+       !Number.isFinite(speed*h)||speed<=0||h<=0||grade>10000)return null;
+    const equipped=mode==='auto'?owned&&!!s.is_drone_angler_equipped:true;
+    const fueled=equipped&&(mode==='auto'?!!s.is_drone_angler_equipped_and_fueled:mode==='fuel');
+    const runs=equipped?Math.floor((elapsed+h*3600*speed)/period+1e-11):0;
+    if(runs>1000000)return null;
+    const bonus=fueled?6*(grade+1):0,base=2*runs;
+    const chance=target<=base?1:bonus?atLeast(Math.ceil((target-base)/bonus),.01,runs):0;
+    return {owned,equipped,fueled,level,grade,period,runs,bonus,base,chance,
+      next:equipped?(period-elapsed)/speed:Infinity,mean:base+.01*bonus*runs};
+  }
   function refuels(s,h,settings,atLeast){
     const {generator,coal,fuel,gems,reserve,elapsed,confidence,unit,bank,active}=settings;
     const speed=s.game_speed_multi,period=s.coal_generation_seconds;
@@ -356,7 +423,7 @@ const Models = (() => {
       crafted++;
     }
     if(!stop)generate(horizon);
-    return {rows,cap,count,save,craftable,odds,craft,short,usable,unit,stop,crafted,
+    return {rows,cap,count,save,craftable,odds,craft,short,usable,unit,stop,crafted,funded:Math.min(count,fuel+crafted),
       balance,cycles,overflow,produced:cycles*generator};
   }
   function trend(start,end,hours,target){
@@ -499,16 +566,21 @@ const Models = (() => {
       }
       return sum+Math.max(0,t-prev)*perSecond;
     }
-    let rate=initial,start=0,full=space?Infinity:0,remaining=space;
-    for(const [end,factor] of [...factors,[Infinity,1]]){
-      const size=(end-start)*rate;
-      if(remaining>0&&remaining<=size)full=start+remaining/rate;
-      remaining-=size;
-      start=end;
-      rate/=factor;
+    function timeFor(charges){
+      let rate=initial,start=0;
+      for(const [end,mult] of factors){
+        const size=(end-start)*rate;
+        if(charges<=size)return start+charges/rate;
+        charges-=size;
+        start=end;
+        rate/=mult;
+      }
+      return start+charges/rate;
     }
+    const steady=factors.reduce((rate,[,mult])=>rate/mult,initial);
     const whole=Math.floor(earned(seconds)+1e-9);
-    return {item,bug,cap,stock,initial,earned,steady:rate,full,whole,stored:stock+Math.min(space,whole),
+    return {item,bug,cap,stock,initial,earned,steady,full:timeFor(space),firstLoss:timeFor(space+1),
+      whole,stored:stock+Math.min(space,whole),
       overflow:Math.max(0,whole-space),constant:Math.floor(initial*seconds+1e-9)};
   }
   function phoneInterval(wf){
@@ -573,6 +645,9 @@ const Models = (() => {
       after:minutes-total%minutes,goldChance:g?1-Math.min(1,noGold)**cycles:0,
       sixChance:1-(1-d*t)**cycles};
   }
+  function digDrop(stage){
+    return stage?50+3*stage:0;
+  }
   // objSupplyDrop_Alarm_0. Rare checks precede the Golden multiplier.
   function founderLoot(s,r,stage,fishing,auto){
     const w=s.worlds_unlocked,o=s.obelisk_level,bh=s.black_hole_level;
@@ -603,7 +678,7 @@ const Models = (() => {
       if(auto<100)grant('Auto-catch (min)',8*w);
       else grant('3× XP (min)',5*w);
     }
-    if(stage)grant('Archaeology ticks',50+3*stage);
+    if(stage)grant('Archaeology ticks',digDrop(stage));
     if(fishing){
       const ticks=150*w/(s.fishing_tick_speed/60);
       grant('Fishing ticks',gameRound(ticks,o),gameRound(5*ticks,o));
@@ -647,6 +722,56 @@ const Models = (() => {
     if(gameRound(base*multi,s.obelisk_level)!==s.bomb_capacity)return null;
     return gameRound((base+count)*multi,s.obelisk_level);
   }
+  // fireAllBombs rolls the fractional part once per stage. Shared
+  // Cherry charges join after the free-use roll, except for Cherry itself.
+  function salvo(s,index,stock,cherry,gem){
+    const free=s.bomb_free_chance/100;
+    const rates=['','super_','ultra_','omega_'].map(t=>s['bomb_'+t+'crit_chance']);
+    if(!Number.isInteger(index)||!bombNames[index]||![stock,cherry].every(v=>Number.isSafeInteger(v)&&v>=0)||
+       !rates.every(v=>Number.isFinite(v)&&v>=0)||!(free>=0&&free<1))return null;
+    const bonus=index===8||stock===0?0:cherry;
+    if(!Number.isSafeInteger(Math.ceil(stock/(1-free))+bonus))return null;
+    function split(value,visit){
+      // calc_partial_multiplier tests the fractional remainder in 10,000ths.
+      const base=Math.floor(value);
+      const fraction=Math.min(10000,Math.floor((value-base)*10000+1e-8))/10000;
+      if(fraction<1)visit(base,1-fraction);
+      if(fraction>0)visit(base+1,fraction);
+    }
+    const tiers=Array.from({length:5},()=>({low:Infinity,high:0,mean:0,any:0}));
+    function record(i,count,p){
+      const row=tiers[i];
+      row.low=Math.min(row.low,count);
+      row.high=Math.max(row.high,count);
+      row.mean+=count*p;
+      if(count)row.any+=p;
+    }
+    function critical(i,count,p){
+      if(i===4){record(i,count,p);return;}
+      split(count*prob(rates[i]),(next,w)=>{
+        record(i,count-next,p*w);
+        critical(i+1,next,p*w);
+      });
+    }
+    const uses=[],rewards=new Map();
+    const label=['Gems','New Cherry charges','Capacity increases','Gross refill charges'][index-7];
+    split(stock/(1-free),(base,p)=>{
+      const count=base+bonus;
+      uses.push({count,p});
+      critical(0,count,p);
+      function grant(amount,w){
+        rewards.set(amount,(rewards.get(amount)||0)+p*w);
+      }
+      if(index===7&&gem?.unlocked)split(count*gem.chance/100,grant);
+      if(index===8&&Number.isFinite(s.bomb_cherry3x_chance))
+        split(count*prob(s.bomb_cherry3x_chance),(extra,w)=>grant(count+2*extra,w));
+      if(index===9)split(count/1000,grant);
+      if(index===10&&Number.isSafeInteger(s.workshop_array?.[11]))
+        split(count/20,(groups,w)=>grant(groups*(20+s.workshop_array[11]),w));
+    });
+    return {uses,bonus,tiers,label,rewards:Array.from(rewards,([count,p])=>({count,p})).sort((a,b)=>a.count-b.count)};
+  }
+
   function rotationForecast(s,h,values){
     const [skin,tick,cap]=values;
     const [pool,interval,first,mega,transmuter,founders,skins,vip]=values.slice(-8);
@@ -735,6 +860,154 @@ const Models = (() => {
     advance(end,false);
     return {runs,rows,cherry,produced,capGain,increases,batteryPool,d20Pool,allocated};
   }
-  return {rotationForecast,superStarCatches,rockHits,fuelSave,refillStock,refuels,fishingTicks,fleet,descent,founderLoot,founderPlan,founderPoints,gemBomb,refillWeights,batteryCapacity,rotation,phoneInterval,bombBank,bombNames,bombSeconds,itemCoverage,timedItems,progressReport,frogDrops,starYield,transmute,timedBoosts,boostRuntime,elixir,suits,gradeXP,gradePlan,coalCapacity,lootfrogs,requiredDamage,digXP,gameRound,floors,obelisk,suitSeconds,dockPower,dockTicks,rating,petOdds,chestRolls,prob,factor,attempts,chanceOf,timeTo,attack,variants,fish,sticker,fuel,trend};
+  // funOpenAllLootbug (2.2.66) rounds the aggregate number of triples once.
+  function lootAll(s,bank,visible,golden){
+    const cap=s.lootbug_bank_cap,t=s.lootbug_triple_chance,g=s.lootbug_golden_chance;
+    if(![bank,visible,golden,cap].every(x=>Number.isSafeInteger(x)&&x>=0)||
+       bank>cap||golden>visible||![t,g].every(x=>Number.isFinite(x)&&x>=0&&x<=100))return null;
+    const triples=bank*t/100,low=Math.floor(triples),fraction=triples-low;
+    const outcomes=[];
+    let mean=0,any=0;
+    for(const [count,weight] of [[low,1-fraction],[low+1,fraction]]){
+      if(!weight)continue;
+      const extra=bank+2*count;
+      const chance=golden?1:extra===0?0:-Math.expm1(extra*Math.log1p(-g/100));
+      outcomes.push({total:visible+extra,weight,chance});
+      mean+=weight*extra;
+      any+=weight*chance;
+    }
+    const gold=golden+mean*g/100;
+    return {outcomes,mean:visible+mean,gold,any,offers:visible+mean-gold};
+  }
+
+  // funLootBugRoll and funLootbugSetupLootArrays, Android 2.2.66.
+  // Entries follow the game array indices, including Archaeology before Fishing.
+  function lootPools(s,arch,fish,auto){
+    const ob=s.obelisk_level,cherry=s.workshop_array?.[6],vein=s.vein_researched_array,
+      telescope=s.stars_regular_upgrades_array?.[0],discount=s.lootbug_gem_cost_reduction;
+    if(![arch,fish].every(v=>[0,1].includes(v))||
+      ![ob,cherry,vein,telescope,auto,discount].every(v=>Number.isFinite(v)&&v>=0)||
+      !Number.isInteger(discount)||discount>15)return null;
+    const veins=ob>=17&&vein>=1?20:0,cherries=ob>=10&&cherry>=1?20:0;
+    const stars=telescope>=1,bonus=auto>=75?10:0,catchWeight=stars&&!bonus?20:0;
+    function pool(names,weights,prices){
+      const sum=weights.reduce((a,b)=>a+b,0);
+      return names.map((name,i)=>({name,weight:weights[i],p:weights[i]/sum,
+        price:prices?prices[i]-discount:0}));
+    }
+    const free=pool(['Gems','Item chest','Relic chest','Ore ×2','Game speed ×2','Veins ×3',
+      'Cherry charges','Stars ×2','Auto-catch'],[30,35,5,15,15,veins,cherries,stars?15+bonus:0,catchWeight]);
+    const premium=pool(['Ore ×2','Relic chest','Item chests','Game speed ×2','Bomb recharge ×10',
+      'Veins ×3','Cherry charges','Stars ×2','Auto-catch','Archaeology','Fishing ticks'],
+      [24,10,fish?14:18,24,4,veins,fish?0:cherries,stars?16+bonus:0,catchWeight,arch?8:0,fish?11:0],
+      [15,15,15,15,15,15,15,25,25,25,35]);
+    return {free,premium};
+  }
+
+  // Each known visible bug has a fixed golden status. For banked bugs
+  // integrate the golden roll before mixing the two possible batch sizes.
+  function lootChoices(s,batch,visible,golden,pools){
+    const g=prob(s.lootbug_golden_chance);
+    function chances(pool,count,share,mean){
+      return pool.map(row=>{
+        const miss=batch.outcomes.reduce((sum,b)=>sum+b.weight*
+          (1-row.p)**count*(1-row.p*share)**(b.total-visible),0);
+        const units=mean*row.p;
+        return {...row,any:row.p?Math.max(0,1-miss):0,units,cost:units*row.price};
+      });
+    }
+    const free=chances(pools.free,visible,1,batch.mean);
+    const bonus=chances(pools.premium,golden,g,batch.gold);
+    const paid=chances(pools.premium,visible-golden,1-g,batch.offers);
+    return {free,bonus,paid,buyAll:paid.reduce((sum,row)=>sum+row.cost,0)};
+  }
+
+  // Distribution of the total price for one opening. Each bug contributes
+  // one mutually exclusive offer, or zero when golden or outside the selection.
+  function lootBudget(s,batch,visible,golden,pools,budget,selected=null){
+    if(!Number.isSafeInteger(budget)||budget<0||!batch||!pools)return null;
+    const g=prob(s.lootbug_golden_chance);
+    const count=Math.max(...batch.outcomes.map(b=>b.total));
+    // Bound the quadratic convolution for manually entered scenarios.
+    if(!Number.isSafeInteger(count)||count>1000)return null;
+    const prices=new Map();
+    for(const row of pools.premium){
+      if(!row.weight)continue;
+      const price=selected&&!selected.has(row.name)?0:row.price;
+      prices.set(price,(prices.get(price)||0)+row.p);
+    }
+    const highest=Math.max(...prices.keys());
+    const known=visible-golden;
+    const max=highest*(known+(g===1?0:count-visible));
+    const dist=new Float64Array(max+1);
+    const terms=[...prices];
+    let last=0;
+    dist[0]=1;
+    function roll(gold){
+      if(gold===1||!highest)return;
+      // Descending increments keep earlier prices available for this step.
+      for(let i=last;i>=0;i--){
+        const mass=dist[i];
+        if(!mass)continue;
+        dist[i]=mass*gold;
+        for(const [price,p] of terms)dist[i+price]+=mass*(1-gold)*p;
+      }
+      last+=highest;
+    }
+    for(let i=0;i<known;i++)roll(0);
+    const combined=new Float64Array(max+1);
+    let processed=visible;
+    for(const outcome of batch.outcomes){
+      while(processed<outcome.total){roll(g);processed++;}
+      for(let i=0;i<=last;i++)combined[i]+=outcome.weight*dist[i];
+    }
+    let mass=0,mean=0,over=0,shortfall=0;
+    for(let i=0;i<=max;i++){
+      const p=combined[i];
+      mass+=p;
+      mean+=i*p;
+      if(i>budget){over+=p;shortfall+=(i-budget)*p;}
+    }
+    function reserve(q){
+      let sum=0;
+      for(let i=0;i<=max;i++){
+        sum+=combined[i];
+        if(sum>=q*mass-1e-13)return i;
+      }
+      return max;
+    }
+    return {mean:mean/mass,max,zero:combined[0]/mass,over:over/mass,
+      shortfall:over?shortfall/over:0,median:reserve(.5),p90:reserve(.9),p95:reserve(.95)};
+  }
+
+  function lootSchedule(s,h,bank,visible,golden,elapsed,target){
+    const now=lootAll(s,bank,visible,golden),cap=s.lootbug_bank_cap;
+    const speed=s.game_speed_multi,rate=s.lootbug_spawn_rate;
+    if(!now||![speed,rate].every(x=>Number.isFinite(x)&&x>0)||
+       ![elapsed,h,target].every(Number.isFinite)||elapsed<0||elapsed>=1200/rate||
+       h<0||target<=0||target>100)return null;
+    const period=1200/rate;
+    const when=count=>count<=0?0:(period*count-elapsed)/speed;
+    const events=Math.floor((elapsed+h*3600*speed)/period);
+    if(!Number.isSafeInteger(events)||!Number.isFinite(period))return null;
+    const space=cap-bank,later=Math.min(cap,bank+events);
+    const at=count=>lootAll(s,count,visible,golden);
+    // Floating point may round a near-certain roll up to 1.
+    const meets=(count,batch)=>target===100?
+      golden>0||(count>0&&s.lootbug_golden_chance===100):batch.any>=target/100;
+    let lo=bank,hi=cap;
+    // The total grows monotonically even across the fractional triple boundary.
+    while(lo<hi){
+      const mid=lo+Math.floor((hi-lo)/2);
+      if(meets(mid,at(mid)))hi=mid;
+      else lo=mid+1;
+    }
+    const full=at(cap);
+    return {now,later:at(later),bank:later,lost:Math.max(0,events-space),
+      next:when(1),fill:when(space),overflow:when(space+1),full,
+      goal:meets(cap,full)?{bank:lo,seconds:when(lo-bank)}:null};
+  }
+
+  return {salvo,lootAll,lootSchedule,lootPools,lootChoices,lootBudget,offlineFishing,offlineFleet,digDrop,angler,rotationForecast,superStarCatches,rockHits,fuelSave,refillStock,refuels,fishingTicks,fleet,descent,founderLoot,founderPlan,founderPoints,gemBomb,refillWeights,batteryCapacity,rotation,phoneInterval,bombBank,bombNames,bombSeconds,itemCoverage,timedItems,progressReport,frogDrops,starYield,transmute,timedBoosts,boostRuntime,elixir,suits,gradeXP,gradePlan,coalCapacity,lootfrogs,requiredDamage,digXP,gameRound,floors,obelisk,suitSeconds,dockPower,dockTicks,rating,petOdds,chestRolls,prob,factor,attempts,chanceOf,timeTo,attack,variants,fish,sticker,fuel,trend};
 })();
 if(typeof module!=='undefined')module.exports=Models;

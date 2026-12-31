@@ -3,10 +3,15 @@
 const Farm = (() => {
   const p = x => Math.max(0, Math.min(1, (x || 0)/100));
   const factor = (chance,mult=1) => 1+p(chance)*(mult-1);
-  function reward(s,hours,bank=0,collect=true){
+  function reward(s,hours,bank=0,collect=true,first=null){
     const speed=s.game_speed_multi;
     const interval=s.freebie_cooldown_seconds/speed;
-    const incoming=3600*hours/interval;
+    // A supplied countdown is real time until the next pack. Thereafter
+    // use whole cooldowns. Blank preserves the long-run rate forecast.
+    const next=first??interval;
+    const incoming=first===null?3600*hours/interval:
+      (3600*hours<next?0:1+Math.floor((3600*hours-next)/interval));
+    const timeFor=n=>n<=0?0:next+(n-1)*interval;
     const used=collect ? bank+incoming : Math.min(s.freebie_bank_cap,bank+incoming);
     const refresh=p(s.freebie_refresh_chance);
     const claims=refresh<1 ? used/(1-refresh) : NaN;
@@ -23,9 +28,32 @@ const Farm = (() => {
     const lootSpawns=hours*3*speed*s.lootbug_spawn_rate;
     const looted=lootSpawns*factor(s.lootbug_triple_chance,3);
     return {interval,incoming,used,claims,rolls,hits,hitProbability,bonus,base,gems:base+bonus,
-      fill:Math.max(0,s.freebie_bank_cap-bank)*interval,
+      fill:timeFor(s.freebie_bank_cap-bank),timeFor,
       items:claims+20*hits*multiplier,extraRelics:10*hits*multiplier,
       lootSpawns,looted,gold:looted*p(s.lootbug_golden_chance)};
+  }
+  // Each consumed pack contains a geometric number of claims. For a single
+  // reward type, a refresh can contribute another hit even on the same pack.
+  function stonksOdds(s,packs){
+    const rates=[s.stonks_chance,s.freebie_refresh_chance,s.super_stonks_chance??0,s.ultra_stonks_chance??0];
+    if(!Number.isSafeInteger(packs)||packs<0||!rates.every(x=>Number.isFinite(x)&&x>=0&&x<=100)
+       ||rates[1]===100)return null;
+    const [base,r,superRate,ultraRate]=rates.map(p);
+    return [base,base*superRate,base*superRate*ultraRate].map(chance=>{
+      const denominator=1-r+r*chance;
+      const hit=chance/denominator;
+      const logMiss=Math.log1p(-hit);
+      const none=n=>n===0?1:Math.exp(n*logMiss);
+      const one=packs===0?0:packs*none(packs-1)*(1-r)*chance/denominator**2;
+      function required(target){
+        if(!chance)return null;
+        const n=Math.max(1,Math.ceil(Math.log1p(-target)/logMiss));
+        if(!Number.isSafeInteger(n))return null;
+        return n>1&&none(n-1)<=1-target?n-1:n;
+      }
+      return {chance,none:none(packs),one,multiple:Math.max(0,1-none(packs)-one),
+        any:packs===0?0:-Math.expm1(packs*logMiss),median:required(.5),high:required(.9)};
+    });
   }
   function craft(s,bulk=false){
     return [2,3,5,10,20,100].reduce((value,m)=>{
@@ -38,6 +66,43 @@ const Farm = (() => {
     const h=Math.min(hours,founder?24:12);
     return {h,ore:h*.92,bars:h*.92*.92,stars:h*.85*(starLock?1:Math.min(5,Math.max(0,slots))/5),veins:h*.85,
       items:h*.3*(keeper?2:1),relics:h*.1*(keeper?2:1)};
+  }
+  // controllerOfflineNew_Alarm_0, v2.2.66. The two timers handle carry
+  // differently. Only a whole Lootbug interval can spawn directly.
+  function away(s,hours,packs,countdown,bugs,counter,visible,founder,tick=1){
+    const speed=s.game_speed_multi,cooldown=s.freebie_cooldown_seconds,rate=s.lootbug_spawn_rate;
+    const packCap=s.freebie_bank_cap,bugCap=s.lootbug_bank_cap;
+    if(![packs,bugs,packCap,bugCap].every(v=>Number.isSafeInteger(v)&&v>=0)||
+       packs>packCap||bugs>bugCap||![0,1].includes(visible)||
+       ![speed,cooldown,rate,tick].every(v=>Number.isFinite(v)&&v>0)||
+       ![hours,countdown,counter].every(Number.isFinite)||hours<0||hours>168||
+       (countdown<0&&countdown!==-1)||countdown>cooldown||counter<0)return null;
+    const credited=offline(hours,founder,false,false).h*3600;
+    const elapsed=credited*speed,period=1200/rate;
+    if(counter>=period||!Number.isFinite(period)||!Number.isFinite(elapsed))return null;
+    const whole=value=>Math.floor(value+Math.min(1e-9,Number.EPSILON*8*value));
+    const earned=whole(elapsed*tick/cooldown),events=whole(elapsed/period);
+    if(![earned,events].every(Number.isSafeInteger))return null;
+    const packSpace=packCap-packs,bugSpace=bugCap-bugs;
+    const added=Math.min(earned,packSpace);
+    const rest=Math.max(0,elapsed*tick-earned*cooldown);
+    const left=added===packSpace?cooldown:Math.max(0,(countdown===-1?cooldown:countdown)-rest);
+    const direct=Number(!visible&&events>0);
+    const carry=whole((elapsed+counter)/period)-events;
+    const incoming=events-direct+carry;
+    const pending=Math.max(0,elapsed+counter-(events+carry)*period);
+    const step=cooldown/(speed*tick);
+    // With no visible bug the first full interval releases immediately.
+    // The previous counter can still fill one slot before that interval.
+    const bugTime=n=>n<=0?0:((n+Number(!visible))*period-counter)/speed;
+    const early=!visible&&counter>0?(period-counter)/speed:null;
+    const firstBugLoss=bugTime(bugSpace+1);
+    return {credited,pack:{earned,added,total:packs+added,lost:earned-added,left,
+        full:packSpace*step,firstLoss:(packSpace+1)*step},
+      bug:{events,carry,direct,added:Math.min(incoming,bugSpace),
+        total:bugs+Math.min(incoming,bugSpace),lost:Math.max(0,incoming-bugSpace),
+        counter:pending,full:bugTime(bugSpace),firstLoss:firstBugLoss,
+        earlyLoss:bugSpace===0?early:null,directAt:period/speed}};
   }
   function train(nodes,budget,price=(row,l)=>Math.round(row.base*row.growth**l)){
     // For independent eligible upgrades with increasing marginal cost,
@@ -81,6 +146,58 @@ const Farm = (() => {
     }
     return {...best,checked};
   }
-  return {p,factor,reward,craft,offline,train,dig};
+  // A single online scenario, with no claims, firing or automatic refuels.
+  // All times are offsets from the input snapshot, never wall-clock alarms.
+  function checkIn(models,s,h,{packs,next,bugs,elapsed,bombs,watch,tick,fuel,lead}){
+    const banks=[],timers=[],missing=new Set(),speed=s.game_speed_multi;
+    if(![speed,h].every(x=>Number.isFinite(x)&&x>0)||!Number.isFinite(lead)||lead<0)return null;
+    const valid=x=>Number.isSafeInteger(x)&&x>=0;
+    const horizon=h*3600;
+    const cap=s.freebie_bank_cap,period=s.freebie_cooldown_seconds/speed;
+    if(valid(packs)&&valid(cap)&&packs<=cap&&period>0&&Number.isFinite(period)&&
+       (next===null||Number.isFinite(next)&&next>=0)){
+      const r=reward(s,h,packs,false,next??period);
+      banks.push({type:'packs',page:'rewards',full:r.fill,loss:r.timeFor(cap-packs+1),
+        lost:Math.max(0,packs+r.incoming-cap),stock:packs,cap});
+    }else missing.add('rewards');
+    const slots=s.lootbug_bank_cap,step=1200/s.lootbug_spawn_rate;
+    if(valid(bugs)&&valid(slots)&&bugs<=slots&&Number.isFinite(step)&&elapsed>=0&&elapsed<step){
+      const room=slots-bugs;
+      banks.push({type:'bugs',page:'lootall',full:Math.max(0,(room*step-elapsed)/speed),
+        loss:((room+1)*step-elapsed)/speed,lost:Math.max(0,Math.floor((elapsed+horizon*speed)/step)-room),
+        stock:bugs,cap:slots});
+    }else missing.add('lootall');
+    const [skin,itemTick,capacity]=bombs;
+    for(const id of watch){
+      const r=[0,1].includes(skin)&&valid(capacity)&&Number.isFinite(itemTick)&&itemTick>=0&&valid(bombs[3+id])?
+        models.bombBank(s,id,h,bombs[3+id],skin,itemTick,capacity):null;
+      if(r)banks.push({type:'bomb',id,page:'recharge',full:r.full,loss:r.firstLoss,lost:r.overflow,
+        stock:r.stock,cap:r.cap});
+      else missing.add('recharge');
+    }
+    for(const id of models.timedItems){
+      const r=models.itemCoverage(s,id,h,0,tick===0?speed:tick);
+      if(!r)missing.add('items');
+      else if(r.left>0)timers.push({type:'item',id,page:'items',end:r.left});
+    }
+    models.timedBoosts.forEach((name,id)=>{
+      const end=models.boostRuntime(s,id);
+      if(!Number.isFinite(end)||end<0)missing.add('supplies');
+      else if(end>0)timers.push({type:'buff',id,page:'supplies',end});
+    });
+    let unknownTanks=0;
+    fuel.forEach(({active,seconds},id)=>{
+      if(!active)return;
+      if(!(Number.isFinite(seconds)&&seconds>0)){unknownTanks++;return;}
+      timers.push({type:'fuel',id,page:'refuels',end:seconds/speed});
+    });
+    banks.sort((a,b)=>a.loss-b.loss);
+    timers.sort((a,b)=>a.end-b.end);
+    const deadline=Math.min(banks[0]?.loss??Infinity,timers[0]?.end??Infinity);
+    const safe=Number.isFinite(deadline)?Math.max(0,Math.ceil(deadline)-1):null;
+    return {banks,timers,missing:[...missing],unknownTanks,safe,
+      check:safe===null?null:Math.max(0,safe-Math.ceil(lead*60)),horizon};
+  }
+  return {p,factor,reward,stonksOdds,craft,offline,away,train,dig,checkIn};
 })();
 if(typeof module!=='undefined')module.exports=Farm;

@@ -1,6 +1,7 @@
 """Independent notice capture/dismiss worker; no OCR or import-time ADB calls."""
 import random
 import threading
+from core.action_queue import actions
 from core import bot_pause
 import time
 
@@ -80,7 +81,9 @@ def inspect(image):
 
 def _cycle():
     generation = _generation
-    if not state.ingame_action_lock.acquire(blocking=False):
+    if not actions.acquire(state.ingame_action_lock, "notices", lambda: _active(generation)):
+        if not _active(generation):
+            return "off"
         state.notices_status = "Waiting for another feature"
         return "retry"
     try:
@@ -147,7 +150,7 @@ def _cycle():
             image = _image(fresh=True)
         return "off"
     finally:
-        state.ingame_action_lock.release()
+        actions.release(state.ingame_action_lock)
 
 
 def _worker():
