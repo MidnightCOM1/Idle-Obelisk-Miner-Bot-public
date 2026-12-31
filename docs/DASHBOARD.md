@@ -25,7 +25,7 @@ Screenshots below show a running local installation. Workflow names, enabled fea
 
 ## Dashboard tour
 
-![Dashboard with bot status, controls, workflows, live logs, statistics and Notices](../images/assets/readme-dashboard.jpg)
+![Dashboard with bot status, controls, workflows, live logs, statistics and Notices](https://cdn.jsdelivr.net/gh/MidnightCOM1/Idle-Obelisk-Miner-Bot-public@5e377dff7472e8804de653477c99d9afd1517797/images/assets/readme-dashboard.jpg)
 
 ### Bot Status
 
@@ -66,7 +66,7 @@ See the [workflow editor](WORKFLOWS.md) to create a sequence and [saving and res
 
 Expand **Configuration** and select **Settings**. Sections open independently. Fields provide descriptions and units where available; hover truncated labels for their hints.
 
-<img src="../images/assets/readme-settings.jpg" width="680" alt="Configuration Settings with Freebies expanded">
+<img src="https://cdn.jsdelivr.net/gh/MidnightCOM1/Idle-Obelisk-Miner-Bot-public@5e377dff7472e8804de653477c99d9afd1517797/images/assets/readme-settings.jpg" width="680" alt="Configuration Settings with Freebies expanded">
 
 | Section | What to configure |
 | --- | --- |
@@ -100,7 +100,7 @@ Under Startup Defaults, `gem_statistics_enabled` controls statistics tracking an
 
 ## Statistics
 
-<img src="../images/assets/readme-statistics.jpg" width="680" alt="Freebie-Gems session, 24-hour, seven-day and cumulative statistics">
+<img src="https://cdn.jsdelivr.net/gh/MidnightCOM1/Idle-Obelisk-Miner-Bot-public@5e377dff7472e8804de653477c99d9afd1517797/images/assets/readme-statistics.jpg" width="680" alt="Freebie-Gems session, 24-hour, seven-day and cumulative statistics">
 
 Statistics estimate Freebie-Gems from successful claim inputs and the configured amount per claim. They do not read the actual game balance or independently confirm rewards.
 
@@ -131,7 +131,7 @@ Configure candidate filenames under **Settings → screenshot_viewer**. An older
 
 ### Notices inbox
 
-<img src="../images/assets/readme-notices.jpg" width="680" alt="Notices inbox with scan status, Test detection and an empty unread list">
+<img src="https://cdn.jsdelivr.net/gh/MidnightCOM1/Idle-Obelisk-Miner-Bot-public@5e377dff7472e8804de653477c99d9afd1517797/images/assets/readme-notices.jpg" width="680" alt="Notices inbox with scan status, Test detection and an empty unread list">
 
 The inbox shows saved notices, unread count and scan information. This example is empty. When populated, it lists images oldest first: **Enlarge** opens a preview and **Tap to delete** acknowledges and deletes the selected saved image. **Show more** loads further batches.
 

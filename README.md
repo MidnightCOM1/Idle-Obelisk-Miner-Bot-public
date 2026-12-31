@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="web/static/images/header-web.png" width="650" alt="IOM:Bot — WebUI">
+  <img src="https://cdn.jsdelivr.net/gh/MidnightCOM1/Idle-Obelisk-Miner-Bot-public@5e377dff7472e8804de653477c99d9afd1517797/web/static/images/header-web.png" width="650" alt="IOM:Bot — WebUI">
 </p>
 
 # Idle Obelisk Miner Bot
@@ -60,7 +60,7 @@ The dashboard accepts connections from the local network without a login. Use a 
 
 ## Dashboard tour
 
-![Dashboard with status, controls, workflows, live logs and statistics](images/assets/readme-dashboard.jpg)
+![Dashboard with status, controls, workflows, live logs and statistics](https://cdn.jsdelivr.net/gh/MidnightCOM1/Idle-Obelisk-Miner-Bot-public@5e377dff7472e8804de653477c99d9afd1517797/images/assets/readme-dashboard.jpg)
 
 *Example emulator session. Available controls and counters depend on the profile.*
 
