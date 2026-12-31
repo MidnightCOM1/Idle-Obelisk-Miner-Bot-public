@@ -8,6 +8,16 @@
 <script defer src="/static/js/game-models.js"></script>
 <script defer src="/static/js/progression.js"></script>
 <script defer src="/static/js/progress-view.js"></script>
+<script defer src="/static/js/catalog.js"></script>
+<script defer src="/static/js/tackle.js"></script>
+<script defer src="/static/js/contracts.js"></script>
+<script defer src="/static/js/statues.js"></script>
+<script defer src="/static/js/telescope.js"></script>
+<script defer src="/static/js/milestones.js"></script>
+<script defer src="/static/js/milestone-view.js"></script>
+<script defer src="/static/js/catalog-view.js"></script>
+<script defer src="/static/js/card-rolls.js"></script>
+<script defer src="/static/js/cards.js"></script>
 <script defer src="/static/js/game-labs.js"></script>
 <script defer src="/static/js/planner.js"></script></head>
 <body><header><a href="/">← Dashboard</a><a href="/stats">Stats viewer ↗</a></header>
@@ -16,6 +26,7 @@
 <div id="progress-tools" hidden>
 <button type="button" id="progress-import" hidden>Read progress from Z:</button>
 <span id="progress-status" role="status"></span></div>
+<label class="jump">Jump to calculator <select id="jump"></select></label>
 <nav id="tabs" aria-label="Calculators"></nav>
 <section id="scenario" class="panel">
   <div class="line"><label>Hours <input id="hours" type="number" value="8" min=".25" max="168" step=".25"></label>
@@ -68,7 +79,7 @@
 <label>Base crit % <input id="crit" type="number" min="0" max="100" value="5"></label>
 <label>Block armor <input id="armor" type="number" min="0" max="1e15" value="12"></label>
 <label>Objective <select id="focus"><option value="hit">Damage</option><option value="xp">XP weighted</option><option value="loot">Fragments weighted</option></select></label></div>
-<div id="skills" class="tiles"></div><div id="arch-results"></div>
+<div id="arch-skills" class="tiles"></div><div id="arch-results"></div>
 <p>Scenario model using base skill caps. Ranks expected damage per hit, optionally weighted by XP or fragment bonus. Assumes 2× base crit damage, flat penetration before percent penetration and minimum hit 1. No stamina, equipment, mods or abilities in the score. This is not a stage or XP/hour prediction.</p>
 </article></section>
 <section id="event" class="page" hidden><article><h2>Christmas training · coin budget</h2>

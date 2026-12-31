@@ -1,9 +1,13 @@
 'use strict';
-const labs={...progressPages,
-  combat:'Combat',mining:'Mining',docks:'Fishing',power:'Drones',sky:'Stars',
+const labs={...progressPages,...catalogPages,
+  rolls:'Card odds',cardbook:'Card effects',transmute:'Transmuter',grades:'Drone grades',combat:'Combat',mining:'Mining',docks:'Fishing',power:'Drones',sky:'Stars',
   economy:'Contracts & chests',collection:'Collection',pets:'Pets',targets:'Goals & rates',supplies:'Buffs & supplies',impact:'Upgrade impact'
 };
-const fields={...progressInputs,
+const fields={...progressInputs,...catalogInputs,
+  rolls:[['Eligible rolls',1000],['Weight per roll',1,1e-12]],
+  cardbook:[['Value Pack 35 (0 or 1)',0],['Active Andromeda bonus (+)',0]],
+  transmute:[['Effective Transmuter casts',1],['Ordinary rocks',12,1],['Rock size',1,1],['Ore card, floor and portal factor',1,0.000001],['Bar card factor',1,0.000001],['Plenty already active (0 or 1)',0]],
+  grades:[['Grades to gain',1,1],['XP toward next grade',0],['Banked fuel (game seconds)',0],['Coal per refill',1],['Drone card tier (0–4)',0],['Additional cap levels',0]],
   pets:[['Skin A bonus %',0],['Eligible actions',1000],['Level cap',10,1]],
   supplies:[['Item rolls',1000],['Banked packs',0],['Banked Lootbugs',0],['Relic chance % / roll',0],['Skill Bit chance % / roll',0]],
   impact:[['Upgrade increase %',10]],
@@ -23,8 +27,8 @@ function initLabs(){
     document.querySelector('footer').before(section);
     const pane=add(section,'article','','panel');
     add(pane,'h2',title);
-    add(pane,'p',id==='impact'?'Compare changes in output, then check upgrade costs in game.':
-      'Scenario inputs are examples. Replace them with your own values.');
+    add(pane,'p',catalogNotes[id]||(id==='impact'?'Compare changes in output, then check upgrade costs in game.':
+      'Scenario inputs are examples. Replace them with your own values.'));
     const controls=add(pane,'div','','inputs');
     if(id==='targets'){
       const jump=add(pane,'a','Stats viewer ↗');
@@ -48,6 +52,22 @@ function initLabs(){
         if(e.target!==controls.lastElementChild.firstElementChild)select.selectedIndex=0;
       });
       add(pane,'p','Save a reference in the Stats viewer and refresh data after a later export. Use cumulative counters for projections. Temporary boosts and resets can distort rates.');
+    }
+    if(id==='rolls')initRolls(controls);
+    if(Object.hasOwn(catalogPages,id))initCatalog(id,controls);
+    if(id==='grades'){
+      const label=add(controls,'label','Drone suit ');
+      const select=add(label,'select');select.id='grade-suit';
+      Models.suits.forEach((name,i)=>select.add(new Option(name[0].toUpperCase()+name.slice(1),i)));
+      controls.prepend(label);
+      add(pane,'p','Assumes uninterrupted fuel use below your grade cap. Check your in-game cap and coal price before budgeting.');
+    }
+    if(id==='smithing'){
+      const label=add(controls,'label','Material ');
+      const select=add(label,'select');select.id='bar-material';
+      Progression.materials.forEach((name,i)=>select.add(new Option(name,i)));
+      controls.prepend(label);
+      add(pane,'p','Enter the card multiplier for the selected material. Inventory values are optional.');
     }
     const result=add(section,'div','','pair lab-results');result.id=id+'-results';
   }
@@ -95,6 +115,9 @@ function drawLab(id,s,h){
     if(note)add(c,'p',note);
     return c;
   }
+  if(id==='rolls'){drawRolls(values,s,{card,n,pct});return;}
+  if(id==='cardbook'){drawCards(s,card,n);return;}
+  if(Object.hasOwn(catalogPages,id)){drawCatalog(id,values,s,{card,n});return;}
   if(Object.hasOwn(progressPages,id)){
     drawProgress(id,values,s,{card,n,pct,eta});return;
   }
@@ -176,25 +199,26 @@ function drawLab(id,s,h){
       add(out,'p','Choose 0 or 1 fisher and up to '+s.fishing_drone_capacity+' drones.');return;
     }
     const tier1=Models.dockPower(s,0,fisher,drones),tier2=Models.dockPower(s,6,fisher,drones);
-    card('Assigned power','The species list uses this loadout on each dock separately. The custom calculation uses the manual power above.',[['Tier 1',tier1],['Tier 2',tier2]]);
+    const assignment=card('Assigned power','The species list uses this loadout on each dock separately. The custom calculation uses the manual power above.',[['Tier 1',tier1],['Tier 2',tier2]]);
+    add(assignment,'a','Plan fishing upgrades').href='#tackle';
+    add(assignment,'span',' · ');
+    add(assignment,'a','Fishing notices').href='#fishboard';
     const r=Models.fish(s,seconds,required,power,rating);
     card('Custom fish','Uses 60 frames per game second, separate tick bonuses and average cycles. Each rolled catch count is capped at 9.99. Enter total dock power including drones.',
       [['Ticks',r.ticks],['Meter fills',r.cycles],['Catch chance',pct(r.catchRate)],['Guaranteed per fill',Math.floor(r.catchRate)],['Chance of one extra',pct(r.extra)],['Expected catches',r.catches],['Time to catch goal',eta(timeTo(goal,r.catches/(h*3600)))],['Income units',r.catches*s.fishing_income_multi]]);
     const shiny=1+prob(s.fishing_shiny_chance)*(s.fishing_shiny_multi*factor(s.fishing_super_shiny_chance,s.fishing_super_shiny_multi)-1);
-    const fishNames=[
-      'Guppy','Bass','Catfish','Golden Trout','Sandscale Carp','Armored Roller','Spiny Puffer','Scarabshoe Crab',
-      'Snow-bellied Swarmer','Frostshell Crab','Frostdrip Spearfish','Auroreel','Coralstar','Anchorfin Stingray','Pearlescent Tetra','Gem Whale',
-      'Ionizing Eel','Gammangler Fish',"Elephant's Blob",'Wastefish','Hadal Crusher','Live Sea Mine','Ventilator Remora','Wreckshell Pilferer',
-      'Stonescale Carp','Sturgem','Conductive Eel','Arapaim-al','Molten Archerfish','Lava Snail','Obsidian-Tooth Barracuda','Basalturtle',
-      'Sunglazed Flying Fish','Cloudcutter Manta','Shocksailfish','Lunar Sunfish','Lanternfish Comet','UFO','Sub-Solar Squid','Planetary Jellyfish',
-      'Heliocentric Clam','Gamma Rayburst Shrimp','Galaxia Whale','Dark Matter Blackdragon'
-    ];
-    card('Species at assigned power','Adjusted tick requirements. Each row gives the power requirement and estimated income including shiny bonuses, before individual cards and dock upgrades.',
-      ['Lake','Desert','Tundra','Ocean','Nuclear','Abyss','Cave','Volcano','Sky','Solaris','Galaxy'].flatMap((dock,d)=>
+    const model=cardScenario(s);
+    if(!model){card('Check card settings','Review Card effects and Infernal cards before projecting species.',[]);return;}
+    add(assignment,'span',' · ');
+    add(assignment,'a','Card effects').href='#cardbook';
+    card('Species at assigned power','Adjusted tick requirements. Each row gives the power requirement and estimated income including shiny and species card bonuses, before individual dock upgrades.',
+      Tackle.docks.flatMap((dock,d)=>
         Array.from({length:4},(_,j)=>{
           const powerNeeded=Models.rating(d,j,s.obelisk_level);
           const f=Models.fish(s,seconds,Models.dockTicks(s,d),d>=6?tier2:tier1,powerNeeded);
-          return [dock+' · '+fishNames[d*4+j]+' · '+n(powerNeeded),n(f.catches*s.fishing_income_multi*shiny)];
+          const tier=s.fishing_regular_card_array?.[d*4+j];
+          const multi=Cards.effect(tier,model.poly.Fish,model.scales.Fish);
+          return [dock+' · '+Tackle.species[d*4+j]+' · '+n(powerNeeded),multi?n(f.catches*s.fishing_income_multi*shiny*multi):'Unknown card'];
         })));
     card('Meter fills by dock','Includes the Abyss skill, legendary tribute and tier 2 enhancement.',Object.entries({Lake:5,Desert:8,Tundra:12,Ocean:16,Nuclear:22,Abyss:30,Cave:40,Volcano:50,Sky:60,Solaris:70,Galaxy:80}).map(([name],d)=>{
       const t=Models.dockTicks(s,d);return [name+' · '+t+' ticks',r.ticks/t];
@@ -203,12 +227,77 @@ function drawLab(id,s,h){
       ['Shiny',r.catches*prob(s.fishing_shiny_chance)],['Super Shiny',r.catches*prob(s.fishing_shiny_chance)*prob(s.fishing_super_shiny_chance)]]);
     card('Fishing equipment','', [['Rod power',s.fishing_rod_power],['Drone capacity',s.fishing_drone_capacity],['Drone power',s.fishing_drone_power],['Token multiplier',s.fishing_token_multi],['Notice requirement',s.fishing_notice_requirement]]);
   }
+  if(id==='transmute'){
+    const [casts,rocks,size,ore,bar,active]=values;
+    if(![casts,rocks,size].every(Number.isSafeInteger)||![0,1].includes(active)){
+      add(out,'p','Enter whole casts, rocks and size. Use 0 or 1 for Plenty.');return;
+    }
+    const r=Models.transmute(s,casts,rocks,size,ore,bar,active);
+    card('Expected screen yield','Use effective casts after free rolls. Repeated casts raise the chance of Plenty on the same screen without stacking the multiplier.',[
+      ['Plenty active',pct(r.chance)],['New gold conversion',pct(r.gold)],['Ore',r.ore],['Additional bars',r.bars]]);
+    card('Roll outcomes','All rocks share the conversion roll. Start with ordinary, identical rocks. The ore factor excludes the exported income multiplier.',[
+      ['No Plenty',n(r.normal.ore)+' ore · '+n(r.normal.bars)+' bars'],
+      ['Plenty',n(r.boosted.ore)+' ore · '+n(r.boosted.bars)+' bars'],
+      ['Plenty with conversion',n(r.golden.ore)+' ore · '+n(r.golden.bars)+' bars']]);
+    card('Cast targets','Casts for a fresh screen, before any Plenty effect.',[.5,.9,.95,.99].map(target=>{
+      const p=prob(s.bomb_trans_apply_bop_chance);
+      return [pct(target),p===0?'Unavailable':p===1?1:Math.ceil(Math.log1p(-target)/Math.log1p(-p))];
+    }));
+    return;
+  }
+  if(id==='grades'){
+    const [steps,xp,stock,cost]=values,index=Number($('grade-suit').value),key=Models.suits[index];
+    const grade=s[key+'_fuel_grade'];
+    if(!Number.isInteger(steps)||steps>1000||!Number.isInteger(grade)||grade<0||grade>10000||
+       !(s.coal_drone_exp_multi>0&&s.game_speed_multi>0&&s.coal_fuel_duration_multi>0)){
+      card('Check inputs','Choose 1 to 1,000 whole grades and load a valid drone export.',[]);return;
+    }
+    const [, , , ,tier,extra]=values;
+    if(!Number.isInteger(tier)||tier>4||!Number.isSafeInteger(extra)){
+      card('Check cap inputs','Use a whole card tier from 0 to 4 and whole additional levels.',[]);return;
+    }
+    const statues=Statues.read(s,2);
+    const w4=statues?Statues.compare(statues,2,0,0).before:null;
+    const project=i=>Cards.gradeCap(s,i,i===index?tier:progressInventory?.cardLevels.Drone[i]??0,
+      i===index?extra:0,w4,progressInventory);
+    const {rows,cap}=project(index);
+    const missing=['','','Arcana exchange 32 (+2 per level)','','',progressInventory?'':'Coal upgrade 6',
+      'World 4 quest 9 (+5)',progressInventory?'':'Coal upgrade 11 and Nyx at generator level 20'][index];
+    card('Grade cap · '+cap,'Projection with known bonuses. '+(missing?'Add manually if active — '+missing+'. ':'')+
+      (grade>cap?'Exported grade exceeds the projection. Check missing bonuses.':''),
+      [...rows,['Available levels',Math.max(0,cap-grade)],['Target',grade+steps>cap?'Needs +'+(grade+steps-cap)+' cap':'Within cap']]);
+    card('Suit progression','Projected caps use the selected overrides for this suit only. Other unreported bonuses count as zero.',
+      Models.suits.map((name,i)=>{
+        const level=s[name+'_fuel_grade'];
+        return [name+' · '+(s.drones_suit_owned_array?.[i]?'owned':'locked'),
+          'Grade '+level+' / '+project(i).cap+' · '+n(Models.gradeXP(i,level))+' XP'];
+      }));
+    if(grade+steps>cap)return;
+    const result=Models.gradePlan(s,index,steps,xp,stock,cost);
+    if(xp>=result.next){
+      card('Check XP','Current progress must be below '+n(result.next)+' XP. Verify the grade and export date.',[]);return;
+    }
+    const owned=s.drones_suit_owned_array?.[index];
+    card($('grade-suit').selectedOptions[0].text+' · grade '+grade,
+      owned?'Assumes this suit is active and eligible for XP throughout the period.':'Hypothetical projection. The export does not show this suit as owned.',
+      [['Suit level',s.drones_suit_level_array?.[index]??'Unknown'],['Target grade',grade+steps],
+       ['XP to next grade',result.next-xp],['XP to target',result.needed],['Time to target',eta(result.seconds)],
+       ['XP over '+h+' h before caps',seconds*s.coal_drone_exp_multi]]);
+    card('Refill budget','Buying all the fuel now at the current grade. The expected cost includes fuel saving rolls.',
+      [['Time per refill',eta(Models.suitSeconds(s,key))],['Stored runtime',eta(stock/s.game_speed_multi)],
+       ['Refills to target',result.refills],['Expected coal cost',result.expectedCoal],['Coal without savings',result.worstCoal]]);
+    return;
+  }
   if(id==='power'){
     const [level,drones,cost,base,stock]=values;
     const r=Models.fuel(s,seconds,level,drones,cost,base);
-    card('Coal balance','Continuous fuel use, whole generator cycles, no storage ceiling. Negative balances indicate a shortfall.',
+    const coalPanel=card('Coal balance','Continuous fuel use, whole generator cycles, no storage ceiling. Negative balances indicate a shortfall.',
       [['Production cycles',r.cycles],['Coal generated',r.produced],['Expected usage',r.used],['Ending balance',stock+r.produced-r.used],['Minimum sustainable level',r.breakEven],['Real time / refill',duration(base*s.coal_fuel_duration_multi/s.game_speed_multi)],
       ['Supply runway',r.used>r.produced?eta(stock*h*3600/(r.used-r.produced)):'Sustainable on average']]);
+    const cap=Models.coalCapacity(s,level);
+    metric(coalPanel,'Storage capacity incl. Talos',n(cap));
+    metric(coalPanel,'Time to fill without usage',level>0?eta(Math.ceil(Math.max(0,cap-stock)/level)*s.coal_generation_seconds/s.game_speed_multi):'No generation');
+    add(coalPanel,'a','Plan drone grades').href='#grades';
     card('Drone loadout','Fuel grades from the export.',Object.keys(s).filter(k=>k.endsWith('_fuel_grade')).map(k=>{
       const name=k.slice(0,-11);return [name+' · '+s[k],s['is_drone_'+name+'_equipped_and_fueled']?'Fueled':s['is_drone_'+name+'_equipped']?'Equipped':'Idle'];
     }));
@@ -220,26 +309,35 @@ function drawLab(id,s,h){
   }
   if(id==='sky'){
     const [rate,goal,minutes]=values;
+    const links=card('Star planning','',[]);
+    add(links,'a','Constellation levels').href='#starlevels';
+    add(links,'span',' · ');
+    add(links,'a','Telescope and Super Star upgrades').href='#telescope';
     const p=Math.min(1,s.star_spawn_rate/50);
     const events=h*rate*p,superP=prob(s.super_star_spawn_multi);
     for(const [kind,count,multi] of [['star',events,factor(s.star_double_spawn_chance,2)*factor(s.star_triple_spawn_chance,3)],['super_star',events*superP,factor(s.super_star_triple_chance,3)*factor(s.super_star_10x_chance,10)]]){
       const amount=count*multi;
-      const bonus=['radiant','supernova','supergiant'].reduce((m,t)=>m*factor(s[kind+'_'+t+'_chance'],s[kind+'_'+t+'_multi']),1);
+      const {mean:bonus,both}=Models.starYield(s,kind);
       card(kind==='star'?'Regular stars':'Super stars','On eligible floors. The goal assumes all stars are collected and variant bonuses multiply.',
-        [['Spawn events',count],['Chance before rotation',pct(chanceOf(rate*minutes/60,100*p*(kind==='star'?1:superP)))],['Stars after spawn bonuses',amount],['Expected auto-catches',amount*prob(s.star_auto_catch_chance)],['Yield incl. variants',amount*bonus*s.all_star_multi],['Time to goal',eta(timeTo(goal,amount*bonus*s.all_star_multi/(3600*h)))]]);
+        [['Spawn events',count],['Chance before rotation',pct(chanceOf(rate*minutes/60,100*p*(kind==='star'?1:superP)))],['Stars after spawn bonuses',amount],['Expected Novagiants',both*amount],['Expected auto-catches',amount*prob(s.star_auto_catch_chance)],['Yield incl. variants',amount*bonus*s.all_star_multi],['Time to goal',eta(timeTo(goal,amount*bonus*s.all_star_multi/(3600*h)))]]);
     }
   }
   if(id==='economy'){
     const [count,goal,chests,frogs]=values;
-    const points=s.contract_points_rewarded*['double','triple','5x','10x'].reduce((a,k,i)=>{
-      const scale=i===0?1:10;
-      return a*factor(Math.floor(s['contract_'+k+'_points_chance']*scale)/scale,[2,3,5,10][i]);
-    },1);
-    card('Contract points','The game rolls four multipliers separately. The goal uses the average rate.',[['Points per contract',points],['Total points',points*count],['Contracts for goal',Math.ceil(goal/points)],['At least one 10×',pct(chanceOf(count,s.contract_10x_points_chance))],['Cost reduction',s.contract_cost_reduction],['Upgrade discount',pct(s.contract_upgrade_cost_reduction)]]);
+    const points=Contracts.rates(s).mean;
+    const expected=Contracts.expected(s,goal);
+    const contracts=card('Contract points','Four separate multiplier rolls. Large goals use the average rate.',[
+      ['Points per contract',points],['Total points',points*count],
+      ['Mean contracts for goal',expected===null?'≈ '+n(goal/points):n(expected)],
+      ['At least one 10×',pct(chanceOf(count,s.contract_10x_points_chance))],
+      ['Cost reduction',s.contract_cost_reduction],['Upgrade discount',pct(1-s.contract_upgrade_cost_reduction)]]);
+    add(contracts,'a','Plan contract upgrades').href='#contracts';
     const rolls=Models.chestRolls(s);
     card('Item chests','Stored chests already include acquisition bonuses. Each opening uses the base roll plus the chest upgrade.',[['Rolls per chest',rolls],['Total rolls',rolls*chests],['Double chance when acquired',pct(s.chest_double_chance/100)]]);
-    const spawned=frogs*factor(s.lootfrog_triple_spawn_chance,3)*factor(s.lootfrog_10x_spawn_chance,10);
-    card('Lootfrogs','Assumes independent spawn and reward modifiers, immediate collection.',[['Capacity',s.lootfrog_capacity],['Expected frogs',spawned],['Golden frogs',spawned*prob(s.lootfrog_golden_chance)],['Base loot units',spawned*s.lootfrog_loot_multi*['big','massive','golden'].reduce((m,k)=>m*factor(s['lootfrog_'+k+'_chance'],s['lootfrog_'+k+'_multi']),1)],['Caught so far',s.lootfrogs_caught]]);
+    const f=Models.lootfrogs(s,frogs);
+    card('Lootfrogs','Assumes immediate collection. Big frogs can become Massive. Golden is a separate roll.',
+      [['Capacity',s.lootfrog_capacity],['Expected frogs',f.total],['Golden frogs',f.golden],
+       ['Big including Massive',f.big],['Massive frogs',f.massive],['Base loot units',f.loot],['Caught so far',s.lootfrogs_caught]]);
     const boost=s.lootbug_loot_multi;
     const partial=x=>{
       const v=x*boost,lo=Math.floor(v);
@@ -260,7 +358,11 @@ function drawLab(id,s,h){
     card('Expected 10× gift rolls','Per entered number of eligible gifts for each type.',stickers.flatMap((_,i)=>[1,2,11].includes(i)?[]:[[names[i],values[0]*Models.sticker(i,s.stickers_array[i]).value/100]]));
     const arrays=Object.entries(s).filter(([,a])=>Array.isArray(a));
     card('Active entries','Positive entries / exported slots. Empty slots may be locked or reserved by the game.',arrays.map(([k,a])=>[k.replace(/_array$/,'').replaceAll('_',' '),a.filter(v=>v>0).length+' / '+a.length]));
-    card('Statue sets','Sum of exported statue levels.',[1,2,3].map(set=>['Set '+set,Array.from({length:9},(_,i)=>s['statue_'+i+'_set'+set]).reduce((a,b)=>a+b,0)]));
+    const sets=card('Statue sets','Owned / gilded or better / platinum.',[0,1,2].map(j=>{
+      const levels=Statues.read(s,j);
+      return ['Set '+(j+1),levels?Statues.count(levels).join(' / '):'Unavailable'];
+    }));
+    add(sets,'a','Compare statue tiers').href='#statues';
     card('Progress','', [['Worlds',s.worlds_unlocked],['Floor',s.current_floor],['Obelisk',s.obelisk_level],['Black hole',s.black_hole_level],['XP multiplier',s.experience_multi],['Prestige multiplier',s.prestige_point_multi],['Pet level-up multiplier',s.pet_levelup_chance_multi]]);
   }
   if(id==='supplies'){
@@ -275,6 +377,17 @@ function drawLab(id,s,h){
       ['Packs lost if idle',Math.max(0,packs+r.incoming-s.freebie_bank_cap)],
       ['Spawn events above capacity',Math.max(0,bugs+r.lootSpawns-s.lootbug_bank_cap)],
       ['Expected relic chests',r.rolls*prob(relic)+r.extraRelics],['Expected Skill Bits',r.rolls*prob(bits)],['Skill point equivalents',r.rolls*prob(bits)/10]]);
+    const activeBoosts=Models.timedBoosts.flatMap((name,i)=>{
+      const left=Models.boostRuntime(s,i);
+      return left>0?[[name,eta(left)+' · '+pct(Math.min(1,left/(h*3600)))]]:[];
+    });
+    card('Lootbug and elixir timers','Remaining real time at export and coverage of the selected hours. Fishing speed, fragments and 5× ticks ignore game speed.',
+      activeBoosts.length?activeBoosts:[['Active boosts','None recorded']]);
+    card('Elixir rolls','Normal and average duration in game seconds per matching roll. Includes the equipped, fueled Elixir suit and critical chance.',
+      [['Bombs',1],['Fishing or speed',2],['Stars, ore or veins',3],['Coal or XP',4],['Auto-catch',5]].map(([label,min])=>{
+        const e=Models.elixir(s,min);
+        return [label,n(e.normal)+'s · mean '+n(e.mean)+'s'];
+      }));
     const consumables=['Apple','Banana Coffee','Rock Cake','Primal Meat','Bread','Pike','Juicy Plums','Strawberries','Charge Magnet','Chaos Totem','Drone Juice','Eye of Newt','Skill Bit','Blue Cow','Hamburger','Starfruit','Rainbow Lollipop','Sushi','Lasagna','Ice Cream','Yummy Pizza','Time-Turner','Lootbug Lantern','Frogspawn','Forbidden Sushi','Gold Flake Steak','Cosmic Candy','Buttery Lobster','Frogurt','Sticker Pack'];
     card('Recorded uptime','Values in export units, ordered by the internal item index.',consumables.flatMap((name,i)=>s.item_uptime_array?.[i]>0?[[name,s.item_uptime_array[i]]]:[]));
     const buffs=[[0,90,80],[4,90,80],[10,90,80],[1,120,50],[5,120,50],[11,120,50],[2,150,25],[6,150,25],[9,150,25],[3,180,35/3],[7,180,35/3],[8,0,35/3],[13,600,1]].map(([i,t,w])=>[consumables[i],t,w*100/501]);

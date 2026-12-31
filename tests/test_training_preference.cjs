@@ -7,7 +7,7 @@ const script=fs.readFileSync(require.resolve('../web/static/js/training-preferen
 function page(viewing=false,blocked=false){
   const events={},storage=new Map(),elements={};
   let redirect;
-  for(const name of ['viewer-toggle','viewer-link','training-import-toggle','from-save']){
+  for(const name of ['viewer-toggle','viewer-link','training-import-toggle','from-save','progress-toggle','progress-import']){
     elements[name]={addEventListener(key,fn){this[key]=fn;}};
   }
   const body={id:viewing?'save-viewer':''};
@@ -43,4 +43,16 @@ test('direct viewer links redirect by default, including blocked browser storage
     assert.equal(p.body.hidden,true);
     assert.equal(p.redirect,'/');
   }
+});
+
+test('progress import is opt-in and separate from event and viewer settings',()=>{
+  const {elements:e,events,storage}=page();
+  assert.equal(e['progress-import'].hidden,true);
+  e['progress-toggle'].checked=true;
+  e['progress-toggle'].change();
+  assert.equal(e['progress-import'].hidden,false);
+  assert.ok(e['from-save'].hidden&&e['viewer-link'].hidden);
+  storage.delete('iom.planner.progressImport');
+  events.storage({key:'iom.planner.progressImport'});
+  assert.equal(e['progress-import'].hidden,true);
 });

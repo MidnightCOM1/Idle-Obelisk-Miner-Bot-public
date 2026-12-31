@@ -1,0 +1,225 @@
+'use strict';
+const catalogPages={telescope:'Star upgrades',starlevels:'Constellations',fishboard:'Fishing notices',tackle:'Fishing upgrades',contracts:'Contract upgrades',statues:'Statues',skills:'Skill tree',workshop:'Workshop',challenges:'Challenges',relicbook:'Relic effects',idolbook:'Idol effects'};
+const catalogInputs={
+  telescope:[['Levels to buy',1,1]],
+  starlevels:[['Levels to buy',1,1],['Stars collected',0],['Other cap bonus',0],['Orion card level',0]],
+  fishboard:[['Tier 1 tokens',0],['Tier 2 tokens',0],['Arcana cap bonus',0]],
+  tackle:[['Levels to buy',1,1]],contracts:[['Unspent contract points',0]],statues:[['Miner skins owned',0]],skills:[['Available points',0]],workshop:[],challenges:[['Objective progress',0]],relicbook:[['Completed challenges',0]],idolbook:[]};
+const catalogNotes={
+  telescope:'Combine vein and Super Star prices across levels. Prerequisite purchases are separate.',
+  starlevels:'Bonuses from exported upgrades are included. Enter other cap bonuses only once. Atlas requires Orion card level 3.',
+  fishboard:'Permanent notice upgrades. Enter balances by tier. The export omits the current notice and Arcana bonus.',
+
+  tackle:'Regular upgrades consume different fish by level. Enhancements cost gems. Costs exclude existing inventory and unlocking docks.',
+  contracts:'Choose an upgrade to see its next price and missing prerequisites. Prices keep the current discount fixed.',
+  statues:'Preview one tier above the export. Miner skins are manual and affect Comfort. Availability and build costs are not simulated.',
+  skills:'Select a target to price its missing path. Enter your unspent points manually.',
+  workshop:'Prices use current caps and bonuses. Select an upgrade for its bar requirements.',
+  challenges:'Current values use the export where possible. Enter progress for cumulative goals. The game decides completion.',
+  relicbook:'Base bonuses from copies owned. Zeus applies after 50 completed challenges. Divine limits show base values. Do not add these bonuses to your exported totals again.',
+  idolbook:'Owned copies and base caps. Effects describe what each idol modifies, including unlocks.'
+};
+function initCatalog(id,controls){
+  const tackle=[...Tackle.regular.map(r=>['Regular · '+r.name]),...Tackle.enhance.map(r=>['Enhance · '+r.name])];
+  const telescope=Telescope.upgrades.map(row=>[(row.veinIds?'Regular':'Super')+' · '+row.name]);
+  const options={telescope,starlevels:Milestones.stars,fishboard:Milestones.notices,tackle,contracts:Contracts.upgrades,statues:Statues.names.flatMap((names,i)=>names.map(name=>['Set '+(i+1)+' · '+name])),skills:Catalog.skills,workshop:Catalog.workshop,challenges:Catalog.goals}[id];
+  if(!options)return;
+  const label=add(controls,'label',id==='challenges'?'Challenge ':'Target ');
+  const select=add(label,'select');select.id=id+'-pick';
+  options.forEach((row,i)=>select.add(new Option((i+1)+' · '+(row.name??row[0]),i)));
+  if(id==='starlevels')select.addEventListener('input',()=>{
+    const inputs=controls.querySelectorAll('input');
+    inputs[1].value=0;inputs[2].value=0;
+  });
+  if(id==='challenges')select.addEventListener('input',()=>{
+    controls.querySelector('input').value=progressInventory?.challenge===Number(select.value)?progressInventory.challengeProgress??0:0;
+  });
+  controls.prepend(label);
+}
+function drawCatalog(id,values,s,{card,n}){
+  const [amount]=values;
+  const {skills,workshop,goals,skillPlan,challengePlan,workshopPlan}=Catalog;
+  const pick=Number($(id+'-pick')?.value??0);
+  if(id==='telescope'||id==='starlevels'||id==='fishboard'){
+    drawMilestone(id,pick,values,s,card,n);return;
+  }
+  if(id==='tackle'){
+    const regular=s.fishing_upgrades_array,enhance=s.fishing_enhance_array;
+    if(![[regular,Tackle.regular],[enhance,Tackle.enhance]].every(([arr,rows])=>
+      Array.isArray(arr)&&rows.every((r,i)=>Number.isSafeInteger(arr[i])&&arr[i]>=0&&arr[i]<1e9))){
+      card('Incomplete export','Refresh fishing upgrade levels from the game.',[]);return;
+    }
+    if(!Number.isInteger(amount)||amount<1||amount>10000){
+      card('Check inputs','Choose 1 to 10,000 whole levels.',[]);return;
+    }
+    const isRegular=pick<Tackle.regular.length;
+    const index=isRegular?pick:pick-Tackle.regular.length;
+    const row=(isRegular?Tackle.regular:Tackle.enhance)[index];
+    const level=(isRegular?regular:enhance)[index];
+    const {next,costs,end}=Tackle.plan(row,level,amount);
+    card(row.name,row.uncapped?'Each level costs up to 99,999 gems.':'The preview stops at the upgrade cap.',[
+      ['Required dock',Tackle.docks[row.dock]],['Current level',level],['Target level',end],
+      ['Next purchase',next?n(next[1])+' '+next[0]:'Maxed']]);
+    card('Shopping list','Total for the selected levels, including the first purchase.',
+      costs.size?[...costs].map(([key,v])=>[key,inventoryCost(v,isRegular?
+        progressInventory?.fish[Tackle.species.indexOf(key)]:progressInventory?.gems,n)]):[['Remaining levels',0]]);
+    for(const [title,rows,levels] of [['Regular',Tackle.regular,regular],['Enhance',Tackle.enhance,enhance]]){
+      card(title,'Level, cap and next cost.',rows.map((r,j)=>{
+        const {next}=Tackle.plan(r,levels[j],1);
+        return [(j+1)+' · '+r.name,levels[j]+(r.uncapped?'':' / '+r.cap)+' · '+(next?n(next[1])+' '+next[0]:'Maxed')];
+      }));
+    }
+    return;
+  }
+  if(id==='statues'){
+    const set=Math.floor(pick/9),i=pick%9;
+    const levels=Statues.read(s,set),tiers=['Missing','Regular','Gilded','Platinum'];
+    if(!levels||!Number.isSafeInteger(amount)){
+      card('Check inputs','Use a full export and a whole number of skins.',[]);return;
+    }
+    const {rows,level,next}=Statues.compare(levels,set,i,amount);
+    const format=(x,unit)=>{
+      if(!x)return 'None';
+      if(unit==='odds')return '1 in '+n(x);
+      if(unit==='unlock')return 'Unlocked';
+      return (x>0&&unit!=='×'?'+':'')+String(x)+(unit==='×+'?'×':unit);
+    };
+    card('Statue of '+Statues.names[set][i],set===2?'Set 3 uses the same effects for all tiers above regular. Other statues can gain from higher set counts.':'Tier effects replace the previous tier.',
+      [['Current tier',tiers[level]],['Preview',next===level?'No higher modeled tier':tiers[next]],
+       ...rows.map(({name,label,unit,from,to})=>[(name===Statues.names[set][i]?'':name+' · ')+label,
+        format(from,unit)+(from===to?'':' → '+format(to,unit))])]);
+    for(let j=0;j<3;j++){
+      const group=Statues.read(s,j);
+      if(!group)continue;
+      const [owned,gilded,platinum]=Statues.count(group);
+      const c=card('Set '+(j+1),'Select a statue to inspect its bonuses.',[
+        ['Owned',owned+' / 9'],['Gilded or higher',gilded+' / 9'],['Platinum',platinum+' / 9']]);
+      group.forEach((v,k)=>{
+        const btn=add(c,'button',Statues.names[j][k]+' · '+tiers[v],'statue-choice');
+        btn.setAttribute('aria-pressed',j===set&&i===k);
+        btn.onclick=()=>{
+          $('statues-pick').value=j*9+k;
+          $('statues-pick').dispatchEvent(new Event('input',{bubbles:true}));
+          $('statues-pick').focus();
+          $('statues').scrollIntoView({block:'start'});
+        };
+      });
+    }
+    return;
+  }
+  const [key,size]={
+    contracts:['contracts_array',Contracts.upgrades.length],skills:['skill_tree_nodes_array',skills.length],workshop:['workshop_array',workshop.length],
+    challenges:['challenge_upgrades_array',52],relicbook:['relics_array',31],idolbook:['idols_array',37]
+  }[id];
+  const levels=s[key];
+  if(!Array.isArray(levels)||levels.length<size||!levels.slice(0,size).every(v=>Number.isSafeInteger(v)&&v>=0)){
+    card('Incomplete export','Missing or invalid '+key+'. Refresh from the game.',[]);return;
+  }
+  if(id==='contracts'){
+    if(!Number.isSafeInteger(amount)||!Number.isInteger(s.contract_cap_increase)||s.contract_cap_increase<0||
+       s.contract_cap_increase>10000||!Number.isFinite(s.contract_upgrade_cost_reduction)||
+       !Number.isFinite(s.worlds_unlocked)||!Number.isFinite(s.obelisk_level)){
+      card('Check inputs','Use whole points and a complete export.',[]);return;
+    }
+    const rows=Contracts.upgrades.map((_,i)=>Contracts.plan(s,i));
+    const r=rows[pick],short=Math.max(0,r.route-amount);
+    const estimate=Contracts.expected(s,short),{mean}=Contracts.rates(s);
+    card(Contracts.upgrades[pick].name,'The route buys one level per missing prerequisite and one on the target.',[
+      ['Level',r.level+' / '+r.cap],['Next price',r.next],['Route by row',r.path.length>3?r.path[0]+'–'+r.path.at(-1):r.path.join(' → ')||'Maxed'],
+      ['Additional gates',r.gates.join(', ')||'None'],['Route cost',r.route],['Points short',short],
+      ['Mean contracts needed',estimate===null?'≈ '+n(short/mean):n(estimate)],
+      ['Target alone to cap',r.total]]);
+    const open=rows.filter(v=>v.path.length===1&&!v.gates.length);
+    card('Contract budget','Expected counts use independent bonus rolls and constant rewards. Large targets use the average rate.',[
+      ['Average points per contract',mean],['Upgrade discount',n(100*(1-s.contract_upgrade_cost_reduction))+'%'],
+      ['Reachable upgrades',open.length],['Affordable now',open.filter(v=>v.next<=amount).length],
+      ['Points to max all rows',rows.reduce((a,v)=>a+v.total,0)]]);
+    for(let i=0;i<rows.length;i+=9)card('Rows '+(i+1)+'–'+Math.min(rows.length,i+9),'Level / cap and next price in points.',
+      rows.slice(i,i+9).map((v,j)=>[(i+j+1)+' · '+Contracts.upgrades[i+j].name,
+        v.level+' / '+v.cap+' · '+(v.path.length?n(v.next):'Maxed')]));
+  }else if(id==='skills'){
+    const rows=skills.map((_,i)=>skillPlan(levels,i));
+    const r=rows[pick];
+    card(skills[pick][0],skills[pick][5],[
+      ['Level',r.level+' / '+r.cap],['Next level path',r.path.join(' → ')||'Maxed'],
+      ['Minimum Obelisk',r.needed],['Path cost',r.total],['Points short',Math.max(0,r.total-amount)],
+      ['All levels left on this node',r.remaining]]);
+    const open=rows.flatMap((v,i)=>v.path.length===1&&v.needed<=s.obelisk_level?[[skills[i][0],v.total]]:[]);
+    card('Reachable now','Point prices for the next level. Includes nodes above your budget.',
+      [['Entire tree remaining',rows.reduce((a,v)=>a+v.remaining,0)],['Affordable nodes',open.filter(r=>r[1]<=amount).length],...open]);
+    for(let i=0;i<skills.length;i+=10)card('Nodes '+(i+1)+'–'+(i+10),'Current level / cap and next level cost.',
+      skills.slice(i,i+10).map(([name,price,,,cap],j)=>{
+        const level=levels[i+j];
+        return [name,level+' / '+cap+(level>=cap?' · Maxed':' · '+n(Math.round(price*1.25**level))+' pts')];
+      }));
+  }else if(id==='workshop'){
+    if(![s.obelisk_level,s.worlds_unlocked,s.bomb_workshop_cap_increase].every(v=>Number.isInteger(v)&&v>=0&&v<=10000)){
+      card('Incomplete export','Check Obelisk, world and workshop cap values.',[]);return;
+    }
+    const rows=workshop.map(row=>workshopPlan(s,row));
+    const {level,cap,costs,missing}=rows[pick],item=workshop[pick];
+    const effect=i=>item.step===null?(i?'Unlocked':'Locked'):Number((item.base+item.step*i).toFixed(6))+item.unit;
+    card(item.name,'Menu values at your current level and the next level.',[
+      ['Level',level+' / '+cap],['Requires',missing.join(' · ')||'Gates met'],
+      ['Effect',effect(level)+(level<cap?' → '+effect(level+1):'')] ]);
+    card('Bar costs','Next level / total to the current cap. Excludes prerequisites.',
+      costs.map(([i,next,total])=>[Progression.materials[i],n(next)+' / '+inventoryCost(total,progressInventory?.[Progression.materials[i]],n)]));
+    for(let i=0;i<rows.length;i+=10)card('Workshop '+(i+1)+'–'+Math.min(i+10,rows.length),'',
+      rows.slice(i,i+10).map(({level,cap,missing},j)=>[workshop[i+j].name,level+' / '+cap+' · '+(missing.join(', ')||(level>=cap?'Maxed':'Available'))]));
+  }else if(id==='challenges'){
+    const [label,target]=goals[pick];
+    const states={
+      10:[s.gem_upgrades_array?.[0],5],13:[s.pickaxe_damage,target],21:[s.pet_array?.[0],3],
+      29:[s.bomb_transmuter_multi,target],39:[s.pet_array?.[1],4],40:[s.chain_fuel_grade,5],
+      59:[s.starburst_fuel_grade,10],66:[s.bomb_capacity,target],80:[progressInventory?.fuel[6],8640000],
+      93:[s.fishing_enhance_array?.[0],255]
+    };
+    for(const id of [11,18,27,53])states[id]=[progressInventory?.Gold,target];
+    const [current,goal]=states[pick+1]??[];
+    const known=Number.isFinite(current);
+    const objective=known?goal:target,have=known?current:amount;
+    const details=objective===null?[['Condition','Check in game']]:[
+      [known?'Observed amount':'Entered progress',have],['Target',objective.toLocaleString('en-US')],
+      ['Remaining',Math.max(0,objective-have).toLocaleString('en-US')]];
+    if(pick===57&&s.stars_star_level_array?.length>=3){
+      details.length=0;
+      for(const i of [1,2]){
+        const row=Milestones.stars[i],level=s.stars_star_level_array[i];
+        const plan=Milestones.starPlan(row,level,Math.max(0,15-level),0,0);
+        details.push([row.name+' level',level+' / 15'],[row.name+' stars needed',
+          level?inventoryCost(plan.cost,progressInventory?.stars[i],n):'Discover first']);
+      }
+    }
+    const summary=card('Challenge '+(pick+1)+' · '+(pick<49?'Normal':pick<75?'Extreme':'Divine'),label,details);
+    if(pick===57)add(summary,'a','Check constellation prices').href='#starlevels';
+    const manual=$(id).querySelector('input');
+    manual.parentElement.hidden=known||target===null;
+    manual.disabled=manual.parentElement.hidden;
+    for(const [code,name] of [['c','Normal'],['ec','Extreme'],['dc','Divine']]){
+      const {rows,invested,remaining}=challengePlan(levels,code);
+      const balance=progressInventory?.coins[['c','ec','dc'].indexOf(code)];
+      card(name+' upgrades','Levels and price per level in '+name+' currency. Spent is calculated from current levels.',
+        [['Spent',invested],['To finish',remaining],
+          ...(balance==null?[]:[['On hand',balance],['Shortfall',Math.max(0,remaining-balance)]]),...rows.map(r=>[r.effect,r.level+' / '+r.cap+(r.cost?' · '+r.price+' each':' · Maxed')])]);
+    }
+  }else if(id==='relicbook'){
+    const zeus=s.idols_array?.[16];
+    card('Relic capacity','Zeus raises Vein income, Star spawn rate, Pet level up chance and Star supernova chance.',[
+      ['Zeus status',amount>=50?'Gate met':'Needs 50 challenges'],
+      ['Zeus copies',Number.isSafeInteger(zeus)?zeus:'Unavailable'],
+      ...Catalog.relics.filter(([i])=>[22,23,24,25].includes(i)).map(([i,name,,base])=>
+        [name+' remaining',Number.isSafeInteger(zeus)?Math.max(0,Catalog.relicCap(s,i,base,amount)-levels[i]):'Unknown'])
+    ]);
+    ['Common','Rare','Epic','Legendary','Mythic','Divine'].forEach((name,tier)=>{
+      const rows=Catalog.relics.filter(r=>r[4]===tier);
+      card(name,'Copies / cap and cumulative listed bonus.',rows.map(([i,label,k,base])=>{
+        const cap=Catalog.relicCap(s,i,base,amount);
+        const suffix=i===20?'':[13,26].includes(i)?'×':'%';
+        return [label,n(levels[i])+(cap?' / '+n(cap):'')+' · +'+n(k*levels[i])+suffix];
+      }));
+    });
+  }else{
+    for(let i=0;i<37;i+=7)card('Idols '+(i+1)+'–'+Math.min(37,i+7),'Copies / base cap.',
+      Catalog.idols.slice(i,i+7).map(([name,effect,cap],j)=>[name+' · '+effect,levels[i+j]+' / '+cap]));
+  }
+}

@@ -19,8 +19,17 @@ The standard Stats viewer uses only the in-game export and needs no root access.
 
 Open **Farm planner** on the local dashboard or visit `/planner` for freebie and Lootbug
 forecasts, production, offline time, archaeology and event training.
-The root-only training import is hidden by default. Enable it under
-**Configuration > Experimental > Show training import in Farm planner**.
+The skill tree prices prerequisite paths. Workshop shows bar costs by level.
+Challenges lists 100 objectives and separates the three upgrade currencies.
+Relic and idol effects use collection counts from the in-game export.
+Compare statue tiers, plan contract prerequisites and total fish or gems
+across fishing upgrade levels. Budget notice tokens, vein materials, stars
+and Super Stars separately. Bar crafting calculates ore needs by material.
+Drone grades estimate XP and fuel. Transmuter compares ore and bar yields.
+Buff timers use the remaining durations recorded at export.
+Under **Configuration > Experimental**, the training and progress imports
+have separate opt-in switches. Both are hidden by default. Prestige, regular
+upgrades, gem budgeting, relics, idols and card scaling also support manual inputs.
 See [model assumptions](docs/FARM_PLANNER.md) before using estimates to plan purchases.
 
 ### Loot-All settings

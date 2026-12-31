@@ -13,7 +13,8 @@ const Models = (() => {
   }
   function gameRound(x,level){
     const floor=Math.floor(x);
-    return level<=25&&x-floor===.5?floor+(floor%2):Math.round(x);
+    if(level<=25)return x-floor===.5?floor+(floor%2):Math.round(x);
+    return Math.floor(x+.5);
   }
   function floors(s,count){
     const rows=variants(s,'floor',count,['rainbow','galactic','prismatic']);
@@ -106,6 +107,25 @@ const Models = (() => {
     const unit=index===1||index===2?1:index===11?.02:.5;
     return {value:unit*Math.min(150,count),remaining:Math.max(0,150-count),percent:unit!==1};
   }
+  const suits=['bear','chain','midas','frogger','veinseeker','starburst','elixir','void','angler','prism','minotaur'];
+  function gradeXP(index,grade){
+    return [2000,2500,3000,3500,4000,4500,5000,5500,22500,255000,765000][index]*(grade+1);
+  }
+  function gradePlan(s,index,steps,earned,stored,coal){
+    const name=suits[index],level=s[name+'_fuel_grade'];
+    const rate=s.coal_drone_exp_multi;
+    let xp=0;
+    for(let i=level;i<level+steps;i++)xp+=gradeXP(index,i);
+    const needed=Math.max(0,xp-earned),seconds=needed/rate;
+    // Fuel already banked keeps its original duration. A purchase now uses today's grade.
+    const extra=Math.max(0,seconds-stored);
+    const refills=Math.ceil(extra/(suitSeconds(s,name)*s.game_speed_multi));
+    return {level,needed,next:gradeXP(index,level),seconds:seconds/s.game_speed_multi,refills,
+      expectedCoal:refills*coal*(1-prob(s.coal_fuel_save_chance)),worstCoal:refills*coal};
+  }
+  function coalCapacity(s,level){
+    return Math.floor(1000*level*s.coal_capacity_multi+50*(level>=22?s.idols_array?.[21]??0:0));
+  }
   function suitSeconds(s,name){
     const base={bear:240,chain:220,midas:200,frogger:180,veinseeker:160,starburst:140,elixir:210,void:180,angler:120,prism:70,minotaur:65};
     return base[name]*(1+.05*s[name+'_fuel_grade'])*s.coal_fuel_duration_multi/s.game_speed_multi;
@@ -121,6 +141,46 @@ const Models = (() => {
     const rate=(end-start)/hours;
     return {rate,daily:24*rate,eta:timeTo(target-end,rate)};
   }
-  return {requiredDamage,digXP,gameRound,floors,obelisk,suitSeconds,dockPower,dockTicks,rating,petOdds,chestRolls,prob,factor,attempts,chanceOf,timeTo,attack,variants,fish,sticker,fuel,trend};
+  // The Novagiant bonus is conditional on both rare rolls, including on Super Stars.
+  function starYield(s,kind){
+    const read=k=>s[kind+'_'+k];
+    const nova=prob(read('supernova_chance')),giant=prob(read('supergiant_chance'));
+    const a=read('supernova_multi'),b=read('supergiant_multi'),both=nova*giant;
+    const mean=(1-nova)*(1-giant)+nova*(1-giant)*a+giant*(1-nova)*b+
+      both*a*b*(s.novagiant_combo_multi??1);
+    return {both,mean:mean*factor(read('radiant_chance'),read('radiant_multi'))};
+  }
+  function transmute(s,casts,rocks,size,oreFactor,barFactor,plenty){
+    const chance=plenty?1:chanceOf(casts,s.bomb_trans_apply_bop_chance);
+    const gold=plenty?0:prob(s.bomb_of_plenty_make_gold_chance);
+    function branch(mult){
+      const raw=oreFactor*s.ore_income_multi*mult;
+      return {ore:gameRound(raw,s.obelisk_level)*size*rocks,
+        bars:casts?Math.floor(raw*s.bomb_transmuter_multi*s.bar_output_multi*size*barFactor)*rocks:0};
+    }
+    const normal=branch(1),boosted=branch(s.bomb_of_plenty_multi);
+    const golden=branch(s.bomb_of_plenty_multi*s.golden_ore_multi);
+    const expected=key=>(1-chance)*normal[key]+chance*((1-gold)*boosted[key]+gold*golden[key]);
+    return {normal,boosted,golden,chance,gold:chance*gold,ore:expected('ore'),bars:expected('bars')};
+  }
+  const timedBoosts=['Ore ×2','Vein spawns ×3','Bomb recharge ×10','Star spawns ×2','Star auto-catch 100%',
+    'XP ×3','Coal ×3','Prestige points ×2','Super Star rate ×3','Fishing speed ×3','Golden ore multiplier ×3',
+    'Fragments ×5','Fishing 5× tick chance +25%'];
+  function boostRuntime(s,i){
+    return s.lootbug_and_elixir_uptime_array?.[i]/([9,11,12].includes(i)?1:s.game_speed_multi);
+  }
+  function elixir(s,minutes){
+    const base=60*minutes*(s.is_drone_elixir_equipped_and_fueled?1.6+.06*s.elixir_fuel_grade:1);
+    const normal=gameRound(base,s.obelisk_level),crit=gameRound(base*s.elixir_crit_multi,s.obelisk_level);
+    return {normal,crit,mean:normal+prob(s.elixir_crit_chance)*(crit-normal)};
+  }
+  function lootfrogs(s,spawns){
+    const total=spawns*factor(s.lootfrog_triple_spawn_chance,3)*factor(s.lootfrog_10x_spawn_chance,10);
+    const big=total*prob(s.lootfrog_big_chance),massive=big*prob(s.lootfrog_massive_chance);
+    const sized=total-big+s.lootfrog_big_multi*(big-massive+massive*s.lootfrog_massive_multi);
+    const loot=sized*s.lootfrog_loot_multi*factor(s.lootfrog_golden_chance,s.lootfrog_golden_multi);
+    return {total,big,massive,golden:total*prob(s.lootfrog_golden_chance),loot};
+  }
+  return {starYield,transmute,timedBoosts,boostRuntime,elixir,suits,gradeXP,gradePlan,coalCapacity,lootfrogs,requiredDamage,digXP,gameRound,floors,obelisk,suitSeconds,dockPower,dockTicks,rating,petOdds,chestRolls,prob,factor,attempts,chanceOf,timeTo,attack,variants,fish,sticker,fuel,trend};
 })();
 if(typeof module!=='undefined')module.exports=Models;

@@ -22,18 +22,37 @@ const pages={rewards:'Rewards',rates:'Production',...labs,offline:'Overnight',ar
 let stats={},active='rewards';
 function selectPage(){
   active=Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'rewards';
-  for(const btn of $('tabs').children){
+  for(const btn of $('tabs').querySelectorAll('button[data-id]')){
     btn.setAttribute('aria-pressed',btn.dataset.id===active);
     $(btn.dataset.id).hidden=btn.dataset.id!==active;
   }
-  $('progress-tools').hidden=!Object.hasOwn(progressPages,active);
-  $('scenario').hidden=Object.hasOwn(progressPages,active)||['arch','event','collection','economy','impact','pets'].includes(active);
+  $('progress-tools').hidden=!importPages.has(active);
+  $('jump').value=active;
+  $('scenario').hidden=Object.hasOwn(catalogPages,active)||Object.hasOwn(progressPages,active)||['arch','event','transmute','collection','economy','impact','pets','cardbook','rolls'].includes(active);
   $('speed').parentElement.hidden=['offline','mining','sky','targets'].includes(active);
   render();
 }
-for(const [id,title] of Object.entries(pages)){
-  const btn=add($('tabs'),'button',title);btn.dataset.id=id;btn.onclick=()=>location.hash=id;
+const groups={
+  'Farming':['rewards','rates','smithing','transmute','mining','economy','supplies','offline'],
+  'Upgrades':['regular','gemshop','workshop','contracts','skills','prestige','impact'],
+  'Collection':['collection','cardbook','rolls','statues','relicplan','relicbook','idolbook','infernal'],
+  'Activities':['combat','docks','tackle','power','grades','sky','pets','arch'],
+  'Planning':['challenges','telescope','starlevels','fishboard','targets','event']
+};
+const assigned=new Set(Object.values(groups).flat());
+const other=Object.keys(pages).filter(id=>!assigned.has(id));
+if(other.length)groups.Other=other;
+for(const [title,ids] of Object.entries(groups)){
+  const group=add($('tabs'),'div','','calculator-group');
+  const label=add(group,'span',title);
+  label.id='group-'+ids[0];group.setAttribute('role','group');group.setAttribute('aria-labelledby',label.id);
+  const options=add($('jump'),'optgroup');options.label=title;
+  for(const id of ids){
+    const btn=add(group,'button',pages[id]);btn.dataset.id=id;btn.onclick=()=>location.hash=id;
+    options.append(new Option(pages[id],id));
+  }
 }
+$('jump').onchange=()=>location.hash=$('jump').value;
 const offLabels={ore:'Ore',bars:'Transmuter bars',stars:'Stars',veins:'Veins'};
 for(const [k,name] of Object.entries(offLabels)){
   const input=add(add($('off-inputs'),'label',name),'input');
@@ -124,7 +143,7 @@ function render(){
       bar(xpBox,earned/xp.next);
     }else add(xpBox,'p','Enter valid levels with a higher target.');
     const a=Farm.dig(readNumber($('points'),175),val('damage'),val('crit'),val('armor'),$('focus').value);
-    const el=clear('skills');
+    const el=clear('arch-skills');
     for(const [k,label,cap] of [['str','Strength',50],['agi','Agility',50],['per','Perception',25],['int','Intellect',25],['luck','Luck',25]])
       tile(el,label,a[k],'Base cap '+cap);
     const rows=clear('arch-results');
@@ -204,5 +223,8 @@ async function load(){
 }
 $('reset').onclick=reset;$('reload').onclick=load;
 document.querySelector('main').addEventListener('input',render);
-window.addEventListener('hashchange',selectPage);
+window.addEventListener('hashchange',()=>{
+  selectPage();
+  if(matchMedia('(max-width: 850px)').matches)$('jump').scrollIntoView({block:'start'});
+});
 connectProgress();selectPage();load();

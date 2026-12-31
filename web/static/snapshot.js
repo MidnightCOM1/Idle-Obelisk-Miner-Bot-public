@@ -17,7 +17,7 @@ function format(x){
 function element(parent,tag,text,cls=''){
   const node=document.createElement(tag);node.textContent=text;node.className=cls;parent.append(node);return node;
 }
-const materials="Tin Copper Mithril Adamant Runite Citrine Amethyst Topaz Obsidian Demonite VR-Tin VR-Amethyst VR-Demonite VR-ERROR Lunarium Earth-C-137 Meteorite Singularity Halium Blasphemite Angelite Elysium Enemite Beepboopium Radion-73 Cranium Lapis Quartz Glacialite Twinklestone Sandcasium Clamite Thunderstone Crabrock Hailstone Frostbite Icebloom Pinguinus Macawrock Cocore Rafflenium Carnivorian Infernite Blood-Onyx Cyrogem Pinnaclite".split(" ");
+const materials=Progression.materials;
 let tab="summary", snapshots=[], lookup=new Map(), latest;
 const stamp=t=>new Date(t*1000).toLocaleString('de-DE');
 const key=(s,k)=>s+'\u0000'+k;

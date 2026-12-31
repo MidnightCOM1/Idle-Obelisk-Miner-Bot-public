@@ -7,7 +7,7 @@ uses local JavaScript, the in-game stats export, and optional manual inputs.
 
 ## Optional root data
 
-The two switches under **Configuration > Experimental** default to off and
+The three switches under **Configuration > Experimental** default to off and
 are stored per browser origin. These are visibility controls. The application
 also enforces loopback access on the viewer endpoints.
 
@@ -19,6 +19,16 @@ also enforces loopback access on the viewer endpoints.
   budget. Only clicking that button reads the mounted save. Disabling the
   switch restores the previous manual scenario. The export does not contain
   event coins, wave or training levels.
+
+- **Show progress import in Farm planner** adds an explicit import button
+  to Prestige, Upgrades, Gem shop, Relics & idols, Infernal cards, Workshop,
+  Bar crafting, Contract upgrades, Skill tree, Fishing upgrades, Fishing notices,
+  Constellations, Star upgrades, Challenges, Relic effects, Drones and Drone
+  grades. One read supplies inventory, fuel, XP, challenge state and balances
+  to these pages together. The import is held in the
+  open tab only. Disabling restores prior inputs and drops inventory data.
+  Calculations still use the latest stats export for modifiers. Re-export
+  after changing upgrades so these two observations agree.
 
 ## Formula checks for Android v2.2.66
 
@@ -75,12 +85,35 @@ compute expected outcomes. They do not predict the next random draw.
   floors the total. Inventory limits and individual production rounding
   can change actual results. Bomb banks assume no firing and constant boosts.
 - `funContractGetReward` (0x1bdea0c) applies four separate point rolls.
-  Contract counts use averages. `funSpawnFrogs` (0x1f6bcb8) rolls triple and
-  tenfold spawns separately. Frog loot units are an independent-bonus scenario.
+  Expected contract counts include overshoot. For each positive remaining
+  balance, add one contract to the probability-weighted mean of the counts
+  at the smaller balances. Above 200,000 base rewards use the mean rate.
+  `funSpawnFrogs` (0x1f6bcb8) rolls triple and tenfold separately after
+  checking capacity. `objFrog_Create_0` (0x2892020) rolls Golden separately
+  and checks Massive only on Big frogs, stacking both size multipliers.
+  Expected loot assumes continuous collection and ignores rounding noise.
 - `funDroneGetFuelDuration` (0x1f50aa8) supplies base times per suit.
   Apply the grade bonus and duration multiplier before converting to real
   time. The coal scenario uses complete generator cycles and a representative
-  refill cost, continuous use and no storage ceiling.
+  refill cost, continuous use and no storage ceiling in the balance estimate.
+  Storage is shown separately. `funDroneGetCoalCap` (0x1ea9648) floors
+  1,000 × generator level × capacity factor plus 50 per active Talos
+  (generator level 22). `funDroneGetExpToLevel` (0x1f4f540) uses a suit
+  coefficient times grade plus one. `funDroneFuelTick` (0x2014604) awards
+  XP per game second while fueled and below cap. The target calculation
+  assumes the grade is available and all fuel is bought at the current grade.
+- `funClickRock` (0x20c2a0c–0x20c4244) computes Transmuter bars from
+  unrounded ore output and only then floors the bar count per rock. The
+  separate ore reward rounds before applying rock size. Effective casts
+  increase the probability of applying Plenty once to the screen. Gold
+  conversion is conditional on a fresh Plenty effect. Start with ordinary
+  rocks and enter the combined context multiplier separately.
+- `controllerLeftSideBuffs_Step_0` consumes remaining boost seconds.
+  Fishing speed, fragments and fivefold fishing ticks ignore speed.
+  Coverage starts at export time, assuming unpaused play. Elixir duration
+  uses the fueled suit (1.6 + grade × 0.06) and the separate critical roll
+  from `objDrone_Step_0` at 42516536–42519576. Rolls are conditional on
+  the indicated reward. No equal probability of rewards is assumed.
 
 ### Fishing, stars and offline
 
@@ -94,7 +127,9 @@ compute expected outcomes. They do not predict the next random draw.
 - `funStarsRollForStarToAppear` (35358776) uses spawn rate divided by 50.
   `funStarsCreateStar` (35316548) checks Super before regular double and
   triple rolls. `funStarsCreateSuperStar` (35319384) rolls triple and tenfold.
-  Enter only eligible clears. Variant yield assumes multiplicative bonuses.
+  Enter only eligible clears. Variant yield assumes independent rolls.
+  `objStar_Step_0` and `objSuperStar_Step_0` apply the Novagiant bonus
+  when Supernova and Supergiant occur together.
 - `controllerOfflineNew_Other_62` (0x273a064) caps elapsed time at 12 or
   24 hours. `funUpdateBank` applies 0.92 to ore and bar output and 0.85 to
   stars and veins. Use the combined ore and bar factor for transmuted bars.
@@ -102,6 +137,104 @@ compute expected outcomes. They do not predict the next random draw.
   slots out of five. `controllerOfflineNew_Alarm_0` (0x272f254) uses
   skill index 15 for item and relic rolls. Enter measured online rates per
   real hour. These are linear projections without temporary buff expiration.
+
+### Prestige and upgrade costs
+
+- Mining XP thresholds come from `bank_Create_0` (0x2249954). Starting at
+  50 XP, add each step and round the next step after multiplying by 1.2.
+  At high levels the game's floor(x + 0.5) can differ from Math.round.
+  `funReturnPpToGive` (0x1e96620) starts at level 20. It floors
+  12 × 1.084^(level − 10) × (1 + 0.05 × max(0, level − 200)) before
+  applying the exported multiplier. Use the exported XP cap.
+- `objMenu7_Create_0` (0xf028b4–0xf072c4) sets six gem prices and caps.
+  The chest meter cap depends on unlocked worlds. Each budget row assumes
+  the entire spendable balance remains available.
+- `objMenu1New_Create_0` and `add_upgrade` (0x2ba030c–0x2bba7bc) map
+  92 regular upgrades to export indices 1 through 92. Rows 21 and 44 add
+  extra levels to the remaining caps. The next price scales with current
+  level L and 1.3^max(0,L−threshold). Threshold is 4 for base cap 5, else 9.
+  Apply the bar discount or gold factor 1 − 0.05 × upgrade 10. Totals keep
+  discounts fixed. Unowned rows are excluded. Material names use the
+  game's 86 entries in index order. World 4 magnitudes come from
+  `funSetVariables2` at 0x218b794 and 0x218b814.
+- `funGetRelicChestReq` (0x1ffc6c4) gives 1,000 for the first chest and
+  4,000 × 1.12^N + N × (1,000 + 175 × N) thereafter.
+  `funReturnArtifactLevelUpCost` (0x1e9830c) counts tier 1 levels above
+  the first. `funSetIdolPrices` (0x1fd71ac) sets rarity-specific prices
+  with a growth floor of 1.05 and a cost cap of 999.
+- `infernalGetScaling` and `calculateInfernalBonus` (33415036–33425464)
+  combine local and global level-four counts. Bomb cards are excluded.
+  `funCardCanInfernal` and `funCardsRollForCard` supply unlock checks.
+  Missing drone coal upgrades and active idol checks require in-game
+  confirmation. Zero manual counts mean no contribution from those groups.
+
+### Skill tree, Workshop and collections
+
+- Android v2.2.66 `objMenu10_Create_0` defines 70 skill nodes with 98 levels.
+  Starting at the selected node, follow parent links to the first owned
+  prerequisite. Add one level per missing node at round(base × 1.25^level).
+  Remaining tree cost sums every unowned level exactly once. Available points
+  are manual. The page ignores reserved export slots beyond the last node.
+- `objMenu9_Create_0` (0xfa1bc0) sets 37 workshop rows. Each bar costs
+  base × growth^level rounded to units through 10,000 and thousands above.
+  The pickaxe base cap is min(20, 2 × Obelisk level − 2). Repeatable rows
+  add the exported workshop cap increase. Effects are menu values.
+- `funChallengeGetText` (0x1bc13f4) and `funChallengeGetReq` (0x1bbebd4)
+  provide 100 goals. `update_challenge_progress_from_state` (0x1bc94ec)
+  supplies current-value targets. Challenge 58 compares both star levels
+  and their individual price schedules. Cumulative goals use manual input
+  or the imported challenge counter. `objMenu11_Create_0` sets 52 upgrade prices and caps. Normal,
+  Extreme and Divine balances are calculated independently.
+- `get_relic_struct` constructors 84–114 map effects by buff index.
+  The displayed contribution multiplies copies by the listed unit bonus.
+  `funSetupIdols` (0x1fb96ac) supplies 37 idol entries. After 50 completed challenges, Zeus raises the caps at
+  relic indices 22–25 (`funUpdateBank` and the four relic update methods).
+  Divine limits are base values. These pages describe the export
+  without applying collection bonuses to total stats a second time.
+
+### Statues and activity budgets
+
+- `funStatueGetName` and `funStatueGetDesc` and their set variants
+  (0x21da050–0x21e12d0) supply the 27 statue rows. Set 3 scales with
+  the number built and the number at least gilded. Previewing a tier
+  recalculates those counts for all nine statues. Miner skins are manual.
+  `get_statue_effect_w4` (0x21e1d54) checks levels above zero and one.
+  Set 3 uses its gilded effects for any higher tier. The preview does not
+  predict which statue will be awarded or when a tier unlocks.
+- `funContractsCreateEvent` (0x1f3aa90) defines 34 upgrades. The damage
+  rows use price tables through level six and linear pricing afterwards.
+  Other rows use exponential growth. The exported cost factor multiplies
+  each price before rounding. Routes include one level per missing parent
+  and keep the current caps and discount fixed.
+- `funFishSetUpgrades` in `controllerFishing_Create_0` defines 18 regular
+  upgrades and 15 enhancements. Fish IDs change by level. Round regular
+  prices down before applying the rod multiplier at level 50. Enhancements
+  use linear gem costs. The purchase handler compares gems at 39845128
+  and calls `funSpendGems` at 39847268. Fish Multiplier prices plateau at 99,999.
+  Dock requirements are shown for planning. No inventory is deducted.
+
+### Crafting, notices and stars
+
+- `bank_Create_0` initializes the first bar price to 5 ore and stores each
+  price before advancing it. `funZS_barcosts` (0x221f340) adds eight step
+  increases above indices 8, 12, 16, 20, 36, 44, 56 and 64. The crafting
+  menu floors the result after the exported cost factor. The target budget
+  uses the Craft All average and a manual card multiplier.
+- Fishing notices have 23 permanent upgrades. The mouse handler at 39849280
+  checks the previous level even between tiers. Costs are floored per level.
+  Legendary tribute 10 at level 2 contributes five levels to non-fixed caps.
+  Tier 1 also uses row 22 and a manual Arcana bonus. Hand-ins pay the ceiling
+  of 10, 15, 25 or 75 times the token multiplier. Balances stay separate.
+- `objMenu20Stars_Create_0` (0x2c24400) defines 16 regular and 22 Super Star
+  rows. Prices include telescope overrides, additional Super Stars, changing
+  vein types and the Capper Upper bonus. Gate checks cover the listed telescope
+  and prior-row thresholds. `get_star_bonus_parts` (0x21b1c8c) and the menu
+  define 23 named stars. Price tiers use the current level. The cap breakdown
+  includes Super Star upgrades, skills, statues, pet skin and quest levels,
+  legendary tributes, Black Hole and eligible idols. Enter missing Arcana
+  bonuses manually. Atlas requires Orion card level 3, which is manual or
+  available from the optional progress import. The export does not identify
+  the active floor rotation.
 
 ### Progress and planning
 

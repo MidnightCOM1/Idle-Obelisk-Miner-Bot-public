@@ -1,6 +1,7 @@
 'use strict';
-const progressPages={prestige:'Prestige',regular:'Upgrades',gemshop:'Gem shop',relicplan:'Relics & idols',infernal:'Infernal cards'};
+const progressPages={smithing:'Bar crafting',prestige:'Prestige',regular:'Upgrades',gemshop:'Gem shop',relicplan:'Relics & idols',infernal:'Infernal cards'};
 const progressInputs={
+  smithing:[['Ore available',10000],['Bars owned',0],['Target bars',100000],['Card multiplier',1,1],['Ore per hour',0]],
   regular:[['Mining level',1,1],['World reached',1,1]],
   prestige:[['Mining level',1,1],['XP since prestige',0],['Target level',20,1],['Measured XP / hour',0]],
   gemshop:[['Gems available',0],['Keep in reserve',0]],
@@ -8,8 +9,13 @@ const progressInputs={
     ...['Common','Rare','Epic','Legendary','Mythic','Divine'].map(name=>[name+' crafts',0])],
   infernal:Progression.categories.map(name=>[name,0])
 };
+const importPages=new Set([...Object.keys(progressPages),'cardbook','rolls','docks','power','grades','relicbook','challenges','starlevels','fishboard','telescope','tackle','skills','contracts','workshop']);
+function inventoryCost(total,stock,n){
+  if(stock==null)return n(total);
+  return n(total)+(stock>=total?' · Covered':' · Short '+n(total-stock));
+}
 const progressFields=id=>Array.from(document.querySelectorAll('#'+id+' input'));
-let loadedFish=false;
+let loadedFish=false,progressInventory=null;
 function loadProgressDefaults(stats){
   if(loadedFish)return;
   loadedFish=true;
@@ -22,13 +28,40 @@ function loadProgressDefaults(stats){
 function connectProgress(){
   const button=$('progress-import'),status=$('progress-status');
   let saved=null,controller=null;
-  const all=()=>Object.keys(progressPages).flatMap(progressFields);
+  const all=()=>[...importPages].flatMap(progressFields);
+  const picks=['roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
+  function fillGrade(){
+    const i=Number($('grade-suit').value),inputs=progressFields('grades');
+    inputs[4].value=progressInventory?.cardLevels.Drone[i]??0;
+    inputs[5].value=0;
+    inputs[1].value=progressInventory?.droneXP[i]??0;
+    inputs[2].value=progressInventory?.fuel[i]??0;
+  }
+  $('grade-suit').addEventListener('input',fillGrade);
+  function fillStars(){
+    if(!progressInventory)return;
+    const value=progressInventory.stars[Number($('starlevels-pick').value)];
+    progressFields('starlevels')[1].value=value??0;
+  }
+  $('starlevels-pick').addEventListener('input',fillStars);
+  function fillMaterial(){
+    const name=Progression.materials[Number($('bar-material').value)];
+    const inputs=progressFields('smithing');
+    inputs[0].value=progressInventory?.ores[name]??0;
+    inputs[1].value=progressInventory?.[name]??0;
+  }
+  let selections=null;
+  $('bar-material').addEventListener('input',()=>{
+    if(progressInventory)fillMaterial();
+  });
   function restore(){
     controller?.abort();
     if(saved)all().forEach((input,i)=>input.value=saved[i]);
-    saved=null;
+    if(selections)picks.forEach((id,i)=>$(id).value=selections[i]);
+    if(progressInventory)for(const id of importPages)clear(id+'-results');
+    selections=null;saved=null;progressInventory=null;
     status.textContent='';
-    if(Object.hasOwn(progressPages,active))render();
+    if(importPages.has(active))render();
   }
   new MutationObserver(()=>{if(button.hidden)restore();}).observe(button,{attributeFilter:['hidden']});
   button.onclick=async()=>{
@@ -41,15 +74,31 @@ function connectProgress(){
       const data=await response.json();
       const v=Progression.readProgress(data.rows);
       if(button.hidden||controller.signal.aborted)return;
+      progressInventory=v.inventory;
       saved??=all().map(input=>input.value);
+      selections??=picks.map(id=>$(id).value);
+      fillStars();
+      fillMaterial();
+      fillGrade();
+      fill('starlevels',[null,null,null,v.inventory.orionCard]);
+      fill('power',[v.inventory.generator,null,null,null,v.inventory.coal]);
       function fill(id,items){
         const inputs=progressFields(id);
         items.forEach((value,i)=>{if(value!=null)inputs[i].value=value;});
       }
       fill('prestige',[v.level,v.xp,Math.min(stats.xp_level_cap??v.level+1,v.level+1)]);
       fill('gemshop',[v.gems]);
+      fill('skills',[v.inventory.skills]);
+      fill('relicbook',[v.inventory.challenge]);
+      if(Number.isInteger(v.inventory.challenge)&&v.inventory.challenge<Catalog.goals.length){
+        $('challenges-pick').value=v.inventory.challenge;
+        fill('challenges',[v.inventory.challengeProgress??0]);
+      }
+      fill('contracts',[v.inventory.contracts]);
+      fill('fishboard',v.inventory.tokens);
       fill('regular',[v.level]);
       fill('relicplan',[v.earned,v.meter,null,v.upgrades,...v.crafts]);
+      fill('cardbook',[v.inventory.pack35]);
       fill('infernal',v.counts);
       status.textContent='Imported '+new Date(data.modified*1000).toLocaleString()+' · Rates and reserves remain manual.';
       render();
@@ -60,21 +109,47 @@ function connectProgress(){
 }
 function drawProgress(id,values,s,{card,n,pct,eta}){
   const P=Progression;
+  if(id==='smithing'){
+    const [ore,bars,target,mult,rate]=values;
+    const index=Number($('bar-material').value),name=P.materials[index];
+    const cost=P.oreCost(index,s.bar_craft_cost_multi);
+    const paid=Math.floor(ore/cost),free=Farm.p(Math.floor(s.free_craft_chance));
+    const perPaid=Farm.craft(s)*mult/(1-free);
+    const bulk=Farm.craft(s,true)*mult/(1-Farm.p(s.free_craft_chance));
+    if(!(cost>=1&&perPaid>0&&bulk>0&&Number.isFinite(perPaid+bulk))){
+      card('Check crafting stats','A positive ore cost and a free craft chance below 100% are required.',[]);return;
+    }
+    const missing=Math.max(0,target-bars);
+    const needed=cost*Math.ceil(missing/bulk),short=Math.max(0,needed-ore);
+    card(name+' bars','Ore costs use the exported craft factor. Single crafts include extra attempts from free rolls.',[
+      ['Base ore per craft',P.oreCost(index,1)],['Discounted ore per craft',cost],
+      ['Paid crafts',paid],['Ore left',ore%cost],['Mean bars per paid craft',perPaid],
+      ['Expected single-craft output',paid*perPaid],['Estimated Craft All output',Math.floor(paid*bulk)]]);
+    card('Target budget','Estimates use average Craft All output. Enter an ore rate to estimate gathering time.',[
+      ['Remaining bars',missing],['Ore needed',needed],['Additional ore',short],
+      ['Time to gather',short===0?'Ready':rate>0?eta(short*3600/rate):'Enter rate']]);
+    for(const [j,start] of [0,26,46,66].entries()){
+      card('World '+(j+1),'Ore per craft at your current discount.',
+        P.materials.slice(start,[26,46,66,86][j]).map((key,i)=>[key,P.oreCost(start+i,s.bar_craft_cost_multi)]));
+    }
+    return;
+  }
   if(id==='prestige'){
     const [level,xp,goal,rate]=values,cap=s.xp_level_cap;
     if(!Number.isInteger(level)||!Number.isInteger(goal)||level>cap||goal<level||goal>cap||goal>1000){
       card('Level range','Choose a whole current and target level up to the exported cap of '+cap+'.',[]);return;
     }
+    const threshold=l=>P.xpThreshold(l,s.obelisk_level);
     const pp=l=>P.prestige(l,s.prestige_point_multi,s.obelisk_level);
-    const delta=Math.max(0,P.xpThreshold(goal)-xp);
-    const mismatch=xp<P.xpThreshold(level)||(level<cap&&xp>=P.xpThreshold(level+1));
+    const delta=Math.max(0,threshold(goal)-xp);
+    const mismatch=xp<threshold(level)||(level<cap&&xp>=threshold(level+1));
     card('Mining XP',mismatch?'XP does not match the entered level. Use total XP for this prestige.':'XP thresholds accumulate rounded level costs.',
-      [['Level cap',cap],['XP at current level',P.xpThreshold(level)],['Next threshold',level===cap?'Cap reached':P.xpThreshold(level+1)],['Target threshold',P.xpThreshold(goal)],['XP remaining',delta],['Time to target',rate>0?eta(delta/rate*3600):'Enter XP / hour']]);
+      [['Level cap',cap],['XP at current level',threshold(level)],['Next threshold',level===cap?'Cap reached':threshold(level+1)],['Target threshold',threshold(goal)],['XP remaining',delta],['Time to target',rate>0?eta(delta/rate*3600):'Enter XP / hour']]);
     card('Prestige now or later','Requires level 20. Each level above 200 adds another 5% to the base multiplier.',
       [['Now',pp(level)],['At target',pp(goal)],['Additional points',pp(goal)-pp(level)],['Extra points / h of waiting',rate>0&&delta>0?(pp(goal)-pp(level))*rate/delta:'—']]);
     const milestones=[level+1,level+5,level+10,20,100,200,201,goal,cap];
     card('Milestones','Total XP required · prestige points at current multiplier',
-      [...new Set(milestones)].filter(x=>x>=level&&x<=cap).sort((a,b)=>a-b).map(x=>['Level '+x,n(P.xpThreshold(x))+' · '+n(pp(x))+' PP']));
+      [...new Set(milestones)].filter(x=>x>=level&&x<=cap).sort((a,b)=>a-b).map(x=>['Level '+x,n(threshold(x))+' · '+n(pp(x))+' PP']));
   }
   if(id==='regular'){
     const [level,world]=values;
@@ -88,11 +163,30 @@ function drawProgress(id,values,s,{card,n,pct,eta}){
     const open=rows.filter(r=>r.ready&&r.remaining);
     const upcoming=rows.filter(r=>r.zone<=world&&r.gate>level);
     const title=r=>'#'+r.id+' '+r.name;
-    card('Regular upgrades','XP and world gates only. Grade and stock requirements can limit purchases. Enter your current level to check availability.',
+    const overview=card('Regular upgrades','XP and world gates only. Grade and stock requirements can limit purchases. Enter your current level to check availability.',
       [['Pickaxe level',s.regular_upgrades_array[0]],['At modeled cap',rows.filter(r=>!r.remaining).length],['Eligible with levels left',open.length],
        ['Next XP gate',upcoming.length?'Lv '+upcoming[0].gate+' · '+upcoming[0].name:'None in selected worlds']]);
+    add(overview,'a','Check bar crafting costs').href='#smithing';
     card('Available by level','Current level / modeled cap · listed step size per upgrade.',
       open.length?open.map(r=>[title(r),r.owned+' / '+r.cap+' · '+r.step+r.unit]):[['Remaining upgrades','None']]);
+    const totals={};
+    const amount=(key,v)=>{
+      const stock=progressInventory?.[key];
+      const need=stock==null?'':stock>=v?' · Covered':' · Short '+n(v-stock);
+      return n(v)+' '+key+(key==='Gold'?'':' bars')+need;
+    };
+    const next=[];
+    for(const r of open){
+      if(!r.owned){next.push([title(r),'Unlock first']);continue;}
+      const costs=P.upgradeCost(s,r.id,r.owned);
+      next.push([title(r),Object.entries(costs).map(([k,v])=>amount(k,v)).join(' + ')]);
+      for(let lvl=r.owned;lvl<r.cap;lvl++){
+        for(const [k,v] of Object.entries(P.upgradeCost(s,r.id,lvl)))totals[k]=(totals[k]??0)+v;
+      }
+    }
+    if(next.length)card('Next level costs','Estimates at current discounts. Each row is evaluated separately.',next);
+    if(Object.keys(totals).length)card('Materials to cap open upgrades','Currently owned upgrades only. Assumes fixed discounts and caps throughout the plan.',
+      Object.entries(totals).map(([k,v])=>[k,amount(k,v)]));
     for(const zone of [1,2,3,4]){
       const group=rows.filter(r=>r.zone===zone);
       card('World '+zone+' · '+group.length+' upgrades','Caps include the exported levels of upgrades 21 and 44, except on the cap upgrades themselves.',
@@ -126,18 +220,23 @@ function drawProgress(id,values,s,{card,n,pct,eta}){
       crafts.map((count,i)=>[progressInputs.relicplan[i+4][0].replace(' crafts',''),n(P.idolCost(count,i))]));
   }
   if(id==='infernal'){
-    const caps=[86,86,16,23,11,44,28,11,21,51];
+    const caps=P.cardCaps;
     if(values.some((v,i)=>v>caps[i])){
       card('Check counts','Entered counts exceed the available cards.',caps.map((cap,i)=>[P.categories[i],cap]));return;
     }
     if(!values.every(Number.isSafeInteger)){card('Card counts','Use non-negative whole numbers.',[]);return;}
     const factors=P.infernal(s,values);
+    card('Card gates','General rolls start at Obelisk 15. Polychrome requires skill node 39. Bomb cards end at Polychrome.',[
+      ['Card rolls',s.obelisk_level>=15?'Unlocked':'Locked'],
+      ['Polychrome',s.skill_tree_nodes_array?.[39]>=1?'Unlocked':'Locked'],
+      ['Infernal count',values.reduce((sum,c)=>sum+c,0)+' / '+caps.reduce((sum,c)=>sum+c,0)]]);
+
     const tribute=s.fishing_legendary_tribute_levels_array?.[7]??0;
     const available=[tribute>=2,tribute>=2,s.pet_skin_set_a_array?.[14]>=1,s.skill_tree_nodes_array?.[54]>=1,null,
       tribute>=3,s.idols_array?.[24]>=1?null:false,tribute>=3,s.skill_tree_nodes_array?.[53]>=1,s.idols_array?.[34]>=1?null:false];
     card('Infernal scaling · '+values.reduce((a,b)=>a+b,0)+' cards','Enter card counts at level 4 or higher. Fish and legendary fish start from the export. Remaining counts default to zero.',
       factors.map(({name,value},i)=>[name,n(value)+'×'+(available[i]?'':available[i]===null?' · Check unlock':' · Locked')]));
     card('One more card','Relative scaling gain in the same category, assuming it is unlocked. Check coal upgrade 11 for drones and active idols for archaeology and misc.',
-      factors.map(({name,gain})=>[name,values[i]>=caps[i]?'Max':pct(gain)]));
+      factors.map(({name,gain},i)=>[name,values[i]>=caps[i]?'Max':pct(gain)]));
   }
 }
