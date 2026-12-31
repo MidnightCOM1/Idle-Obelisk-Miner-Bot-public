@@ -95,6 +95,30 @@ const Contracts=(()=>{
     if(s.obelisk_level<obelisk)gates.push('OB '+obelisk);
     return {level,cap,path,gates,next:level<cap?price(row,level,mult):0,total,route};
   }
-  return {upgrades,price,rates,expected,plan};
+  function regularGate(s){
+    const levels=s.regular_upgrades_array;
+    if(!Array.isArray(levels)||levels.length<93||levels.some(v=>!Number.isSafeInteger(v)||v<0))return 'unknown';
+    return levels.some(v=>v>0)?'upgrades':'open';
+  }
+  // Completion sends the absolute count for this prestige, including bulk hand-ins.
+  function challenge(s,id,target,done,batch,highest){
+    if(![16,44,76].includes(id)||![target,done,batch,done+batch].every(Number.isSafeInteger)||
+       target<1||done<0||batch<0)return null;
+    let gate='open';
+    if(id===44)gate=regularGate(s);
+    if(id===76){
+      const floor=highest===0?s.current_floor:highest;
+      if(!Number.isInteger(floor)||floor<1||floor>132)gate='unknown';
+      else if(floor>4)gate='floor';
+      else if(!highest)gate='unknown';
+      else if(floor>2)gate='ambiguous';
+    }
+    const blocked=gate==='floor'||gate==='upgrades';
+    const start=blocked?0:done,left=Math.max(0,target-start);
+    const mean=rates(s).mean;
+    return {gate,blocked,start,left,after:Math.max(0,left-batch),
+      points:Number.isFinite(mean)&&mean>0?mean*left:null};
+  }
+  return {upgrades,price,rates,expected,plan,challenge,regularGate};
 })();
 if(typeof module!=='undefined')module.exports=Contracts;

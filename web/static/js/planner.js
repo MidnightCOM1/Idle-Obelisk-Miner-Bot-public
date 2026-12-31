@@ -418,8 +418,9 @@ function eventPlan(){
 }
 const manualNote=$('event-note').textContent;
 let manualTraining=null,trainingRequest=null;
-new MutationObserver(()=>{
-  if(!$('from-save').hidden)return;
+const undoTraining=manualRestoreButton($('from-save'),'restore-training',restoreTraining);
+function restoreTraining(){
+  undoTraining.hidden=true;
   trainingRequest?.abort();
   trainingRequest=null;
   $('event-note').textContent=manualNote;
@@ -435,12 +436,13 @@ new MutationObserver(()=>{
   waveRewards.fill(manualTraining.claims);
   manualTraining=null;
   eventPlan();
-}).observe($('from-save'),{attributes:true,attributeFilter:['hidden']});
+}
 $('from-save').onclick=async()=>{
   if($('from-save').hidden)return;
+  trainingRequest?.abort();
+  const request=trainingRequest=new AbortController();
+  let applying=false;
   try{
-    trainingRequest?.abort();
-    const request=trainingRequest=new AbortController();
     const reply=await fetch('/api/save?source=phone',{signal:request.signal,cache:'no-store'});
     if(!reply.ok)throw Error();
     const data=await reply.json();
@@ -450,6 +452,7 @@ $('from-save').onclick=async()=>{
        !eventRows.every(r=>Number.isInteger(event['training.'+r.key])))throw Error();
     manualTraining??={bars:eventBars.read(),claims:waveRewards.read(),corrupted:$('corrupted').checked,coins:$('coins').value,wave:$('wave').value,
       rows:eventRows.map(row=>[row.input.value,row.box.checked])};
+    applying=true;
     for(const n of eventRows){n.input.value=event['training.'+n.key];n.box.checked=false;}
     const importedBars=eventBars.importData(event);
     if(!importedBars)eventBars.fill(manualTraining.bars);
@@ -460,7 +463,13 @@ $('from-save').onclick=async()=>{
       (event.isCorrupted?' · Corrupted event.':'')+
       (importedBars?' · Refinery, Boons, pets and Snowfall imported. Missing Boon, pet and snow values count as zero.':' · Refinery data incomplete. Using manual refinery, Boon, pet and Snowfall values.');
     eventPlan();
-  }catch(error){if(error.name!=='AbortError'&&!$('from-save').hidden)$('event-note').textContent='No compatible Christmas training save on Z:. Manual values kept.';}
+    undoTraining.hidden=false;
+  }catch{
+    if(request.signal.aborted||$('from-save').hidden)return;
+    if(applying)restoreTraining();
+    $('event-note').textContent='Could not import Christmas training. '+
+      (manualTraining?'Previous import still active.':'Using manual inputs.');
+  }
 };
 const packInputs=$('bank').closest('.inputs');
 const nextPack=add(add(packInputs,'label','Next pack in (s)'),'input');
@@ -590,9 +599,9 @@ function render(){
       const link=add(el.closest('article'),'a','Include current charges and boost expiry');
       link.href='#recharge';link.id='recharge-link';
     }
-    const fish=clear('fishing'),stars=val('floors')*h*Math.min(1,s.star_spawn_rate/50);
+    const fish=clear('fishing'),stars=val('floors')*h*Models.starSpawn(s);
     metric(fish,'Base fishing ticks',fmt(Models.fishingTicks(s,h*3600).base));
-    metric(fish,'Star spawns',fmt(stars));metric(fish,'Super Star spawns',fmt(stars*Math.min(1,s.super_star_spawn_multi/100)));
+    metric(fish,'Star spawns',fmt(stars));metric(fish,'Super Star spawns',fmt(stars*Models.superSpawn(s)));
     const craft=clear('craft'),avg=Farm.craft(s)*val('card-mult'),paid=Math.floor(val('ore')/val('cost'));
     metric(craft,'Expected bars per craft',fmt(avg));metric(craft,'Paid crafts',fmt(paid));
     metric(craft,'Expected bars incl. free crafts',fmt(avg*paid/(1-Farm.p(Math.floor(s.free_craft_chance)))));
@@ -615,7 +624,7 @@ function render(){
   tile(el,'Stonks · gems',fmt(r.bonus),fmt(r.hits)+' expected gem hits');
   tile(el,'Lootbugs',fmt(r.looted),fmt(r.gold)+' golden, on average');
   const mix=clear('mix');
-  metric(mix,'Base gems',fmt(r.base));bar(mix,r.base/r.gems);
+  metric(mix,'Base gems incl. jackpots',fmt(r.base));bar(mix,r.base/r.gems);
   metric(mix,'Stonks',fmt(r.bonus));bar(mix,r.bonus/r.gems,true);
   $('compare').textContent='Compared with the exported rates: '+(r.gems>=baseline.gems?'+':'')+fmt(r.gems-baseline.gems)+' gems.';
   metric(mix,'At least one gem Stonks ('+Math.floor(r.used)+' whole packs)',fmt(100*r.hitProbability)+'%');

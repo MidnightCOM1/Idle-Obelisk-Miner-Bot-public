@@ -193,6 +193,38 @@ const Resources=(()=>{
     if(!(p>0&&p<=1&&confidence>0&&confidence<1))return null;
     return p===1?1:Math.ceil(Math.log1p(-confidence)/Math.log1p(-p));
   }
-  return {portals,veinYield,tributes,legend,legendSteps,legendTrials,upgrades,upgrade,zone,vein,gild,price,generator,tributeCosts};
+  // funVeinGetVein passes the rounded payout for unit goals, one for depletion goals.
+  const veinGoals={
+    41:[0,'Floor 1 after prestige'],49:[6,'Deepsea rocks'],64:[1,'Magma rocks on floors 43–48'],
+    69:[10,'Rainbow Volcano veins'],72:[0,'Stone rocks on floors 73+'],
+    84:[null,'Rainbow veins in Rainbow portals on Rainbow floors'],92:[19,'Enchanted veins in Galactic portals']
+  };
+  function veinObjective(s,id,need,hours,settings,selected,share){
+    if(!veinGoals[id])return null;
+    const [rate,,legacy,base,card,coverage]=settings;
+    const i=veinGoals[id][0]??selected;
+    const counted=[69,84,92].includes(id);
+    if(![need,hours,rate,share,s.vein_spawn_rate_multi].every(x=>Number.isFinite(x)&&x>=0)||
+      !Number.isInteger(need)||share>100||![0,1].includes(legacy)||!Number.isInteger(i)||!divisors[i]||
+      ![s.ores_per_screen,s.vein_researched_array,s.vein_2x_spawn_array,s.obelisk_level].every(Number.isInteger)||
+      s.ores_per_screen<1)return null;
+    const source=vein(s,i,legacy);
+    if(!source.unlocked)return {i,locked:true};
+    const portal=portals(s,coverage);
+    let credit=1;
+    if(!counted){
+      if(!portal||!(base>=0&&card>=1))return null;
+      credit=veinYield(s,base,card,portal).mean;
+    }else{
+      if(id!==92)credit=veinYield(s,1,1).rainbow;
+      if(id===84)credit*=portal?.tiers[2].p*Math.min(1,s.rainbow_floor_chance/100);
+      if(id===92)credit=portal?.tiers[3].p;
+    }
+    const finds=source.mean*share/100*rate,hourly=finds*credit;
+    if(!Number.isFinite(hourly)||!(credit>=0))return null;
+    return {i,counted,credit,finds,hourly,expected:hourly*hours,
+      seconds:!need?0:hourly?Math.ceil(need/hourly*3600):Infinity};
+  }
+  return {veinGoals,veinObjective,portals,veinYield,tributes,legend,legendSteps,legendTrials,upgrades,upgrade,zone,vein,gild,price,generator,tributeCosts};
 })();
 if(typeof module!=='undefined')module.exports=Resources;

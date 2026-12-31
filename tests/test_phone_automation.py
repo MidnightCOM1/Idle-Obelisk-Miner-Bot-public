@@ -25,13 +25,26 @@ class PhoneAutomation(unittest.TestCase):
         for key, value in profile.items():
             self.enterContext(patch.object(s, key, value, create=True))
 
+    def reward_clock(self):
+        clock = self.enterContext(patch.object(lootbug, "time"))
+        clock.time.return_value = 100
+        clock.monotonic.return_value = 10
+
+        def advance(seconds):
+            clock.monotonic.return_value += seconds
+
+        self.enterContext(patch.object(lootbug, "_sleep_interruptible", side_effect=advance))
+        self.enterContext(patch.object(lootbug.state, "lootbug_last_scan_ts", 0))
+        self.enterContext(patch.object(lootbug.state, "lootbug_dialog_until", 0))
+        return clock
+
     def test_lootbug_open_only(self):
+        clock = self.reward_clock()
         image = frame(("Lootbug/lootbug_tpl_1.png", 384, 892), ("freebie/phone_menu.png",395,1746))
         buy = frame(("Lootbug/lootheader.png",306,607),("Lootbug/lootbug_buy_bonus.png",310,740))
         with (patch.object(lootbug, "_get_screen_for_scan", return_value=image),
               patch.object(lootbug, "_fresh_own_screen", side_effect=[image, buy, buy, frame()]),
               patch.object(lootbug, "tap", return_value=True) as tap,
-              patch.object(lootbug, "_sleep_interruptible"),
               patch.object(lootbug, "_log"),
               patch.object(lootbug, "_buy_when_visible") as buy_flow,
               patch.object(lootbug.state, "lootbug_enabled", True),
@@ -44,6 +57,29 @@ class PhoneAutomation(unittest.TestCase):
             self.assertEqual(tap.call_args.args,(406,936))
             self.assertEqual(tap.call_count,1)
             buy_flow.assert_not_called()
+            self.assertAlmostEqual(clock.monotonic(), 40.5)
+            self.assertEqual(lootbug.state.lootbug_dialog_until, 0)
+            self.assertEqual(lootbug.state.lootbug_last_scan_ts, 100)
+
+    def test_single_reward_never_releases_on_early_template_miss(self):
+        clock = self.reward_clock()
+        with (patch.object(lootbug.state, "lootbug_enabled", True),
+              patch.object(lootbug, "_fresh_own_screen", return_value=frame()) as capture,
+              patch.object(lootbug, "tap") as tap):
+            lootbug._wait_phone_reward(40, lootbug._activation_generation)
+            self.assertAlmostEqual(clock.monotonic(), 40)
+            capture.assert_called_once()
+            tap.assert_not_called()
+
+    def test_reward_wait_stops_on_pause_and_cleans_up(self):
+        clock = self.reward_clock()
+        with (patch.object(lootbug.state, "lootbug_enabled", True),
+              patch.object(lootbug.bot_pause, "interrupted", side_effect=[False, True]),
+              patch.object(lootbug, "_fresh_own_screen") as capture):
+            lootbug._wait_phone_reward(40, lootbug._activation_generation)
+            self.assertAlmostEqual(clock.monotonic(), 10.25)
+            self.assertEqual(lootbug.state.lootbug_dialog_until, 0)
+            capture.assert_not_called()
 
     def test_no_open_on_dimmed_menu(self):
         img = frame(("Lootbug/lootbug_tpl_1.png", 384, 892), ("freebie/phone_menu.png",395,1746)) // 4

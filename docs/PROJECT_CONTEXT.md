@@ -80,13 +80,23 @@ lazy imports to avoid circular imports. Level detection writes
   count. At least two must agree, with no conflicting reading. This handles
   the faint right edge of 8 after 1440 to 864 px area scaling. Claims still
   require the verified shop, row and green button. Only confirmed decreases
-  count toward statistics. An unverified row or unchanged bank is retried
-  on a later cycle and does not imply an empty bank.
+  count toward statistics. Three fresh checks showing the same positive
+  bank and green Claim within six pixels of the original target allow
+  one retry per open menu, using the latest match. Inconsistent readings
+  or a second unchanged bank defer collection to a later cycle.
   Both intervals are editable in the WebUI and require a process restart.
   Legacy `FREEBIES_CHECK_INTERVAL_S` migrates to FIRST, explicit new values win,
   and SLOW uses its default when absent. Migration does not modify files until
   settings are saved.
-- **Lootbugs:** detect `lootbug_tpl_*.png`, click, wait and capture a fresh
+- **Phone Lootbugs:** a single free reward tap reserves the action queue
+  for 30 seconds from the tap, including the first screenshot delay.
+  A missing dialog match cannot shorten the wait. An already open dialog
+  gets 30 seconds from detection. After expiry the worker checks the
+  dialog for up to five extra seconds. Pause, disable and stop interrupt
+  the wait. The tile shows the hold separately from the next scan and
+  includes the last scan time in its tooltip. Loot-All retains its own
+  15-second manual purchase window.
+- **Emulator Lootbugs:** detect `lootbug_tpl_*.png`, click, wait and capture a fresh
   screenshot; then find `Lootbug/lootbug_buy_bonus.png` within
   `LOOTBUG_BONUS_BUY_ROI` and tap at the match center. Wait
   `LOOTBUG_POST_CLICK_DELAY_S` (default 2 seconds) before the first Buy scan. Buy ROI:
@@ -508,6 +518,36 @@ for formulas and limits. Obelisk and Black Hole models live in
 `web/static/js/obelisk.js`. World monument budgets and World 4 quests use `worlds.js` and
 `world-view.js`. The latter also draws the research budget from
 `vein-research.js` and links to the yield estimates in `resource-view.js`.
+Prestige challenges share inputs with Prestige and Floor progress via
+`prestigeRun` and `prestigePointsPlan` in `progression.js`. The current
+floor provides a lower bound when the highest unlocked floor is unknown.
+Contracts 16, 44 and 76 share the economy batch and prestige counter with
+Rabbit. Optional import maps contractsCompletedThisPrestige to economy
+and restores that page together with the other manual scenarios.
+Challenges 43 and 50 combine Contracts.regularGate and Models.descent.
+Challenge 25 reads Vein research inventory. The seven vein forecasts use
+Resources.veinObjective, Vein zones inputs and the matching rock share
+on Challenges. The selected zone only determines the source for 84.
+Mining and Challenges 11, 18, 27, 53 and 56 share Models.goldPlan.
+Midas uses exported loadout, grade and suit level with a local fuel
+coverage override. The Mining price selector also accepts custom prices.
+Mining and the ore amount goals share Models.oreYield. The count goals
+in Models.oreObjective use one credit per eligible rock. The matching
+rock input is shared with vein forecasts and resets on selection.
+Mining and Challenges 74 and 86 use `Rolls.floorPlan` in `card-rolls.js`.
+The hourly clear rate is manual. Only Challenges may read imported progress.
+`Catalog.collectionGoal` resolves statue and world targets from the export
+and uses optional progress arrays for artifact and card counts. Challenge
+82 and 90 catch budgets share `Rolls.trialPlan` with Mining.
+Crafting and production challenges share `Farm.craftBudget`. Bar crafting
+keeps separate material drafts in `progress-view.js`. Import refresh and
+restore clear the imported drafts. Transmuter challenges reuse the manual
+screen model in `Models.transmuteGoal`.
+Seven Fire All challenges share `Models.bombObjective` with the Bomb banks
+inputs and optional progress snapshot. No new save access is required.
+Challenges 8, 85 and 89 use `Farm.freebieChallenge` and the visible Rewards
+settings. Jackpot rolls multiply base gems and item chests in the planner.
+Dashboard estimates based on configured gems per pack remain separate.
 Offline banks in `resource-view.js` uses `Farm.away` for one absence.
 It shares the real-hour and speed inputs. Optional progress import fills
 both bank counts, the two distinct timers and Founder status. Visible
@@ -532,6 +572,9 @@ Lootfrogs inputs. Each pet has an independent hourly override.
 Totem shares refillScenario with Fuel coverage. Mr Nibbles shares Models.angler with the Angler drone calculator. Both use the linked scenario without a separate save read.
 Crab, Whale and Starfish previews share the Bomb banks and Stars
 session models. Their forecasts use the selected scenario duration.
+Stars and Starfish share the catch mode. Star challenges use starObjective
+in game-models.js with eligible clears from Stars and exported levels for
+the two named targets. Challenge 62 always requires automatic catches.
 Mining, Vein zones and Upgrade impact share the Void portal branches
 in `resource-plans.js`. Manual coverage overrides are local to each page.
 Fishing notice hand-ins use the shared species balances in
@@ -545,6 +588,10 @@ Fuel coverage in `game-models.js` and `resource-view.js` compares a
 stockpile for single refills with timed, on-demand crafting. Suit selection
 follows the export unless overridden. Experimental progress import can fill
 fuel, coal, generator progress, gems and the eleven loaded tank times.
+Drone challenges 23, 40, 59 and 80 reuse the Fuel coverage budget and
+the single-refill stock distribution. The selected grade scenario supplies
+XP and tank time for 40/59. Other suits use imported XP or zero and the
+Fuel coverage tank. Keep cumulative Midas refills separate from tank time.
 Dock allocation in `game-models.js` and `game-labs.js` optimizes the
 shared fishing drone pool for yield or the shopping list of a regular upgrade.
 The optional progress import fills fish stock. Natural fishing ticks use real

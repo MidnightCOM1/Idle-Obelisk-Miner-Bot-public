@@ -109,10 +109,48 @@ class PackTests(unittest.TestCase):
             self.assertEqual(freebies._phone_collect_all(0), 9)
             self.assertEqual((tap.call_count, record.call_count), (9, 9))
 
-    def test_unchanged_counter_stops(self):
+    def test_stable_green_claim_retries_using_latest_match_and_counts_only_decrease(self):
+        first = ((739, 1593), 1516, 1)
+        latest = ((739, 1591), 1514, 1)
+        rows = [first, first, first, latest, (None, 1514, 0)]
+        with (patch.object(freebies, '_phone_row', side_effect=rows),
+              patch.object(freebies, '_click_with_log', return_value=True) as tap,
+              patch.object(freebies, '_cycle_wait', return_value=True),
+              patch.object(freebies, '_cycle_active', return_value=True),
+              patch.object(freebies, '_log'), patch.object(freebies, '_record_claim') as record):
+            self.assertEqual(freebies._phone_collect_all(0), 1)
+            self.assertEqual(tap.call_count, 2)
+            tap.assert_called_with(739, 1591, 'claim-button')
+            record.assert_called_once_with(verified=True)
+
+    def test_uncertain_or_moved_claim_never_retries(self):
+        first = ((739, 1593), 1516, 1)
+        for other in (None, (None, 1516, 1), ((750, 1593), 1516, 1),
+                      ((739, 1593), 1516, 2), ((739, 1593), 1530, 1)):
+            with (self.subTest(other=other),
+                  patch.object(freebies, '_phone_row', side_effect=[first, first, other, first]),
+                  patch.object(freebies, '_click_with_log', return_value=True) as tap,
+                  patch.object(freebies, '_cycle_wait', return_value=True),
+                  patch.object(freebies, '_cycle_active', return_value=True),
+                  patch.object(freebies, '_log'), patch.object(freebies, '_record_claim') as record):
+                self.assertEqual(freebies._phone_collect_all(0), 0)
+                tap.assert_called_once()
+                record.assert_not_called()
+
+    def test_pause_before_retry_stops_input(self):
+        with (patch.object(freebies, '_phone_row', return_value=((739, 1593), 1516, 1)),
+              patch.object(freebies, '_click_with_log', return_value=True) as tap,
+              patch.object(freebies, '_cycle_wait', return_value=True),
+              patch.object(freebies, '_cycle_active', side_effect=[True, False]),
+              patch.object(freebies, '_log'), patch.object(freebies, '_record_claim') as record):
+            self.assertEqual(freebies._phone_collect_all(0), 0)
+            tap.assert_called_once()
+            record.assert_not_called()
+
+    def test_unchanged_counter_retries_only_once(self):
         with patch.object(freebies, '_phone_row', return_value=((739,650), 573, 1)), \
              patch.object(freebies, '_click_with_log', return_value=True) as tap, \
              patch.object(freebies, '_cycle_wait', return_value=True), \
              patch.object(freebies, '_cycle_active', return_value=True), patch.object(freebies, '_log'):
             self.assertEqual(freebies._phone_collect_all(0), 0)
-            tap.assert_called_once()
+            self.assertEqual(tap.call_count, 2)

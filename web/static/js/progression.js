@@ -137,6 +137,43 @@ const Progression=(()=>{
     }
     return xp;
   }
+  // funPrestige tests mining level or screensUnlocked before reset.
+  const prestigeGates={37:[120,0],52:[125,0],68:[200,0],79:[20,102],83:[330,0],87:[20,120]};
+  function prestigePointsPlan(s,remaining,inputs){
+    const [level,xp,target,rate]=inputs,cap=s.xp_level_cap;
+    const mult=s.prestige_point_multi;
+    if(![level,cap,s.obelisk_level,remaining].every(Number.isSafeInteger)||
+       level<1||cap<level||cap>1000||remaining<0||s.obelisk_level<0||
+       !(mult>0)||!Number.isFinite(mult))return null;
+    const points=l=>prestige(l,mult,s.obelisk_level);
+    if(!Number.isFinite(points(cap)))return null;
+    let first=Math.max(20,level);
+    while(first<=cap&&points(first)<remaining)first++;
+    const now=points(level);
+    const chosen=Number.isInteger(target)&&target>=Math.max(20,level)&&target<=cap?points(target):null;
+    const threshold=l=>xpThreshold(l,s.obelisk_level);
+    const consistent=Number.isFinite(xp)&&xp>=threshold(level)&&(level===cap||xp<threshold(level+1));
+    const left=first>cap?null:first===level?0:consistent?Math.max(0,threshold(first)-xp):null;
+    return {now,after:Math.max(0,remaining-now),first:first<=cap?first:null,left,
+      seconds:left!==null&&rate>0&&Number.isFinite(rate)?left/(rate/3600):null,
+      chosen,runs:chosen?Math.ceil(remaining/chosen):null,atCap:points(cap)};
+  }
+  function prestigeRun(s,id,remaining,inputs,highest=0){
+    const [level,xp,,rate]=inputs,cap=s.xp_level_cap;
+    if(!prestigeGates[id]||![level,cap,s.obelisk_level,remaining].every(Number.isSafeInteger)||
+       level<1||cap<level||cap>1000||remaining<0||s.obelisk_level<0||
+       ![xp,rate].every(v=>Number.isFinite(v)&&v>=0))return null;
+    const [minimum,floor]=prestigeGates[id];
+    const threshold=l=>xpThreshold(l,s.obelisk_level);
+    const consistent=xp>=threshold(level)&&(level===cap||xp<threshold(level+1));
+    const xpLeft=minimum<=level?0:consistent?Math.max(0,threshold(minimum)-xp):null;
+    const unlocked=highest===0?s.current_floor:highest;
+    if(floor&&(!Number.isInteger(unlocked)||unlocked<1||unlocked>132))return null;
+    const uncertain=floor>0&&highest===0&&unlocked<floor;
+    const ready=level<minimum?false:uncertain?null:!floor||unlocked>=floor;
+    return {minimum,floor,unlocked,ready,blocked:minimum>cap,after:ready===null?null:Math.max(0,remaining-Number(ready)),
+      xpLeft,seconds:xpLeft===null||minimum>cap?null:!xpLeft?0:rate?xpLeft/(rate/3600):Infinity};
+  }
   function prestige(level,multiplier,obelisk){
     if(level<20)return 0;
     const base=Math.floor(12*1.084**(level-10)*(1+.05*Math.max(0,level-200)));
@@ -415,6 +452,7 @@ const Progression=(()=>{
       cherryPool:optional('single_vars','bombCherryCount'),
       bombCharges:series('bomb_stuff','bombCharges_',13),
       petXP:series('pets','pets_quest_exp_',16),petRanks:series('pets','pets_quest_lvl_',16),
+      contractCount:optional('single_vars','contractsCompletedThisPrestige'),
       unlockedFloor:optional('single_vars','screensUnlocked'),floorProgress:optional('single_vars','screenProgressAm'),
       questCount:optional('single_vars','quests_complete_w4'),
       questDone:optional('single_vars','is_current_w4_quest_complete'),
@@ -479,6 +517,6 @@ const Progression=(()=>{
       upgrades:artifactCost(levels)-10,
       crafts:Array.from({length:6},(_,i)=>number('arch','idol_crafts_of_this_rarity_'+i))};
   }
-  return {skinTotal,oreCost,upgradeCost,materials,upgradeList,categories,cardCaps,gate,infernal,xpThreshold,prestige,gemShop,gemOrder,gemUpgrades,gemUnlocks,gemPlan,relicRequirement,itemRequirement,chestMeters,artifacts,artifactPlan,artifactCost,idolCost,idolBudget,readProgress};
+  return {skinTotal,oreCost,upgradeCost,materials,upgradeList,categories,cardCaps,gate,infernal,xpThreshold,prestige,prestigeRun,prestigeGates,prestigePointsPlan,gemShop,gemOrder,gemUpgrades,gemUnlocks,gemPlan,relicRequirement,itemRequirement,chestMeters,artifacts,artifactPlan,artifactCost,idolCost,idolBudget,readProgress};
 })();
 if(typeof module!=='undefined')module.exports=Progression;

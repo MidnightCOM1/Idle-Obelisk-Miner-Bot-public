@@ -339,13 +339,37 @@ def _phone_dialog(img):
             or find_template(img, "Lootbug/lootclose.png", (350, 1100, 520, 1450), .90)["found"])
 
 
+def _wait_phone_reward(deadline, generation):
+    """Keep the queue locked through the game's manual purchase window."""
+    state.lootbug_dialog_until = deadline
+    actions.expect_wait(max(0, deadline - time.monotonic()))
+    try:
+        while _all_active() and generation == _activation_generation:
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                _sleep_interruptible(min(.25, remaining))
+                continue
+            # Allow for a slow animation, but never tap a paid offer or close it.
+            if remaining <= -5:
+                break
+            check = _fresh_own_screen()
+            if check is not None and not _phone_dialog(check):
+                break
+            _sleep_interruptible(.5)
+    finally:
+        state.lootbug_dialog_until = 0.0
+        state.lootbug_visible = False
+
+
 def _open_phone_lootbug(img, match, roi, threshold):
     """Prioritize Loot-All. Individual Lootbug purchases stay manual."""
     state.lootbug_visible = False
     bulk = _collect_all(img)
     if bulk is not None:
         return bulk
+    generation = _activation_generation
     presented = _phone_dialog(img)
+    deadline = time.monotonic() + 30
     if not presented:
         if not match["found"] or not state.lootbug_enabled or _stop_evt.is_set():
             return False
@@ -362,33 +386,31 @@ def _open_phone_lootbug(img, match, roi, threshold):
         hit = _find_any_template(fresh, roi, threshold)
         if not hit["found"] or not state.lootbug_enabled or _stop_evt.is_set():
             return False
+        if generation != _activation_generation or not _all_active():
+            return False
         if not _click(hit["cx"], hit["cy"], "free reward"):
             return False
         state.lootbug_clicked_count = getattr(state, "lootbug_clicked_count", 0) + 1
         state.lootbug_last_click_ts = time.time()
+        deadline = time.monotonic() + 30
+        actions.expect_wait(30)
         _sleep_interruptible(1.7)
+        if generation != _activation_generation or not _all_active():
+            return False
         result = _fresh_own_screen()
         if loot_all.panel(result):
             return _handle_all(loot_all.panel(result), opened=False)
         presented = _phone_dialog(result)
-    if not presented:
-        _log("[LOOTBUG] No dialog confirmed. No additional tap.", "LOOTBUG_LOG_LEVEL_CLICK")
-        return False
-    state.lootbug_alerts = getattr(state, "lootbug_alerts", 0) + 1
-    state.lootbug_visible = True
-    _log("[LOOTBUG] Reward dialog open. Optional gem purchase is manual.", "LOOTBUG_LOG_LEVEL_CLICK")
-    # Keep other features from tapping behind the 30-second game dialog.
-    actions.expect_wait(30)
-    deadline = time.monotonic() + 35
-    try:
-        while state.lootbug_enabled and not _stop_evt.is_set() and time.monotonic() < deadline:
-            _sleep_interruptible(3)
-            check = _fresh_own_screen()
-            if check is not None and not _phone_dialog(check):
-                break
-    finally:
-        state.lootbug_visible = False
-    return True
+    if presented:
+        state.lootbug_alerts = getattr(state, "lootbug_alerts", 0) + 1
+        state.lootbug_visible = True
+        _log("[LOOTBUG] Reward dialog open. Holding the queue for the 30s manual window.",
+             "LOOTBUG_LOG_LEVEL_CLICK")
+    else:
+        _log("[LOOTBUG] Dialog unconfirmed. Keeping the 30s window after the tap.",
+             "LOOTBUG_LOG_LEVEL_CLICK")
+    _wait_phone_reward(deadline, generation)
+    return presented
 
 
 def _run_scan_cycle() -> bool:
@@ -405,6 +427,7 @@ def _run_scan_cycle() -> bool:
     # --- Regular lootbug ---
     lootbug_clicked = False
     m = _find_any_template(img, roi, thr)
+    state.lootbug_last_scan_ts = time.time()
     if getattr(s, "PHONE_FRAME", None):
         return _open_phone_lootbug(img, m, roi, thr)
     if not m["found"]:

@@ -38,6 +38,32 @@ const Gifts=(()=>{
     }
     return high;
   }
+  // State k means k of the originally missing types are still missing.
+  // Stop once the remaining tail is below floating-point precision.
+  function coverage(size,missing,budget,rolls){
+    const mass=Array(missing+1).fill(0);
+    mass[missing]=1;
+    let median=null,high=null,complete=0;
+    for(let i=0;;i++){
+      if(i===budget)complete=mass[0];
+      if(median===null&&mass[0]>=.5)median=i;
+      if(high===null&&mass[0]>=.95)high=i;
+      if(high!==null&&i>=budget)break;
+      if(mass.slice(1).reduce((a,b)=>a+b,0)<Number.EPSILON){
+        complete=1;
+        break;
+      }
+      for(let j=0;j<rolls;j++){
+        for(let k=1;k<=missing;k++){
+          const hit=mass[k]*k/size;
+          mass[k]-=hit;
+          mass[k-1]+=hit;
+        }
+      }
+    }
+    const any=missing===0||budget===0?0:1-(1-missing/size)**(budget*rolls);
+    return {complete:Math.min(1,complete),any,median,high};
+  }
   function packs(s,packs,index,target,ore){
     const {eligible,size}=pool(s,ore);
     const draws=packs*3,rate=1/size;
@@ -52,13 +78,25 @@ const Gifts=(()=>{
     const need=Math.min(row.left,target);
     const total=entries.every(e=>!e.eligible||e.left>=draws)?draws:Math.min(draws,entries.reduce((sum,e)=>sum+e.useful,0));
     const unseen=entries.filter(e=>e.eligible&&!e.count).length;
-    return {size,draws,entries,total,hit,unseen,newTypes:unseen*hit,need,p,
+    // Isolate each unlock. Both Black Hole stickers enter the pool together.
+    const unlocks=[];
+    for(const requirement of new Set(requirements)){
+      const added=entries.filter((e,i)=>!e.eligible&&requirements[i-6]===requirement);
+      if(!added.length)continue;
+      const after=size+added.length;
+      const available=row.eligible||added.includes(row);
+      const chance=need===0?1:available?distribution(draws,1/after,need)[need]:0;
+      const currentSet=coverage(after,unseen,packs,3).complete;
+      const expandedSet=coverage(after,unseen+added.filter(e=>!e.count).length,packs,3).complete;
+      unlocks.push({requirement,added:added.map(e=>e.name),after,chance,currentSet,expandedSet});
+    }
+    return {size,draws,entries,total,hit,unseen,unlocks,newTypes:unseen*hit,coverage:coverage(size,unseen,packs,3),need,p,
       chance:need===0?1:p?distribution(draws,p,need)[need]:0,
       median:packsFor(need,p,.5),high:packsFor(need,p,.95)};
   }
   function golden(count){
     const any=-Math.expm1(count*Math.log1p(-.2));
-    return {any,unique:any*5,rows:goldenLoot.map(([name,quantity])=>({name,quantity,expected:count*quantity/5}))};
+    return {any,unique:any*5,coverage:coverage(5,5,count,1),rows:goldenLoot.map(([name,quantity])=>({name,quantity,expected:count*quantity/5}))};
   }
   // fun_roll_gift_loot starts with a uniform ID and then applies successful
   // overrides in sequence. Walk backward so later successes take priority.
@@ -154,24 +192,101 @@ const Gifts=(()=>{
         const extra=Math.round(s.bomb_capacity/100);
         min+=extra;max+=extra;
       }
-      let mean=(min+max)/2;
+      let rawMin=min,rawMax=max,mean=(min+max)/2;
       if(scale==='F'){
         const base=Math.round((level-18)*2)+41;
         mean=0;
         for(let roll=low;roll<=high;roll++)mean+=Math.max(30,base+roll)/(high-low+1);
+        rawMin=base+low;rawMax=base+high;
         min=Math.max(30,base+low);max=Math.max(30,base+high);
       }
       const row=totals.get(name)??{name,p:0,expected:0};
       row.p+=p;
       row.expected+=p*mean*multi*count;
       totals.set(name,row);
-      cases.push({id,name,min,max,p,boost,multi});
+      cases.push({id,name,min,max,rawMin,rawMax,p,boost,multi});
     }
     const rewards=Array.from(totals.values()).sort((a,b)=>b.p-a.p);
     for(const r of rewards)r.hit=-Math.expm1(count*Math.log1p(-r.p));
     return {rewards,cases};
   }
-  return {ordinary,odds,names,requirements,beforeItems,pool,packs,golden};
+  const targets=Array.from(new Set(ranges.flatMap(r=>r[5]?[r[0],r[5][0]]:[r[0]]))).sort();
+  // Each positive quantity is a uniform integer roll, possibly floored
+  // (Fuel), followed by independent bonus rolls. Keep overlapping IDs.
+  function rewardBands(cases,name){
+    const bands=[];
+    for(const row of cases){
+      if(row.name!==name)continue;
+      let factors=[[1,row.p]];
+      if(row.id!==21&&row.id!==22){
+        for(const [factor,p] of [[3,1/20],[50,1/2500],[10,row.boost]]){
+          if(p)factors=factors.flatMap(([m,w])=>[[m,w*(1-p)],[m*factor,w*p]]);
+        }
+      }
+      for(const [m,w] of factors)bands.push({m,w,lo:row.rawMin,hi:row.rawMax,floor:row.min});
+    }
+    return bands;
+  }
+  // Combine independent batches. The last bin absorbs every total >= goal.
+  function combine(a,b){
+    const goal=a.length-1,c=new Float64Array(goal+1);
+    c[goal]=a[goal];
+    let tail=0;
+    for(let i=0;i<goal;i++){
+      tail+=b[goal-i];
+      if(!a[i])continue;
+      c[goal]+=a[i]*tail;
+      for(let j=0;j<goal-i;j++)c[i+j]+=a[i]*b[j];
+    }
+    const mass=c.reduce((sum,p)=>sum+p,0);
+    for(let i=0;i<=goal;i++)c[i]/=mass;
+    return c;
+  }
+  function giftGoal(cases,name,goal,count){
+    if(!Number.isSafeInteger(goal)||goal<1||!Number.isSafeInteger(count)||count<0)return null;
+    const bands=rewardBands(cases,name);
+    if(!bands.length)return null;
+    const hit=amount=>bands.reduce((sum,{m,w,lo,hi,floor})=>{
+      const threshold=Math.ceil(amount/m);
+      return sum+(threshold<=floor?w:w*Math.max(0,hi-threshold+1)/(hi-lo+1));
+    },0);
+    const per=hit(goal),single=-Math.expm1(count*Math.log1p(-per));
+    const max=Math.max(...bands.map(b=>b.m*Math.max(b.floor,b.hi)));
+    const best=q=>{
+      let lo=0,hi=max+1;
+      while(hi-lo>1){
+        const mid=Math.floor((hi+lo)/2);
+        if(-Math.expm1(count*Math.log1p(-hit(mid)))>=q)lo=mid;else hi=mid;
+      }
+      return lo;
+    };
+    const openings=q=>per?Math.ceil(Math.log1p(-q)/Math.log1p(-per)):Infinity;
+    const plan={per,single,max,median:best(.5),reliable:best(.95),total:null,
+      half:openings(.5),high:openings(.95)};
+    if(!count||goal>count*max||count===1||goal===1){
+      plan.total=single;
+      return plan;
+    }
+    if(goal>2000)return plan;
+    let batch=new Float64Array(goal+1);
+    batch[0]=1;
+    for(const {m,w,lo,hi,floor} of bands){
+      batch[0]-=w;
+      const end=Math.min(hi,Math.floor((goal-1)/m));
+      for(let i=lo;i<=end;i++)batch[Math.min(goal,Math.max(floor,i)*m)]+=w/(hi-lo+1);
+      batch[goal]+=w*(hi-Math.max(end,lo-1))/(hi-lo+1);
+    }
+    let result=new Float64Array(goal+1);
+    result[0]=1;
+    for(let n=count;n>0;n=Math.floor(n/2)){
+      if(n%2)result=combine(result,batch);
+      if(n>1)batch=combine(batch,batch);
+      if(batch[goal]===1&&n>1){result[goal]=1;break;}
+    }
+    plan.total=Math.min(1,Math.max(single,result[goal]));
+    return plan;
+  }
+  return {targets,giftGoal,ordinary,odds,names,requirements,beforeItems,pool,packs,golden};
 })();
 if(typeof module!=='undefined')module.exports=Gifts;
 
@@ -205,6 +320,19 @@ function drawStickers(s,values,{card,n,pct}){
     ['Golden Ore before items',n(ore)+'%'+(manual<0?' · estimated':' · manual')],
     ['Eligible types',r.size+' / 12'],['Draws',r.draws],['Mean useful copies',r.total],
     ['Mean copies above cap',Math.max(0,r.draws-r.total)],['Mean new types',n(r.newTypes)+' / '+r.unseen]]);
+  const missing=r.entries.filter(e=>e.eligible&&!e.count).map(e=>e.name);
+  const c=r.coverage;
+  card('Complete the available set',missing.length?'Missing · '+missing.join(', '):'You own every currently available sticker.',[
+    ['Owned types',r.size-r.unseen+' / '+r.size],
+    ['At least one new type',pct(c.any)],['All available types after packs',pct(c.complete)],
+    ['Total packs for 50% / 95%',n(c.median)+' / '+n(c.high)],
+    ['Extra packs to reach 95%',Math.max(0,c.high-packs)]]);
+  if(r.unlocks.length){
+    const comparison=(chance,current,expanded)=>[chance,current,expanded].map(pct).join(' / ');
+    card('Open now or wait?','Chance to reach the '+row.name+' goal / finish today’s set / finish the expanded set. Each row assumes only that unlock changes before opening the same '+n(packs)+' packs.',[
+      ['Open now',comparison(r.chance,c.complete,c.complete)],
+      ...r.unlocks.map(u=>[u.requirement+' · +'+u.added.join(' & '),comparison(u.chance,u.currentSet,u.expandedSet)])]);
+  }
   card('Sticker pool','Owned / expected useful additions, or the condition to unlock a type.',
     r.entries.map((e,i)=>[e.name,e.eligible?n(e.count)+' / +'+n(e.useful):Gifts.requirements[i-6]]));
 }
@@ -215,12 +343,17 @@ function drawGolden(values,{card,n,pct}){
   card('Golden Gifts','One reward per opening. The opening delay is not a refill timer.',[
     ['Openings',count],['Each outcome',pct(.2)],['At least one specific outcome',pct(g.any)],
     ['Mean distinct reward types',n(g.unique)+' / 5']]);
+  const c=g.coverage;
+  card('Collect all five rewards','Counts only the outcomes in this batch. Repeated rewards still contribute to the totals.',[
+    ['All five after '+n(count)+' openings',pct(c.complete)],
+    ['Total openings for 50% / 95%',n(c.median)+' / '+n(c.high)],
+    ['Extra openings to reach 95%',Math.max(0,c.high-count)]]);
   card('Golden rewards','Per hit / expected total. Ordinary gifts and packs are shown unopened.',
     g.rows.map(r=>[r.name,n(r.quantity)+' / '+n(r.expected)]));
 }
 
 function drawGifts(s,values,{card,n,pct}){
-  const [count,ascension,fish,regular,gilded,manual]=values;
+  const [count,ascension,fish,regular,gilded,manual,goal]=values;
   if(![count,ascension].every(Number.isSafeInteger)||ascension>2||
      ![fish,regular,gilded].every(v=>[0,1].includes(v))||manual>100||(manual<0&&manual!==-1))
     return add($('gifts-results'),'p','Check whole counts, ascension (0–2), 0/1 flags and Golden Ore chance (−1 or 0–100).');
@@ -233,6 +366,20 @@ function drawGifts(s,values,{card,n,pct}){
     ['Openings',count],['Golden Ore before items',n(ore)+'%'],['Mean gems',get('Gems')],
     ['Mean relic chests',get('Relic Chest')],['Mean extra gifts',get('Gifts')],
     ['Mean stickers',get('Sticker')]]);
+  const name=$('gift-target').value;
+  const plan=Gifts.giftGoal(summary.cases,name,goal,count);
+  if(!plan)card(name,Number.isSafeInteger(goal)&&goal>0?'Unavailable under the current unlocks and settings.':'Enter a positive whole target quantity.',[]);
+  else{
+    const odds=p=>p>.99995?'>99.99%':p>0&&p<.00005?'<0.01%':pct(p);
+    card(name+' · target '+n(goal),'Counts new rewards only. Best single drop includes all eligible bonuses. A zero means even one hit falls below that confidence level.',[
+      ['Mean total',get(name)],
+      ['Total reaches target',plan.total===null?'Use a target up to 2,000':odds(plan.total)],
+      ['One or more drops reach target',odds(plan.single)],
+      ['Chance per opening',odds(plan.per)],
+      ['Openings for one such drop · 50% / 95%',!plan.per?'Impossible':plan.high>Number.MAX_SAFE_INTEGER?'Beyond counting range':n(plan.half)+' / '+n(plan.high)],
+      ['Best drop at 50% / 95% confidence',n(plan.median)+' / '+n(plan.reliable)],
+      ['Largest possible single drop',plan.max]]);
+  }
   card('Reward chances','Per opening / at least once across all openings. Multiple ways to earn the same reward are combined.',
     summary.rewards.map(r=>[r.name,pct(r.p)+' / '+pct(r.hit)]));
   card('Expected quantities','Includes the average effect of 3×, 50× and eligible sticker rolls. Rare jackpots can make averages much larger than typical results.',

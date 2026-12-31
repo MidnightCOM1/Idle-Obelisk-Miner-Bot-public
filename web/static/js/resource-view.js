@@ -1,6 +1,7 @@
 'use strict';
-const resourcePages={away:'Offline banks',refuels:'Fuel coverage',coalshop:'Coal upgrades',veins:'Vein zones',generator:'Fuel & generator',gild:'Gilding',tributes:'Fish tributes'};
+const resourcePages={checkin:'Next check',away:'Offline banks',refuels:'Fuel coverage',coalshop:'Coal upgrades',veins:'Vein zones',generator:'Fuel & generator',gild:'Gilding',tributes:'Fish tributes'};
 const resourceInputs={
+  checkin:[['Lead time (real min)',5]],
   away:[['Banked Freebies',0],['Pack countdown (game s, -1 = fresh)',-1,-1],
     ['Banked Lootbug events',0],['Lootbug elapsed (game s)',0],
     ['Lootbug already visible (0 or 1)',1],['Founder (-1 uses Overnight)',-1,-1],['Freebie tick multiplier',1]],
@@ -87,6 +88,22 @@ function drawRefuels(s,values,h,{card,n,pct,eta}){
   }
 }
 function initResourcePlan(id,controls){
+  if(id==='checkin'){
+    controls.parentElement.querySelector('p').textContent='Plan a stretch of online play without collecting, firing or refueling. Times start at your scenario snapshot. This does not schedule actions or send notifications.';
+    const source=add(add(controls,'label','Starting banks '),'select');
+    source.id='check-source';
+    source.add(new Option('Rewards and Loot-All','online'));
+    source.add(new Option('Offline banks inputs','away'));
+    const limit=add(add(controls,'label','Check before '),'select');
+    limit.id='check-limit';
+    limit.add(new Option('First loss or expiry','all'));
+    limit.add(new Option('First bank loss only','banks'));
+    const pick=add(add(controls,'label','Watch bomb banks '),'select');
+    pick.id='check-bombs';
+    for(const [key,name] of [['rotation','Gem, Cherry, Battery and D20'],['selected','Selected in Bomb banks'],['all','All 13 banks'],['none','None']])
+      pick.add(new Option(name,key));
+    return;
+  }
   if(id==='away'){
     controls.parentElement.querySelector('p').textContent='Enter balances before closing the game. Use real hours above. Timer inputs use game seconds. Keep the tick multiplier at 1 unless a separate Freebie speed bonus applies.';
     return;
@@ -114,7 +131,54 @@ function initResourcePlan(id,controls){
     controls.prepend(pick.parentElement);
   }
 }
+function drawCheckIn(s,h,lead,{card,n,eta}){
+  const read=id=>progressFields(id).map(el=>el.validity.valid?el.valueAsNumber:NaN);
+  const mode=$('check-bombs').value;
+  const watch=mode==='all'?Models.bombNames.map((_,i)=>i):mode==='selected'?[Number($('bomb-pick').value)]:
+    mode==='none'?[]:[7,8,9,10];
+  const [bugs,,,elapsed]=read('lootall'),loaded=read('refuels').slice(7);
+  const fuel=Models.suits.map((name,i)=>{
+    const choice=$('refuel-'+name).value;
+    return {active:choice==='auto'?!!s['is_drone_'+name+'_equipped']:choice==='yes',seconds:loaded[i]};
+  });
+  const fromAway=$('check-source').value==='away';
+  const [stored,countdown,events,counter]=read('away');
+  const packDelay=nextPack.value===''&&!nextPack.validity.badInput?null:val('next-pack-seconds');
+  const banksOnly=$('check-limit').value==='banks';
+  const result=Farm.checkIn(Models,s,h,{packs:fromAway?stored:val('bank'),
+    next:fromAway?(countdown===-1?null:countdown/s.game_speed_multi):packDelay,
+    bugs:fromAway?events:bugs,elapsed:fromAway?counter:elapsed,
+    bombs:read('recharge'),watch,tick:read('items')[0],fuel,lead,banksOnly,fromAway});
+  if(!result)return card('Check inputs','Use positive hours and game speed and a nonnegative lead time.',[]);
+  const {banks,timers,missing,unknownTanks,check,horizon}=result;
+  const name=row=>({packs:'Freebie packs',bugs:'Lootbug events',bomb:Models.bombNames[row.id],
+    item:consumables[row.id],buff:Models.timedBoosts[row.id],fuel:Models.suits[row.id]+' fuel'})[row.type];
+  const time=t=>t==null?'Unknown':t===0?'Now':eta(Math.ceil(t));
+  const deadline=result.deadline;
+  const first=[...banks.filter(r=>r.loss===deadline),...timers.filter(r=>!banksOnly&&r.end===deadline)].map(name);
+  const panel=card('Next check · '+(check!==null&&check>horizon?'Beyond planned hours':time(check)),
+    (banksOnly?'Uses bank losses only. ':'Uses the earliest known loss or expiry. ')+
+    'The check leaves the requested lead time where possible. Update example values in the linked calculators.',[
+      ['First affected',first.join(', ')||'Unknown'],[banksOnly?'First loss':'First loss or expiry',time(Number.isFinite(deadline)?deadline:null)],
+      ['Banks losing rewards in '+n(h)+'h',banks.filter(r=>r.lost).length],
+      ['Timers ending in '+n(h)+'h',timers.filter(r=>r.end<=horizon).length]]);
+  if(unknownTanks)add(panel,'p',unknownTanks+' selected suits have no positive fuel time entered and are excluded.');
+  if(missing.length)add(panel,'p','Incomplete inputs · '+missing.map(id=>pages[id]).join(', ')+'. Some deadlines are missing.');
+  const sources=card('Adjust starting values',(fromAway?'Uses counts and game timers from Offline banks with online rates. ':'Uses Rewards and Loot-All for starting counts and timers. ')+
+    'Export timers start at export time. No adjustment for time since export. Game speed stays constant.',[]);
+  for(const id of ['rewards','lootall','recharge','items','supplies','refuels','away']){
+    add(sources,'a',pages[id]).href='#'+id;add(sources,'br');
+  }
+  card('Bank deadlines','Ordered by first lost pack, spawn event or charge. Assumes occupied Lootbug slots and fresh bomb cooldowns. Check that the watched bombs are unlocked.',
+    banks.map(row=>[name(row)+' · '+n(row.stock)+' / '+n(row.cap),'Full '+time(row.full)+' · loss '+time(row.loss)]));
+  card('Lost during '+n(h)+'h','Whole units blocked by capacity. Bomb recharge accounts for Chaos Totem and Lootbug recharge expiry.',
+    banks.map(row=>[name(row),row.lost]));
+  for(const [label,group] of [['Ending during plan',timers.filter(r=>r.end<=horizon)],['Lasting beyond plan',timers.filter(r=>r.end>horizon)]]){
+    if(group.length)card(label,'Active items, buffs and loaded fuel only. Spare stock is excluded.',group.map(row=>[name(row),time(row.end)]));
+  }
+}
 function drawResourcePlan(id,values,s,h,{card,n,pct,eta}){
+  if(id==='checkin')return drawCheckIn(s,h,values[0],{card,n,eta});
   if(id==='away')return drawAway(values,s,h,{card,n,pct,eta});
   if(id==='refuels')return drawRefuels(s,values,h,{card,n,pct,eta});
   const inv=progressInventory;

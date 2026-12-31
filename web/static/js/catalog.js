@@ -300,14 +300,14 @@ const Catalog=(()=>{
     ["Pickaxe damage",2500000],
     ["Lootbug rewards claimed",10],
     ["Mithril bars from Transmuter",5000],
-    ["100 contracts in a single prestige",null],
+    ["100 contracts in a single prestige",100],
     ["Chain Bomb stack",1000],
     ["Gold held",10000000],
     ["Two prestiges within 15 seconds",null],
     ["Prestige points earned",3000000],
     ["Crab pet to level 3",null],
     ["Tap Alex in the credits repeatedly",null],
-    ["Give Midas Drone 10 fuel",null],
+    ["Give Midas Drone 10 fuel",10],
     ["Battery Bombs fired",2500],
     ["Unlock Stone Veins in Construct",null],
     ["Chain Bomb stack",10000],
@@ -321,22 +321,22 @@ const Catalog=(()=>{
     ["Petting actions after giving a pet a miner name",100],
     ["Basic Bombs fired",35000],
     ["Cranium bars crafted",1000000],
-    ["10 prestiges at level 120+",null],
+    ["10 prestiges at level 120+",10],
     ["Build a statue",null],
     ["Dwarf pet to level 4",null],
     ["Chain Drone grade 5",null],
     ["Stone Veins on floor 1 of a fresh prestige",1000],
     ["D20 Bombs fired",20000],
-    ["Floor 40 without upgrades",null],
-    ["200 contracts in one prestige without regular upgrades",null],
+    ["Floor 40 without regular upgrades",null],
+    ["200 contracts in one prestige without regular upgrades",200],
     ["Build World 2 monument",null],
     ["Sandcasium mined",5000000],
     ["Capacity boosts from Battery Bomb",25],
     ["Twinklestone bars crafted",10000000],
     ["Deepsea Veins mined",10000],
-    ["Floor 46 without upgrades",null],
+    ["Floor 46 without regular upgrades",null],
     ["Demonite mined",666000000],
-    ["5 prestiges at level 125+",null],
+    ["5 prestiges at level 125+",5],
     ["Gold held",5000000000000],
     ["Gild 15 ore and 15 bar cards",null],
     ["Own 9 gilded statues",null],
@@ -346,13 +346,13 @@ const Catalog=(()=>{
     ["Starburst Drone grade 10",null],
     ["Cherry charges spent on Battery Bomb",350000],
     ["Adamant mined in Jungle",25000000001],
-    ["Super Stars auto-caught",1000],
+    ["Super Star value from auto-catches",1000],
     ["Own 8 gilded star cards",null],
     ["Magma Veins mined in Deepsea",6660001],
     ["Polychrome 46 ore cards",null],
     ["Bomb capacity",5000],
     ["VR-Demonite mined",6660000000000.01],
-    ["10 prestiges at level 200+",null],
+    ["10 prestiges at level 200+",10],
     ["Rainbow Volcano Veins depleted",75000],
     ["Build World 3 monument",null],
     ["Golden ores mined",222222],
@@ -360,10 +360,10 @@ const Catalog=(()=>{
     ["Supergiant stars caught",2000],
     ["Galactic rainbow floors mined",5000],
     ["Build 9 statues in World 3",null],
-    ["888 contracts in one prestige on floors 1–2 only",null],
+    ["888 contracts in one prestige on floors 1–2 only",888],
     ["Supernova supergiants caught",14144],
     ["Golden Crabrock mined on galactic rainbow floors",3773],
-    ["12 prestiges on floor 102",null],
+    ["12 prestiges on floor 102+",12],
     ["Hold 100 days of Elixir Drone fuel",null],
     ["Cherry charges spent on Gem Bomb",16660000],
     ["Golden frogs caught",15],
@@ -371,7 +371,7 @@ const Catalog=(()=>{
     ["Rainbow Veins depleted in rainbow void portals on rainbow floors",2500],
     ["Relic chests from Stonks",5000],
     ["World 4 golden prismatic galactic rainbow floors cleared",1000],
-    ["8 prestiges on floor 120",null],
+    ["8 prestiges on floor 120+",8],
     ["Radiant supernova supergiant Eridanus stars caught",12500],
     ["Ultra Stonks hits",5],
     ["Catch a golden big frog",null],
@@ -675,6 +675,36 @@ const Catalog=(()=>{
       return {label,value:known?value:null,goal,met,active:s.idols_array[id]>0?met:false};
     });
   }
-  return {idolTarget,idolEffects,idolActivation,idolPools,rarityNames,skinPlan,relicDrops,relicCap,goals,skills,challenges,workshop,relics,idols,skillPlan,workshopPlan,challengePlan};
+  // One-based menu numbers. A partial array must not turn missing data into zero.
+  function collectionGoal(id,s,inventory){
+    function count(list,size,tier){
+      if(!list||list.length<size)return null;
+      let total=0;
+      for(let i=0;i<size;i++){
+        if(!Number.isSafeInteger(list[i])||list[i]<0)return null;
+        if(list[i]>=tier)total++;
+      }
+      return total;
+    }
+    const cards=inventory?.cardLevels;
+    const card=(key,size,tier,goal)=>[key+' cards',count(cards?.[key],size,tier),goal];
+    const statues=(set,tier)=>count(Array.from({length:9},(_,i)=>s['statue_'+i+'_set'+set]),9,tier);
+    switch(id){
+      case 12:return [['Tier 1 and 2 artifacts',count(inventory?.artifacts,15,1),15]];
+      case 38:case 55:case 75:{
+        const sets=id===38?[1,2,3]:id===55?[1,2]:[2];
+        const parts=sets.map(set=>statues(set,id===55?2:1));
+        const total=parts.includes(null)?null:parts.reduce((a,b)=>a+b,0);
+        return [['Statues · '+(id===75?'set 2':'sets '+sets.join(' + ')),total,id===38?1:9]];
+      }
+      case 45:case 70:return [['World reached',s.worlds_unlocked,id===45?2:3]];
+      case 54:return [card('Ore',86,2,15),card('Bar',86,2,15)];
+      case 63:return [card('Star',23,2,8)];
+      case 65:return [card('Ore',86,3,46)];
+      case 94:return [card('Misc',51,4,38)];
+      default:return null;
+    }
+  }
+  return {collectionGoal,idolTarget,idolEffects,idolActivation,idolPools,rarityNames,skinPlan,relicDrops,relicCap,goals,skills,challenges,workshop,relics,idols,skillPlan,workshopPlan,challengePlan};
 })();
 if(typeof module!=='undefined')module.exports=Catalog;

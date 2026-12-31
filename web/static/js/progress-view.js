@@ -87,7 +87,7 @@ function initGemPlan(controls){
     for(const choice of ['Unknown','Owned','Missing','Plan'])select.add(new Option(choice,choice.toLowerCase()));
   });
 }
-const importPages=new Set(['idolbook','chests','vip','recharge','items','petquests','statues',...Object.keys(worldPages),...Object.keys(obeliskPages),'stickers','gifts','golden','arch',...Object.keys(arcanaPages),...Object.keys(digPages),...Object.keys(resourcePages),...Object.keys(progressPages),'cardbook','rolls','docks','fleet','fishaway','power','grades','relicbook','challenges','starlevels','fishboard','telescope','tackle','skills','contracts','workshop']);
+const importPages=new Set(['economy','idolbook','chests','vip','recharge','items','petquests','statues',...Object.keys(worldPages),...Object.keys(obeliskPages),'stickers','gifts','golden','arch',...Object.keys(arcanaPages),...Object.keys(digPages),...Object.keys(resourcePages),...Object.keys(progressPages),'cardbook','rolls','docks','fleet','fishaway','power','grades','relicbook','challenges','starlevels','fishboard','telescope','tackle','skills','contracts','workshop']);
 function inventoryCost(total,stock,n){
   if(stock==null)return n(total);
   return n(total)+(stock>=total?' · Covered':' · Short '+n(total-stock));
@@ -111,12 +111,35 @@ function loadProgressDefaults(stats){
     if(Array.isArray(array))inputs[i].value=array.filter(level=>level>=4).length;
   }
 }
+// Per-tab drafts. Imported edits must never enter the manual scenarios.
+const manualBars=new Map(),importedBars=new Map();
+function materialDefaults(index){
+  const name=Progression.materials[index],tier=progressInventory?.cardLevels.Bar[index];
+  return [progressInventory?.ores[name],progressInventory?.[name],100000,barFactors(stats)[tier]??1,0];
+}
+function materialInputs(index){
+  if(Number($('bar-material').value)===index)
+    return progressFields('smithing').map(el=>el.validity.valid?el.valueAsNumber:NaN);
+  const draft=(progressInventory?importedBars:manualBars).get(index);
+  return draft?draft.map(v=>v===''?NaN:Number(v)):materialDefaults(index);
+}
 let resetRankProgress=()=>{};
+function manualRestoreButton(source,id,restore){
+  const button=document.createElement('button');
+  button.type='button';
+  button.id=id;
+  button.textContent='Restore manual inputs';
+  button.hidden=true;
+  button.onclick=restore;
+  source.after(button);
+  new MutationObserver(()=>{if(source.hidden)restore();}).observe(source,{attributeFilter:['hidden']});
+  return button;
+}
 function connectProgress(){
   const button=$('progress-import'),status=$('progress-status');
   let saved=null,controller=null;
   const all=()=>[...importPages].flatMap(progressFields);
-  const picks=[...noticeSelects,...gemSelects,'fleet-pick','chest-item','petquests-pick','statues-pick','research-zone','research-double','research-world','bh-slot-0','bh-slot-1','bh-slot-2','stickers-pick',...Object.keys(arcanaPages).map(id=>id+'-pick'),'digshop-pick','dig-priority','veins-pick','tributes-pick','coalshop-pick','gild-card','roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
+  const picks=[...noticeSelects,...gemSelects,'fleet-pick','chest-item','gift-target','petquests-pick','statues-pick','research-zone','research-double','research-world','bh-slot-0','bh-slot-1','bh-slot-2','stickers-pick',...Object.keys(arcanaPages).map(id=>id+'-pick'),'digshop-pick','dig-priority','veins-pick','tributes-pick','coalshop-pick','gild-card','roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
   function fillGrade(){
     const i=Number($('grade-suit').value),inputs=progressFields('grades');
     inputs[4].value=progressInventory?.cardLevels.Drone[i]??0;
@@ -131,53 +154,64 @@ function connectProgress(){
     progressFields('starlevels')[1].value=value??0;
   }
   $('starlevels-pick').addEventListener('input',fillStars);
+  const material=$('bar-material');
+  let lastMaterial=Number(material.value);
   function fillMaterial(){
-    const name=Progression.materials[Number($('bar-material').value)];
-    const inputs=progressFields('smithing');
-    inputs[0].value=progressInventory?.ores[name]??0;
-    inputs[1].value=progressInventory?.[name]??0;
+    importedBars.clear();
+    const inputs=progressFields('smithing'),initial=materialDefaults(lastMaterial);
+    for(const i of [0,1,3])inputs[i].value=initial[i]??0;
   }
   let selections=null;
-  $('bar-material').addEventListener('input',()=>{
-    if(progressInventory)fillMaterial();
+  material.addEventListener('input',()=>{
+    const drafts=progressInventory?importedBars:manualBars;
+    const inputs=progressFields('smithing');
+    drafts.set(lastMaterial,inputs.map(el=>el.value));
+    lastMaterial=Number(material.value);
+    const values=drafts.get(lastMaterial)??materialDefaults(lastMaterial);
+    inputs.forEach((el,i)=>el.value=values[i]??0);
   });
   resetRankProgress=(previous,next)=>{
     if(!previous)return;
-    const fields=saved?all():[];
+
     progressFields('petquests').slice(5,5+PetQuests.pets.length).forEach((input,i)=>{
       if(previous[i]===next?.[i])return;
       input.value=0;
-      if(saved)saved[fields.indexOf(input)]='0';
+      if(saved)saved.get(input).value='0';
     });
   };
   function restore(){
     controller?.abort();
-    if(saved)all().forEach((input,i)=>input.value=saved[i]);
+    undo.hidden=true;
+    if(saved)for(const [input,state] of saved)Object.assign(input,state);
     if(selections)picks.forEach((id,i)=>$(id).value=selections[i]);
     if(progressInventory){
       for(const id of importPages)clear(id+'-results');
       clear('arch-skills');clear('arch-levels');
     }
     selections=null;saved=null;progressInventory=null;
+    importedBars.clear();
+    lastMaterial=Number(material.value);
     syncNoticeFish();
     setTributeFields(false);
     status.textContent='';
     if(importPages.has(active))render();
   }
-  new MutationObserver(()=>{if(button.hidden)restore();}).observe(button,{attributeFilter:['hidden']});
+  const undo=manualRestoreButton(button,'restore-progress',restore);
   button.onclick=async()=>{
     if(button.hidden||button.disabled)return;
     button.disabled=true;
-    controller=new AbortController();
+    const request=controller=new AbortController();
+    let applying=false;
     try{
-      const response=await fetch('/api/save?source=phone',{signal:controller.signal,cache:'no-store'});
+      const response=await fetch('/api/save?source=phone',{signal:request.signal,cache:'no-store'});
       if(!response.ok)throw Error();
       const data=await response.json();
       const v=Progression.readProgress(data.rows);
-      if(button.hidden||controller.signal.aborted)return;
-      progressInventory=v.inventory;
-      saved??=all().map(input=>input.value);
+      if(button.hidden||request.signal.aborted)return;
+      saved??=new Map(all().map(input=>[input,{value:input.value,checked:input.checked}]));
       selections??=picks.map(id=>$(id).value);
+      applying=true;
+      progressInventory=v.inventory;
       for(const id of Object.keys(arcanaPages))fillArcana(id,true);
       fill('petquests',[null,null,v.inventory.cardLevels.Misc[46]??0,v.gems,null,
         ...v.inventory.petXP.map((xp,i)=>v.inventory.petRanks[i]===stats.pet_quest_array?.[i]?xp??0:0)]);
@@ -185,7 +219,6 @@ function connectProgress(){
       importWorlds(v.inventory,fill);
       importObelisk(v.inventory);
       fillStars();
-      fillMaterial();
       fillGrade();
       fill('starlevels',[null,null,null,v.inventory.orionCard]);
       const unit=Resources.price(stats,v.inventory.generator);
@@ -236,9 +269,10 @@ function connectProgress(){
         v.inventory.arcana.chests[1],v.inventory.arcana.chests[2]]);
       if(Number.isInteger(v.inventory.challenge)&&v.inventory.challenge<Catalog.goals.length){
         $('challenges-pick').value=v.inventory.challenge;
-        fill('challenges',[v.inventory.challengeProgress??0]);
+        fill('challenges',[v.inventory.challenge===53?0:v.inventory.challengeProgress??0,0,100]);
       }
       fill('contracts',[v.inventory.contracts]);
+      fill('economy',[null,null,null,null,v.inventory.contractCount]);
       fill('fishboard',v.inventory.tokens);
       importNotices(v.inventory);
       fill('fleet',[null,null,null,null,...v.inventory.fish.map(n=>n??0)]);
@@ -253,12 +287,70 @@ function connectProgress(){
       fill('relicplan',[v.earned,v.meter,null,...v.crafts]);
       fill('cardbook',[v.inventory.pack35,v.inventory.cardLevels.Bar[45]]);
       fill('infernal',[...v.counts,v.inventory.coalGate??-1]);
+      fillMaterial();
       status.textContent='Imported '+new Date(data.modified*1000).toLocaleString()+' · Rates and reserves remain manual.';
       render();
+      undo.hidden=false;
     }catch{
-      if(!button.hidden)status.textContent='Could not read compatible progress. Existing values kept.';
+      if(button.hidden||request.signal.aborted)return;
+      if(applying)restore();
+      status.textContent=applying?'Incomplete import. Manual inputs restored.':
+        'Could not read compatible progress. '+(saved?'Previous import still active.':'Existing values kept.');
     }finally{button.disabled=false;}
   };
+}
+const craftedGoals={4:0,9:1,30:9,36:25,48:29};
+function barFactors(s){
+  const scenario=cardScenario(s);
+  return scenario?Cards.tiers.map((_,level)=>Cards.effect(level,scenario.poly.Bar,scenario.scales.Bar)):[1,1.5,2];
+}
+function compareBarTiers(s,index,need,ore,card,n){
+  const cost=Progression.oreCost(index,s.bar_craft_cost_multi);
+  const known=progressInventory?.cardLevels.Bar[index];
+  const rows=barFactors(s).map((mult,i)=>{
+    const budget=Farm.craftBudget(s,cost,ore??0,need,mult,0);
+    return [Cards.tiers[i]+(known===i?' · current':'')+' ×'+n(mult),
+      !budget?'Check inputs':n(budget.needed)+' ore'+(ore==null?'':budget.short?' · short '+n(budget.short):' · covered')];
+  });
+  const panel=card('Craft All by card tier','Compares the same target at each tier. Polychrome and Infernal use the current Card effects and Infernal cards settings. Other bonuses stay fixed.',rows);
+  add(panel,'a','Check card effects').href='#cardbook';
+}
+function barObjective(id,need,s,card,n){
+  if(!Number.isSafeInteger(need))return card('Check progress','Enter whole bars.',[]);
+  if(id===15||id===57){
+    const material=id===15?'Mithril':'Tin';
+    const inputs=progressFields('transmute').map(el=>el.validity.valid?el.valueAsNumber:NaN);
+    const plan=Models.transmuteGoal(s,need,inputs);
+    const count=x=>Number.isFinite(x)?n(x):'No yield';
+    const panel=card(material+' · Transmuter','Only bars from target rocks count. Use matching rocks, card factors and screen rate in Transmuter. The average yield gives a planning estimate.',plan?[
+      ['Matching rocks per screen',inputs[1]],['Mean bars per screen',plan.mean],
+      ['Chance to finish on one screen',n(100*plan.chance)+'%'],
+      ['Screens at mean yield',count(plan.average)],
+      ['Screens · best / worst rolls',count(plan.best)+' / '+count(plan.worst)],
+      ['Time at mean yield',!need?'Target met':!plan.mean?'No yield':!inputs[6]?'Enter matching screens / h':duration(plan.seconds)]
+    ]:[['Forecast','Check Transmuter settings']]);
+    add(panel,'a','Edit Transmuter scenario').href='#transmute';
+    return;
+  }
+  const index=craftedGoals[id],name=Progression.materials[index];
+  const [ore,,,mult,rate]=materialInputs(index);
+  const cost=Progression.oreCost(index,s.bar_craft_cost_multi);
+  const budget=Farm.craftBudget(s,cost,ore??0,need,mult,rate);
+  const panel=card(name+' · Craft All','Counts newly crafted bars only. '+(ore!=null?'Uses your Bar crafting scenario.':
+    'Select '+name+' in Bar crafting to set stock, card multiplier and gathering rate.'),budget?[
+    ['Card factor',n(mult)+'×'],['Ore per craft',cost],['Paid crafts needed',budget.crafts],
+    ['Ore required',budget.needed],['Surplus at minimum',budget.over],
+    ...(ore==null?[]:[['Current ore',ore],['Shortfall',budget.short],['Bars from available ore',budget.output],
+      ['Time to gather',!budget.short?'Ready':Number.isFinite(budget.seconds)?duration(budget.seconds):'Enter ore / h']])
+  ]:[['Forecast','Check crafting inputs']]);
+  const link=add(panel,'a','Edit '+name+' crafting scenario');
+  link.href='#smithing';
+  link.onclick=()=>{
+    const select=$('bar-material');
+    select.value=index;
+    select.dispatchEvent(new Event('input'));
+  };
+  compareBarTiers(s,index,need,ore,card,n);
 }
 function drawProgress(id,values,s,{card,n,pct,eta}){
   const P=Progression;
@@ -351,21 +443,19 @@ function drawProgress(id,values,s,{card,n,pct,eta}){
     const [ore,bars,target,mult,rate]=values;
     const index=Number($('bar-material').value),name=P.materials[index];
     const cost=P.oreCost(index,s.bar_craft_cost_multi);
-    const paid=Math.floor(ore/cost),free=Farm.p(Math.floor(s.free_craft_chance));
-    const perPaid=Farm.craft(s)*mult/(1-free);
-    const bulk=Farm.craft(s,true)*mult/(1-Farm.p(s.free_craft_chance));
-    if(!(cost>=1&&perPaid>0&&bulk>0&&Number.isFinite(perPaid+bulk))){
-      card('Check crafting stats','A positive ore cost and a free craft chance below 100% are required.',[]);return;
-    }
     const missing=Math.max(0,target-bars);
-    const needed=cost*Math.ceil(missing/bulk),short=Math.max(0,needed-ore);
+    const budget=Farm.craftBudget(s,cost,ore,missing,mult,rate);
+    if(!budget)return card('Check crafting stats','Use a positive ore price, a free craft chance below 100% and a target within the whole ore counting range.',[]);
+    const {paid,perPaid,output,needed,short,seconds,crafts,over}=budget;
     card(name+' bars','Ore costs use the exported craft factor. Single crafts include extra attempts from free rolls.',[
       ['Base ore per craft',P.oreCost(index,1)],['Discounted ore per craft',cost],
       ['Paid crafts',paid],['Ore left',ore%cost],['Mean bars per paid craft',perPaid],
-      ['Expected single-craft output',paid*perPaid],['Estimated Craft All output',Math.floor(paid*bulk)]]);
+      ['Expected single-craft output',paid*perPaid],['Estimated Craft All output',output]]);
     card('Target budget','Estimates use average Craft All output. Enter an ore rate to estimate gathering time.',[
-      ['Remaining bars',missing],['Ore needed',needed],['Additional ore',short],
-      ['Time to gather',short===0?'Ready':rate>0?eta(short*3600/rate):'Enter rate']]);
+      ['Remaining bars',missing],['Minimum paid crafts',crafts],['Surplus at minimum',over],
+      ['Ore needed',needed],['Additional ore',short],
+      ['Time to gather',seconds===0?'Ready':rate>0?eta(seconds):'Enter rate']]);
+    compareBarTiers(s,index,missing,ore,card,n);
     for(const [j,start] of [0,26,46,66].entries()){
       card('World '+(j+1),'Ore per craft at your current discount.',
         P.materials.slice(start,[26,46,66,86][j]).map((key,i)=>[key,P.oreCost(start+i,s.bar_craft_cost_multi)]));

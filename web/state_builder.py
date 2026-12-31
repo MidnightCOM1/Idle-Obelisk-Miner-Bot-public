@@ -117,6 +117,9 @@ def build_state_dict():
             "lootbug": {
                 "open_only": bool(getattr(settings, "PHONE_FRAME", None)),
                 "visible": getattr(state, "lootbug_visible", False),
+                "dialog_until": getattr(state, "lootbug_dialog_until", 0.0),
+                "dialog_remaining": max(0, getattr(state, "lootbug_dialog_until", 0.0) - time.monotonic()),
+                "last_scan_ts": getattr(state, "lootbug_last_scan_ts", 0.0),
                 "alerts": getattr(state, "lootbug_alerts", 0),
                 "bulk": getattr(state, "lootbug_all_visible", False),
                 "enabled": getattr(state, 'lootbug_enabled', False),

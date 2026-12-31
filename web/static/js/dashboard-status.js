@@ -60,14 +60,14 @@ function updateScanCountdown(id, data, options={}) {
   const label=!data.enabled?'Off':options.blocked||(!remaining?'Ready':
     (hours?hours+':'+String(minutes).padStart(2,'0'):String(minutes))+':'+String(seconds%60).padStart(2,'0'));
   const mode=!enabled?'off':remaining?'waiting':'ready';
-  const caption=id==='s-gem-next' ? 'Scan '+label : label;
+  const caption=options.prefix?options.prefix+' '+label:id==='s-gem-next' ? 'Scan '+label : label;
   if(time.textContent!==caption)time.textContent=caption;
   if(host.dataset.mode!==mode)host.dataset.mode=mode;
   const progress=!enabled?0:remaining?Math.max(0,Math.min(1,1-remaining/schedule.total)):1;
   const transform='scaleX('+progress.toFixed(4)+')';
   if(fill.style.transform!==transform)fill.style.transform=transform;
   const detail=options.detail||'';
-  const title=(data.enabled?(options.blocked||('Next scan: '+label)):'Scanning disabled')+(detail?' \u00b7 '+detail:'');
+  const title=(data.enabled?(options.blocked||((options.prefix||'Next scan')+': '+label)):'Scanning disabled')+(detail?' \u00b7 '+detail:'');
   if(host.title!==title){host.title=title;host.setAttribute('aria-label',title);}
 }
 
@@ -217,9 +217,13 @@ function updateStatus(d) {
     } else if(lb.open_only){
       if(lb.visible && lbVal.dataset.lastAlert !== String(lb.alerts)) showToast(lb.bulk ? "Loot-All rewards opened" : "Lootbug open! Optional gem purchase is manual.");
       lbVal.dataset.lastAlert=String(lb.alerts);
-      lbVal.textContent=lb.visible ? (lb.bulk ? "Loot-All" : "Open · Manual buy") : "Auto-open ("+clicks+")";
+      lbVal.textContent=lb.bulk?'Loot-All':lb.visible?'Manual buy':lb.dialog_until?'Waiting':'Auto-open ('+clicks+')';
       lbVal.className='stat-value';
-      updateScanCountdown('s-lootbug-next',lb);
+      const detail=lb.last_scan_ts?'Last scan '+new Date(lb.last_scan_ts*1000).toLocaleTimeString():'';
+      if(lb.dialog_until){
+        updateScanCountdown('s-lootbug-next',{enabled:true,next_check_ts:lb.dialog_until,
+          next_check_remaining:lb.dialog_remaining},{prefix:'Wait',detail,blocked:lb.dialog_remaining>0?'':'Checking'});
+      }else updateScanCountdown('s-lootbug-next',lb,{detail});
     } else {
       setStatusMarkup(lbVal, `<span style="color:var(--green)">Active</span> <span style="font-size:.7em;color:var(--text-dim)">(${clicks}x)</span>`);
       lbVal.className = 'stat-value';

@@ -204,6 +204,7 @@ def _phone_collect_all(generation):
     row = _phone_row()
     collected = 0
     last_confirmed = None
+    retried = False
     while row and row[0] and collected < 40 and _cycle_active(generation):
         target, y, count = row
         if not count:
@@ -213,6 +214,7 @@ def _phone_collect_all(generation):
         if not _click_with_log(*target, "claim-button"):
             return collected
         row = None
+        unchanged = 0
         for delay in (.18, .35, .55):
             if not _cycle_wait(delay, generation):
                 return collected
@@ -222,6 +224,8 @@ def _phone_collect_all(generation):
             if check[2] is None:
                 continue
             delta = count - check[2]
+            if delta == 0 and check[0] and all(abs(a-b) <= 6 for a, b in zip(target, check[0])):
+                unchanged += 1
             if delta <= 0 or (delta > 1 and (check[2] != 0 or check[0])):
                 continue
             row = check
@@ -236,8 +240,16 @@ def _phone_collect_all(generation):
             break
         if row is None:
             state.freebie_observation = None
-            _log("[FREEBIES] Counter change not confirmed. Recheck next cycle.")
-            break
+            # A missed tap or instant refresh can leave the same free pack available.
+            # Only reuse the last verified match after three consistent fresh frames.
+            if unchanged == 3 and not retried:
+                retried = True
+                row = check
+                _log(f"[FREEBIES] Bank still at {count}. Green Claim verified 3 times. Retrying once.")
+                continue
+            reason = "bank unchanged" if unchanged == 3 else "inconsistent shop readings"
+            _log(f"[FREEBIES] No confirmed decrease from {count} ({reason}). Rechecking next cycle.")
+            return collected
         if row[0] and row[2] != 0:
             if not _cycle_wait(random.uniform(.5, 1.) - (time.monotonic()-started), generation):
                 return collected

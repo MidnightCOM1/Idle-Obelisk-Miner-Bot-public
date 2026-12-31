@@ -60,6 +60,8 @@ lootbug_enabled = False
 lootbug_clicked_count = 0            # number of successful lootbug clicks
 lootbug_bonus_count = 0              # Buy taps sent without an ADB error
 lootbug_last_click_ts = 0.0
+lootbug_last_scan_ts = 0.0
+lootbug_dialog_until = 0.0  # monotonic deadline for the single phone reward
 lootbug_next_check_ts = 0.0
 
 # ========= Founders feature =========

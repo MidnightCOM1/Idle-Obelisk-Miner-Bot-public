@@ -415,15 +415,19 @@ class LootbugTests(unittest.TestCase):
         workflows_stub = types.ModuleType("config.config_workflows")
         workflows_stub.WORKFLOWS = {}
         builder = helpers.load_module("builder_for_countdown", "web/state_builder.py")
-        builder.time = types.SimpleNamespace(time=lambda: 100.0)
+        self.state.lootbug_dialog_until = 80.0
+        builder.time = types.SimpleNamespace(time=lambda: 100.0, monotonic=lambda: 50.0)
         with patch.object(config, "app_state", self.state, create=True), \
              patch.dict(sys.modules, {"config.app_state": self.state, "core.adb_helper": adb_stub, "config.config_workflows": workflows_stub}), \
              patch.object(builder, "_get_gem_statistics", return_value={}), \
              patch.object(self.feature.random, "uniform") as rng:
             first = builder.build_state_dict()
             builder.time.time = lambda: 110.0
+            builder.time.monotonic = lambda: 62.0
             second = builder.build_state_dict()
         self.assertTrue(first["started"], first)
+        self.assertEqual(first["lootbug"]["dialog_remaining"], 30)
+        self.assertEqual(second["lootbug"]["dialog_remaining"], 18)
         self.assertEqual(first["lootbug"]["next_check_remaining"], 103)
         self.assertEqual(second["lootbug"]["next_check_remaining"], 93)
         self.assertEqual(first["lootbug"]["next_check_ts"], second["lootbug"]["next_check_ts"])

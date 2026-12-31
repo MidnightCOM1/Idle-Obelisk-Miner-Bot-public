@@ -66,3 +66,18 @@ test('status updates retain unchanged value markup and countdown nodes across al
   state.detect_level.armed=false;h.status(state);
   assert.equal(h.elements.get('s-level-next').querySelector('.scan-time').textContent,'Setup');
 });
+
+test('phone reward countdown supersedes the scan until verification ends',()=>{
+  const h=harness(),lootbug={enabled:true,open_only:true,next_check_remaining:12,
+    last_scan_ts:100,dialog_until:40,dialog_remaining:25.5};
+  h.status({lootbug});
+  const host=h.elements.get('s-lootbug-next'),time=host.querySelector('.scan-time');
+  assert.equal(time.textContent,'Wait 0:26');
+  assert.match(host.title,/Last scan/);
+  lootbug.dialog_remaining=0;
+  h.status({lootbug});
+  assert.match(time.textContent,/Checking/);
+  lootbug.dialog_until=0;
+  h.status({lootbug});
+  assert.equal(time.textContent,'0:12');
+});

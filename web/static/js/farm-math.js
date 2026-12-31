@@ -24,12 +24,12 @@ const Farm = (() => {
     const miss=1-p(s.stonks_chance);
     const hitProbability=1-(((1-refresh)*miss)/(1-refresh*miss))**Math.floor(used);
     const bonus=200*hits*multiplier;
-    const base=claims*s.freebie_gems_bonus;
+    const base=rolls*s.freebie_gems_bonus;
     const lootSpawns=hours*3*speed*s.lootbug_spawn_rate;
     const looted=lootSpawns*factor(s.lootbug_triple_chance,3);
     return {interval,incoming,used,claims,rolls,hits,hitProbability,bonus,base,gems:base+bonus,
       fill:timeFor(s.freebie_bank_cap-bank),timeFor,
-      items:claims+20*hits*multiplier,extraRelics:10*hits*multiplier,
+      items:rolls+20*hits*multiplier,extraRelics:10*hits*multiplier,
       lootSpawns,looted,gold:looted*p(s.lootbug_golden_chance)};
   }
   // Each consumed pack contains a geometric number of claims. For a single
@@ -55,12 +55,124 @@ const Farm = (() => {
         any:packs===0?0:-Math.expm1(packs*logMiss),median:required(.5),high:required(.9)};
     });
   }
+  // Amount credited by a single claim. The three Stonks channels share
+  // a tier roll, then make separate checks. Only one channel pays relics.
+  function challengeRewards(s,id){
+    const base=p(s.stonks_chance),superRate=p(s.super_stonks_chance),ultra=p(s.ultra_stonks_chance);
+    const jackpot=p(s.freebie_5x_chance),rows=new Map();
+    function add(amount,weight){
+      if(!weight)return;
+      const lo=Math.floor(amount),frac=amount-lo;
+      rows.set(lo,(rows.get(lo)??0)+(1-frac)*weight);
+      if(frac)rows.set(lo+1,(rows.get(lo+1)??0)+frac*weight);
+    }
+    if(id===89){
+      const tier=superRate*ultra;
+      add(0,1-tier);
+      for(let i=0;i<=3;i++)add(i,tier*[1,3,3,1][i]*base**i*(1-base)**(3-i));
+    }else{
+      const mult=s.stonks_multi??1,crit=mult*(s.super_stonks_multi??2);
+      const tiers=[[0,1-base],[mult,base*(1-superRate)],[crit,base*superRate*(1-ultra)],
+        [crit*(s.ultra_stonks_multi??1),base*superRate*ultra]];
+      for(const [m,w] of tiers){
+        if(id===85)add(10*m,w);
+        if(id===8){
+          add(s.freebie_gems_bonus+200*m,w*(1-jackpot));
+          add(5*s.freebie_gems_bonus+200*m,w*jackpot);
+        }
+      }
+    }
+    return [...rows].filter(([,w])=>w>0);
+  }
+  function freebieChallenge(s,id,need,packs){
+    const cap={8:100,85:5000,89:5}[id];
+    if(!cap||!Number.isInteger(need)||need<0||need>cap||!Number.isSafeInteger(packs)||packs<0||
+       !(s.freebie_refresh_chance>=0&&s.freebie_refresh_chance<100)||
+       !(s.stonks_chance>=0&&s.stonks_chance<=100)||
+       (id===8&&(!Number.isSafeInteger(s.freebie_gems_bonus)||s.freebie_gems_bonus<0)))return null;
+    const r=p(s.freebie_refresh_chance),rows=challengeRewards(s,id);
+    if(!rows.length||rows.some(([v])=>!Number.isSafeInteger(v)||v<0))return null;
+    const positive=rows.filter(([v])=>v>0);
+    const mean=positive.reduce((a,[v,w])=>a+v*w,0)/(1-r);
+    if(!need)return {mean,hit:1,median:0,high:0};
+    if(!positive.length)return {mean,hit:0,median:null,high:null};
+    const success=positive.length===rows.length?1:Math.min(1,positive.reduce((a,[,w])=>a+w,0));
+    const h=success/(1-r+r*success),repeat=r*h;
+    // Condition on packs with at least one positive claim. After each hit
+    // we either hit again in this pack or move on to the next positive pack.
+    // Collapse common units (e.g. 12, 24 and 600 relic chests).
+    function gcd(a,b){return b?gcd(b,a%b):a;}
+    const unit=positive.reduce((g,[v])=>gcd(g,v),0);
+    need=Math.ceil(need/unit);
+    const options=positive.map(([v,w])=>[Math.min(need,v/unit),w/success]);
+    const step=Math.min(...options.map(([v])=>v));
+    const max=Math.ceil(need/step),finish=[0];
+    let prev=new Float64Array(need+1),now=new Float64Array(need+1);
+    for(let k=1;k<max;k++){
+      for(let j=1;j<=need;j++){
+        let chance=0;
+        for(const [v,w] of options)chance+=w*(j<=v?1:repeat*now[j-v]+(1-repeat)*prev[j-v]);
+        now[j]=chance;
+      }
+      finish.push(Math.min(1,now[need]));
+      [prev,now]=[now,prev];
+    }
+    finish.push(1);
+    function reach(n){
+      if(!n)return 0;
+      if(h>=1)return finish[Math.min(n,max)];
+      // Binomial mixture over the number of positive packs.
+      // Sum the small tail directly to preserve rare multi-hit outcomes.
+      const upper=n*h<max;
+      let log=n*Math.log1p(-h),sum=0;
+      for(let k=0;k<=n;k++){
+        if(k>=max&&!upper)break;
+        const mass=Math.exp(log);
+        if(k>=max&&sum+mass===sum)break;
+        sum+=mass*(upper?(finish[k]??1):1-finish[k]);
+        log+=Math.log((n-k)*h/((k+1)*(1-h)));
+      }
+      return Math.max(0,Math.min(1,upper?sum:1-sum));
+    }
+    function required(q){
+      let lo=0,hi=1;
+      while(reach(hi)<q){
+        if(hi===Number.MAX_SAFE_INTEGER)return null;
+        hi=Math.min(hi*2,Number.MAX_SAFE_INTEGER);
+      }
+      while(hi-lo>1){
+        const mid=lo+Math.floor((hi-lo)/2);
+        if(reach(mid)>=q)hi=mid;else lo=mid;
+      }
+      return hi;
+    }
+    return {mean,hit:reach(packs),median:required(.5),high:required(.95)};
+  }
   function craft(s,bulk=false){
     return [2,3,5,10,20,100].reduce((value,m)=>{
       const chance=s[m===2?'double_craft_chance':m===3?'triple_craft_chance':'craft_'+m+'x_chance']??0;
       const scale=m===10||m===100?10:1;
       return value*factor(bulk?chance:Math.floor(chance*scale)/scale,m);
     },s.bar_output_multi);
+  }
+  // Owned bars reduce an inventory target, but never a production objective.
+  function craftBudget(s,cost,ore,need,mult,rate){
+    if(![ore,need,rate].every(v=>Number.isFinite(v)&&v>=0)||
+       !Number.isSafeInteger(cost)||cost<1||!Number.isFinite(mult)||mult<1)return null;
+    const free=p(s.free_craft_chance);
+    const perPaid=craft(s)*mult/(1-p(Math.floor(s.free_craft_chance)));
+    const bulk=craft(s,true)*mult/(1-free);
+    if(!(perPaid>0&&bulk>0&&Number.isFinite(perPaid+bulk)))return null;
+    const paid=Math.floor(ore/cost),goal=Math.ceil(need);
+    let crafts=Math.ceil(goal/bulk);
+    // Compare the actual floored batch, including floating point boundaries.
+    if(!Number.isSafeInteger(crafts))return null;
+    if(crafts&&Math.floor((crafts-1)*bulk)>=goal)crafts--;
+    if(Math.floor(crafts*bulk)<goal)crafts++;
+    const needed=crafts*cost,short=Math.max(0,needed-ore);
+    if(!Number.isSafeInteger(needed)||!Number.isFinite(paid*bulk))return null;
+    return {paid,perPaid,bulk,crafts,needed,short,output:Math.floor(paid*bulk),
+      over:Math.floor(crafts*bulk)-goal,seconds:short===0?0:rate?Math.ceil(short*3600/rate):Infinity};
   }
   function offline(hours,founder,starLock,keeper,slots=1){
     const h=Math.min(hours,founder?24:12);
@@ -148,7 +260,7 @@ const Farm = (() => {
   }
   // A single online scenario, with no claims, firing or automatic refuels.
   // All times are offsets from the input snapshot, never wall-clock alarms.
-  function checkIn(models,s,h,{packs,next,bugs,elapsed,bombs,watch,tick,fuel,lead}){
+  function checkIn(models,s,h,{packs,next,bugs,elapsed,bombs,watch,tick,fuel,lead,banksOnly=false,fromAway=false}){
     const banks=[],timers=[],missing=new Set(),speed=s.game_speed_multi;
     if(![speed,h].every(x=>Number.isFinite(x)&&x>0)||!Number.isFinite(lead)||lead<0)return null;
     const valid=x=>Number.isSafeInteger(x)&&x>=0;
@@ -159,14 +271,14 @@ const Farm = (() => {
       const r=reward(s,h,packs,false,next??period);
       banks.push({type:'packs',page:'rewards',full:r.fill,loss:r.timeFor(cap-packs+1),
         lost:Math.max(0,packs+r.incoming-cap),stock:packs,cap});
-    }else missing.add('rewards');
+    }else missing.add(fromAway?'away':'rewards');
     const slots=s.lootbug_bank_cap,step=1200/s.lootbug_spawn_rate;
     if(valid(bugs)&&valid(slots)&&bugs<=slots&&Number.isFinite(step)&&elapsed>=0&&elapsed<step){
       const room=slots-bugs;
       banks.push({type:'bugs',page:'lootall',full:Math.max(0,(room*step-elapsed)/speed),
         loss:((room+1)*step-elapsed)/speed,lost:Math.max(0,Math.floor((elapsed+horizon*speed)/step)-room),
         stock:bugs,cap:slots});
-    }else missing.add('lootall');
+    }else missing.add(fromAway?'away':'lootall');
     const [skin,itemTick,capacity]=bombs;
     for(const id of watch){
       const r=[0,1].includes(skin)&&valid(capacity)&&Number.isFinite(itemTick)&&itemTick>=0&&valid(bombs[3+id])?
@@ -193,11 +305,11 @@ const Farm = (() => {
     });
     banks.sort((a,b)=>a.loss-b.loss);
     timers.sort((a,b)=>a.end-b.end);
-    const deadline=Math.min(banks[0]?.loss??Infinity,timers[0]?.end??Infinity);
+    const deadline=Math.min(banks[0]?.loss??Infinity,banksOnly?Infinity:timers[0]?.end??Infinity);
     const safe=Number.isFinite(deadline)?Math.max(0,Math.ceil(deadline)-1):null;
-    return {banks,timers,missing:[...missing],unknownTanks,safe,
+    return {banks,timers,deadline,missing:[...missing],unknownTanks,safe,
       check:safe===null?null:Math.max(0,safe-Math.ceil(lead*60)),horizon};
   }
-  return {p,factor,reward,stonksOdds,craft,offline,away,train,dig,checkIn};
+  return {p,factor,reward,stonksOdds,freebieChallenge,craft,craftBudget,offline,away,train,dig,checkIn};
 })();
 if(typeof module!=='undefined')module.exports=Farm;

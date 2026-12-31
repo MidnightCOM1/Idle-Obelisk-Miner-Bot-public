@@ -145,7 +145,32 @@ const Rolls=(()=>{
     return {p,rolls,rows,mean:p*rolls,hit:reach(chests),required:hi,previous:reach(hi-1),
       achieved:reach(hi),missing:Math.max(0,hi-chests),distinct:rows.reduce((sum,r)=>sum+r.hit,0)};
   }
-  return {requiredChests,chestPool,chestPlan,skinBonus,pets,sizes,denominator,estimate,atLeast};
+  // Each higher floor includes the earlier color rolls. Golden is separate.
+  const floorNames=['Golden','Rainbow','Golden Rainbow','Galactic','Golden Galactic','Prismatic','Golden Prismatic'];
+  function floorPlan(s,index,need,rate,hours){
+    const chances=['golden','rainbow','galactic','prismatic'].map(k=>s[k+'_floor_chance']);
+    const screens=Math.floor(rate*hours);
+    if(!chances.every(x=>Number.isFinite(x)&&x>=0)||!Number.isInteger(index)||!floorNames[index]||
+       !Number.isInteger(need)||need<0||need>10000||!Number.isSafeInteger(screens)||
+       ![rate,hours].every(x=>Number.isFinite(x)&&x>=0))return null;
+    const [g,r,a,b]=chances.map(x=>Math.min(x/100,1)),gal=r*a,prism=gal*b;
+    const rows=[g,r,g*r,gal,g*gal,prism,g*prism].map((p,i)=>({
+      name:floorNames[i],p,expected:screens*p,any:atLeast(1,p,screens)
+    }));
+    const {name,p}=rows[index];
+    return {name,rows,screens,...trialPlan(p,need,screens,rate)};
+  }
+  function trialPlan(p,need,trials,rate){
+    if(!(p>=0&&p<=1)||!Number.isInteger(need)||need<0||need>10000||
+      !Number.isSafeInteger(trials)||trials<0||!Number.isFinite(rate)||rate<0)return null;
+    function budget(confidence){
+      const clears=need===0?0:requiredChests(need,p,confidence);
+      const seconds=clears===0?0:clears===null||rate===0?Infinity:Math.ceil(clears*3600/rate);
+      return {clears,seconds};
+    }
+    return {p,need,hit:atLeast(need,p,trials),median:budget(.5),high:budget(.95)};
+  }
+  return {trialPlan,floorNames,floorPlan,requiredChests,chestPool,chestPlan,skinBonus,pets,sizes,denominator,estimate,atLeast};
 })();
 if(typeof module!=='undefined')module.exports=Rolls;
 

@@ -19,10 +19,32 @@ Example rates are editable and may differ from your play.
 | Activities | [Worlds](#world-monuments-and-quests), [combat](#combat-and-production), [fishing](#fishing-stars-and-offline), [pet quests](#progress-and-planning) |
 | Arcanist | [Spells, mana, wizard resets and runes](#arcanist) |
 | Archaeology | [Digging and event training](#progress-and-planning) |
-| Planning | [Progress report](#progress-report), [Founder Lounge](#founder-lounge), [notice hand-ins](#crafting-notices-and-stars) |
+| Planning | [Next check](#next-check), [Progress report](#progress-report), [Founder Lounge](#founder-lounge), [notice hand-ins](#crafting-notices-and-stars) |
 
 The [phone guide](PHONE.md) covers the in-game export and [optional imports](#optional-root-data).
 See [formula checks](#formula-checks-for-android-v2266) for the calculation details.
+
+## Next check
+
+Use **Planning → Next check** to compare online bank limits and timer
+expirations during a session with no collections, firing or refueling.
+Choose whether to check before the first loss alone or include timer expiry.
+The planner subtracts the lead time from the last whole second before the
+earliest known deadline. A full bank may have time left until its next arrival.
+
+- Enter current pack and event counts in Rewards and Loot-All forecast,
+  or select Offline banks as the source for both counts and game timers.
+  Both options use online rates, occupied Lootbug slots and constant speed.
+- Bomb banks supplies starting charges, capacity, skin and recharge inputs.
+  Watch the four rotation bombs, the selected bomb, all bombs or none.
+  The first blocked charge uses one more interval than the remaining space,
+  accounting for recharge buffs that expire during that interval.
+- Item timers and Buffs & supplies provide active effects. Fuel coverage
+  supplies the suit selection and loaded game seconds. Empty or unknown
+  tanks are listed as excluded. Stored items and spare fuel are not consumed.
+
+All times are relative to the scenario start. Match the linked inputs to
+the export before planning. There are no background alerts or game actions.
 
 ## Founder Lounge
 
@@ -70,6 +92,15 @@ The estimates describe gross rewards before inventory limits.
   Override the estimate for a different scenario. Useful copies count
   only the first 150 per type. Pack thresholds use a binomial distribution
   with fixed eligibility and independent draws.
+  For set completion, each draw reduces the number of missing types by
+  one with probability missing / pool size. The planner tracks the full
+  distribution and checks the 50% and 95% thresholds after whole packs.
+  The opening comparison isolates one unlock at a time, keeping all
+  other conditions fixed. Both Black Hole types enter together. The
+  original set still requires the same missing types in the larger pool.
+  The expanded set also requires unowned newcomers.
+  Golden Gifts use the same calculation with five initially missing
+  outcomes and one draw per opening. Both forecasts include duplicates.
 - Ordinary rewards use fun_roll_gift_loot (0x1f7dbc4). Twelve initial
   outcomes are equally likely. Later successful rolls replace earlier
   outcomes, including the final one-in-2,500 Divine Chest roll. The
@@ -80,6 +111,15 @@ The estimates describe gross rewards before inventory limits.
   Check the fishing flag, ascension and both skin flags for your scenario.
   The optional progress import reads these flags and gift stocks from
   a save. Exported stats still supply the sticker counts.
+  Choose a target reward and amount to compare a batch total with a
+  single large hit. The latter uses the inclusive integer range for
+  each matching outcome, retaining the mass at the 30 Fuel floor.
+  The 3×, 50× and applicable 10× branches stack. Skins skip them.
+  Best drop at 95% means the largest amount at least one gift reaches
+  with probability at least 95%. Batch totals use repeated convolution
+  with a single bin for all results at or above the goal. The general
+  convolution is limited to 2,000 units for browser responsiveness.
+  The single-drop forecast accepts larger goals.
 - Golden Gifts use a separate five-way roll (0x1f8b94c). Each row has a
   20% chance. A gift or pack received as loot stays unopened in the model.
   The opening animation delay does not determine replenishment.
@@ -173,7 +213,10 @@ also enforces loopback access on the viewer endpoints.
   Miner skins, Floor progress and Fuel coverage. One read supplies inventory,
   card levels, shards, fuel, XP, challenge state and balances
   to these pages together. The import is held in the
-  open tab only. Disabling restores prior inputs and drops inventory data.
+  open tab only. Use **Restore manual inputs** or disable the switch to
+  restore all supported calculators to their state before the first import.
+  This discards edits made on those pages since then. Event budget has a
+  separate restore button. Both switches stay off by default.
   Calculations still use the latest stats export for modifiers. Re-export
   after changing upgrades so these two observations agree.
 
@@ -202,7 +245,11 @@ compute expected outcomes. They do not predict the next random draw.
   and refresh. Base Stonks amounts are 200, 20 and 10 (0xf21dc4, 0xf21e50,
   0xf21edc), followed by partial rounding. Super and Ultra are nested.
   The in-game reward panel identifies guaranteed rewards per claim.
-  A five-roll jackpot adds four loot rolls. For refresh probability r and
+  A five-roll jackpot multiplies the base gems and item chests by five
+  (0xf20c84–0xf20d74), including the base credit toward challenge 8
+  (0xf21020). It leaves the three Stonks checks unchanged. The forecast
+  uses the exported jackpot rate and excludes temporary guaranteed rolls.
+  For refresh probability r and
   Stonks chance p, mean claims from N consumed packs are N/(1−r). The chance
   to miss one Stonks type through one pack is (1−p)(1−r)/(1−r(1−p)).
   Projections assume constant speed and independent attempts. Leave **Next pack
@@ -390,7 +437,19 @@ The rate is measured in credited clears per real hour, with boosts included.
   separately from Rainbow floors. Galactic follows Rainbow and Prismatic
   follows Galactic. Multi-rock success triples size. Rainbow ore payout
   requires Golden. Gleaming veins roll independently of Golden and Rainbow.
-  Throughput, zone chance and unit values are user inputs.
+  Throughput, zone chance and unit values are user inputs. Include the
+  ore card factor in base ore. Mining averages individual rounded payouts
+  before rock size (0x20c327c, 0x20c3384), weighting floor, ore and portal
+  outcomes independently. The multi-rock chance uses whole percentages.
+  Golden and Rainbow ore rolls use tenths of a percent.
+  Mining estimates the chance of a selected combination in whole
+  clears. The model treats each eligible clear as an independent trial
+  at constant exported rates. It does not predict the seeded sequence.
+  Nested colors include higher tiers. For goals of 1–10,000 matches,
+  the calculator finds the first clear count reaching 50% and 95% via
+  the binomial tail. Challenges 74 and 86 use the same hourly rate
+  and subtract objective progress. For 86 enter only World 4 throughput.
+  The example rate is per real hour, with game speed already included.
 - Void portal rolls (0x20b84d8–0x20b8b0c) nest Golden, Rainbow and
   Galactic. The portal base is multiplied by the fueled Void factor
   only while active and fueled, then by the applicable color factors
@@ -486,6 +545,16 @@ The rate is measured in credited clears per real hour, with boosts included.
   latter uses cumulative XP targets, preserves leftover tank time and
   applies the new duration only to subsequent refills. Times approximate
   continuous XP gain and ignore the phase of the one-second tick.
+* **Drone challenges.** The app increments #23 once per Midas refuel
+  (menu handlers 0xe765a8 and 0xe82158). Enter the count since activation.
+  The state update reads Chain and Starburst grades for #40 and #59
+  (0x1bc9ce4 and 0x1bcab48) and loaded Elixir seconds for #80
+  (0x1bcac38). The latter needs 8,640,000 game seconds at once.
+  Edit tanks and inventory in Fuel coverage. For the selected suit in
+  Drone grades, #40 and #59 use that scenario's XP and tank instead.
+  Other suits start at zero XP unless imported. The budget assumes all
+  refills at today's grade, one at a time, with no competing fuel use.
+  The alternative refill count allows grade gains between tanks.
   The projected cap from
   `funGetDroneGradeCap` (0x1f5f8cc) includes suit-specific modifiers, active
   idols, tribute and World 4 statue counts. Enter the card tier and extra
@@ -555,7 +624,15 @@ The rate is measured in credited clears per real hour, with boosts included.
 - `funStarsRollForStarToAppear` (35358776) uses spawn rate divided by 50.
   `funStarsCreateStar` (35316548) checks Super before regular double and
   triple rolls. `funStarsCreateSuperStar` (35319384) rolls triple and tenfold.
-  Enter only eligible clears. Variant yield assumes independent rolls.
+  Enter only eligible clears per real hour, including speed. Variant yield
+  assumes independent rolls. Set auto-only to 1 to exclude manual catches.
+  The regular card factor applies only to regular star value.
+  In Challenges, 62 counts automatic Super Star value, 95 counts Vulpecula
+  value, 73 and 77 count individual giants and Novagiants of either type.
+  88 requires a radiant Novagiant Eridanus, 98 a radiant Novagiant Super Star.
+  The ownership check (0x21b645c) requires Obelisk 23 and star level 1.
+  First-hit odds use whole clears and a shared initial spawn for both groups.
+  Goal times approximate remaining progress divided by mean hourly yield.
   `objStar_Step_0` and `objSuperStar_Step_0` apply the Novagiant bonus
   when Supernova and Supergiant occur together.
 - **Farming → Offline banks** estimates one absence. Enter both bank
@@ -901,7 +978,22 @@ The rate is measured in credited clears per real hour, with boosts included.
   price before advancing it. `funZS_barcosts` (0x221f340) adds eight step
   increases above indices 8, 12, 16, 20, 36, 44, 56 and 64. The crafting
   menu floors the result after the exported cost factor. The target budget
-  uses the Craft All average and a manual card multiplier.
+  uses the Craft All average and floors the batch once. The minimum
+  count checks the floored output at the boundary. The card comparison
+  holds all other Card effects and Infernal card settings fixed.
+  Each material keeps its own inputs in this tab. The optional progress
+  import loads ore, bars and the initial card factor. Restoring manual
+  inputs discards the imported scenarios for every material.
+- Challenges 4, 9, 30, 36 and 48 count new Tin, Copper, Demonite, Cranium
+  and Twinklestone bars. Normal crafting (0x28cde18–0x28ce4d0) and Craft
+  All (0x28d065c–0x28d0ce0) credit output. Only entered or imported
+  challenge progress reduces the target. Existing bars reduce the
+  separate inventory goal in Bar crafting.
+- Challenges 15 and 57 credit Mithril and Tin from Transmuter
+  (0x20c4748 and 0x20c460c). Enter only matching rocks and the real rate
+  of matching screens in Transmuter. The extreme screen counts exclude
+  branches with zero probability. Dividing by mean yield estimates
+  throughput and does not give the expected first completion time.
 - **Planning → Notice hand-ins** compares all eight subsets per tier.
   Enter the displayed quantities after discounts and one stock per fish.
   The optional progress import reads both sets of three slots and shared
@@ -948,6 +1040,117 @@ threshold for confidence c is ceil(log(1−c)/log(1−p)). Massive requires
 the Big roll. Golden catches advance Butterfly with skin B (0x289b9d4).
 Catches differ from spawn events in Contracts & chests.
 
+### Challenge progress
+
+- Challenges 11, 18, 27 and 53 compare held gold with the goal. Enter
+  current gold or use the optional progress import. Challenge 56 counts
+  Midas earnings only (0x20c4a14). Enter its cumulative progress separately.
+  Mining uses the same base price for sales and Midas. For zero-based ore
+  index i the price starts at 0.05 and grows by 0.03 + i / 100 after each
+  ore. From index 26, multiply by 1.3 + (i − 26) / 5 (0x22495c4–0x224985c).
+  Use a custom weighted price for mixed ores. The equipped Midas ratio
+  is 0.1 + 0.01 × suit level. Fuel adds 1.2 + 0.18 × fuel grade
+  (0x1e3006c–0x1e30274). Enter the share of mined value with fuel or
+  leave −1 for the export snapshot. Estimates assume unchanged equipment,
+  no spending and no existing stock sales.
+
+- Challenges 46, 51, 61 and 67 use the ore payout (0x20c3b60,
+  0x20c3ccc, 0x20c4158 and 0x20c3e38). Set the percentage of rocks
+  containing that ore. The default 100% is a pure-ore scenario. For 61
+  use Adamant on Jungle floors 61–66. Enter eligible screens per real
+  hour in Mining. Estimates exclude forced conversions and bomb effects.
+- Challenges 71 and 78 count one per Golden rock (0x20c2018 and
+  0x20c22f8). For 78 the rock must be Crabrock on a Galactic Rainbow
+  floor. Challenge 97 checks the Rainbow ore flag on Prismatic floors
+  (0x20c2cc8–0x20c2e10). Golden and Rainbow roll separately at 0x20b7d44
+  and 0x20b7e48. Only the Rainbow yield bonus requires both flags.
+
+- Challenges 43 and 50 check current floor 40 or 46 and zero regular
+  upgrades on descent (0x2149284, 0x214934c). A fresh route starts on
+  floor 1 without credited clears. The exported requirement multiplier
+  stays fixed. Set a realistic rate without regular upgrades in Floor progress.
+- Challenge 25 checks the first research level (0x1bcb148). Missing bars
+  use the stock entered in Vein research. Challenges 41, 49, 64 and 72
+  count awarded units in funVeinGetVein (0x21cf9d0, 0x21cfae8, 0x21d0150,
+  0x21d026c). Stay on floor 1 after prestige for 41. The helper accepts
+  up to two unlocked floors. Use Deepsea rocks for 49, Magma rocks on
+  floors 43–48 for 64 and Stone rocks from floor 73 onward for 72.
+- Challenges 69, 84 and 92 give one credit per qualifying depletion
+  (0x21cfcdc, 0x21cffe4, 0x21d076c). For 84 choose the zone in Vein zones.
+  These forecasts assume independent floor, portal and vein rolls. Set
+  matching zone rocks to the measured percentage of eligible rocks on
+  each screen. The default 100% models a pure zone. Enter the matching
+  card factor, base yield and real screen rate in Vein zones.
+
+- Challenges 7, 20 and 32 count new PP in `funGetPrestigePoints`
+  (0x1e07fbc, 0x1e080ec, 0x1e08054). Enter the level, XP since prestige,
+  target and measured XP rate in Prestige. The first qualifying level
+  starts at your current level or 20, whichever is higher. Repeated runs
+  use a fixed multiplier and exclude existing PP.
+- `funPrestige` (0x1e06890–0x1e06d98) awards one credit at mining levels
+  120, 125, 200 and 330 or higher for Challenges 37, 52, 68 and 83.
+  Challenges 79 and 87 check the highest unlocked floor against 102 and
+  120 respectively. Enter that floor in Floor progress if farming below
+  it. The current floor only proves a lower bound. The route stops at
+  the world cap. Level and floor times may overlap. These previews
+  never initiate a prestige.
+- Challenges 16, 44 and 76 use the Contracts & chests batch and count
+  completed in this prestige. The optional Experimental import fills
+  this count from `contractsCompletedThisPrestige`. `funContractComplete_main`
+  (0x1bdf7f8–0x1bdf950) reports the total after each completion, including
+  bulk hand-ins. Challenge 44 checks all regular upgrade levels for zero.
+  Contract upgrades are allowed. For 76, stay on floors 1–2 as instructed
+  by the game. The progress helper (0x1bcc004–0x1bcc0f0) checks
+  `screensUnlocked <= 4`. Floors 3–4 are shown as uncertain. A blocked
+  scenario models a new prestige at the current reward rate. Already
+  recorded challenge progress is displayed separately when available.
+
+- Fire All challenges use Bomb banks inputs and the game speed and hours
+  from that scenario. Android v2.2.66 `fireAllBombs` credits effective uses
+  for MEGABOMB, Battery, Basic and D20 (challenges 6, 24, 35 and 42 at
+  0x1b80a48, 0x1b7f7ac, 0x1b80690 and 0x1b80bf8). Challenge 47 checks
+  Battery increases at 0x1b81fa0. Challenges 60 and 81 check Cherry stock
+  spent on Battery and Gem (0x1b7f82c and 0x1b80ad0).
+  The isolated forecast assumes immediate firing at cap, retaining any
+  starting excess. Only the first volley can spend the initial Cherry
+  pool. The last volley uses a binary search for the smallest sufficient
+  stock under favorable or worst rolls. These bounds use natural recharge
+  with timer expiry, fixed capacity and zero initial partial progress.
+  The separate rotation forecast includes the configured interval and
+  expected Battery and D20 refills. It does not fire any bombs.
+- Challenges 8, 85 and 89 reuse the Rewards scenario, including the
+  starting bank, first countdown and manual rates. Challenge 8 includes
+  gem Stonks (0xf226a8). Challenge 85 credits only the relic payout
+  from Stonks (0xf2352c). Challenge 89 counts one hit per successful
+  Ultra channel (0xf22220, 0xf22994, 0xf23094). The three channels
+  share their Super and Ultra rolls (0xf21a20, 0xf21c34).
+  With per-claim progress probability p and refresh rate r, a consumed
+  pack contributes with probability h = p / (1 − r + rp). A positive
+  claim has probability rh of another positive claim in the same pack.
+  A recurrence over remaining progress gives the chance to finish after
+  k contributing packs. Weighting by a binomial count of those packs
+  gives the forecast including partial rounding and repeated refreshes.
+  Times assume constant speed and no delay between claims.
+
+- The Android state check (0x1bc94ec) reads the current world for 45
+  and 70. Challenge 38 counts built statues. Challenge 55 counts Gilded
+  or better across sets 1 and 2, and 75 counts built statues in set 2.
+  These values come from the normal export. Reaching a target does not
+  confirm that the challenge is active or its reward has been claimed.
+- Enter artifact ownership for tiers 1 and 2 combined (12). For 54
+  enter Gilded or better Ore and Bar counts separately. Surplus cards
+  in one category cannot cover a shortfall in the other. The Star
+  requirement (63) also includes higher tiers. Polychrome Ore (65)
+  includes Infernal. Challenge 94 uses only Infernal Misc cards.
+  A manual Experimental import can supply these arrays. Incomplete
+  arrays keep the affected field manual.
+- Challenges 82 and 90 use the planned catches and hourly rate in
+  Lootfrogs. The catch handler increments 82 for Golden (0x289b900)
+  and 90 for Big with the Golden flag (0x289bd78). The latter includes
+  Massive. Estimates assume independent Golden and Big rolls and
+  independent catches. Enter progress during the active challenge.
+  Lifetime counters can include catches from before activation.
+
 ### Progress and planning
 
 - `funPetGetPrice`, `funPetGetTotalLevelReq` and `funPetGetLevelUpChance`
@@ -981,7 +1184,7 @@ Catches differ from spawn events in Contracts & chests.
   with refills. Battery capacity increases (0x1b81f30) and Gem Bomb gems
   (0x1b82568) count toward their respective quests. Starfish counts one
   XP per caught Novagiant Super Star (0x104acc4). The Stars scenario
-  assumes every eligible spawn is caught. These previews require skin B
+  follows the auto-only selection. These previews require skin B
   to earn XP and use the selected scenario hours. They do not extrapolate
   starting bomb balances into a repeatable hourly rate.
 - Pet quests links to the scenario used for each pet. For Rabbit, set the

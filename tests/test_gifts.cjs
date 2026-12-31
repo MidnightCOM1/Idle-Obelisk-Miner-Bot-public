@@ -45,6 +45,46 @@ test('Golden Gifts have one of five rewards, without chained openings',()=>{
   near(G.golden(0).any,0);
 });
 
+test('Set completion counts duplicate draws and only currently eligible gaps',()=>{
+  const counts=Array(12).fill(0);
+  counts.fill(150,0,4);
+  const s={...base,stickers_array:counts};
+  const calc=n=>G.packs(s,n,0,1).coverage;
+  const r=calc(1);
+  near(r.complete,6/343);
+  near(r.any,1-(4/7)**3);
+  assert.equal(calc(0).complete,0);
+  assert.equal(calc(1e12).complete,1);
+  for(const [limit,p] of [[r.median,.5],[r.high,.95]]){
+    assert.ok(calc(limit).complete>=p);
+    assert.ok(calc(limit-1).complete<p);
+  }
+  counts.fill(1);
+  for(const n of [0,5])assert.deepEqual(calc(n),{complete:1,any:0,median:0,high:0});
+});
+test('Delaying openings dilutes current targets and adds both Black Hole types',()=>{
+  const r=G.packs(base,1,11,1);
+  const frogs=r.unlocks.find(u=>u.requirement==='Black Hole 1');
+  assert.deepEqual(frogs.added,['Frogspawn','Golden Frog']);
+  assert.equal(frogs.after,9);
+  near(frogs.chance,1-(8/9)**3);
+  near(frogs.currentSet,frogs.chance);
+  near(frogs.expandedSet,6/729);
+  assert.ok(frogs.currentSet<r.coverage.complete);
+  assert.equal(r.unlocks.find(u=>u.requirement==='World 3').chance,0);
+  assert.equal(r.unlocks.some(u=>u.requirement==='Obelisk 37'),false);
+  const all={...base,worlds_unlocked:3,obelisk_level:60,black_hole_level:1};
+  assert.deepEqual(G.packs(all,1,0,1,3).unlocks,[]);
+});
+test('Golden Gifts need five distinct outcomes in the batch',()=>{
+  assert.equal(G.golden(4).coverage.complete,0);
+  const c=G.golden(5).coverage;
+  near(c.complete,120/5**5);
+  assert.equal(c.median,10);
+  assert.equal(c.high,21);
+  assert.equal(G.golden(Number.MAX_SAFE_INTEGER).coverage.complete,1);
+});
+
 const opts={count:100,regular:true,gilded:true,fishing:true,ascension:0};
 test('Ordinary gift rolls conserve probability and use the last successful override',()=>{
   for(const obelisk_level of [0,3,29,30,36,37,59,60,64,70]){
@@ -78,6 +118,48 @@ test('Normal and fallback branches use distinct sticker rolls and truncated boun
   const gems=r.rewards.find(row=>row.name==='Gems');
   near(gems.p,c(1).p+c(8).p+c(13).p);
   near(gems.hit,1-(1-gems.p)**100);
+});
+test('Gift totals accumulate small hits independently of the best drop',()=>{
+  const {cases}=G.ordinary(base,opts);
+  const p=G.odds(base,true,true)[21];
+  const r=G.giftGoal(cases,'Miner Skin',2,3);
+  near(r.total,3*p*p*(1-p)+p**3);
+  assert.equal(r.single,0);
+  assert.equal(r.max,1);
+  assert.equal(G.giftGoal(cases,'Miner Skin',2,1).total,0);
+  assert.equal(G.giftGoal(cases,'Gems',1,0).total,0);
+  assert.equal(G.giftGoal(cases,'Gems',0,1),null);
+  assert.equal(G.giftGoal(cases,'Frogspawn',1,50),null);
+  assert.equal(G.giftGoal(cases,'Gems',3000,100).total,null);
+});
+test('Gift thresholds preserve floor mass, bonus stacking and quantile boundaries',()=>{
+  const {cases}=G.ordinary({...base,obelisk_level:12},opts);
+  const fuel=cases.find(c=>c.id===17);
+  near(G.giftGoal(cases,'Fuel',30,1).per,fuel.p);
+  near(G.giftGoal(cases,'Fuel',31,1).per,fuel.p*(1-12/21*.95*(1-1/2500)));
+  const gem=cases.find(c=>c.id===1);
+  const maximum=gem.max*1500;
+  near(G.giftGoal([gem],'Gems',maximum,1).per,gem.p*gem.boost/20/2500/(gem.max-gem.min+1));
+  const plan=G.giftGoal(cases,'Gems',200,100);
+  for(const [amount,q] of [[plan.median,.5],[plan.reliable,.95]]){
+    assert.ok(G.giftGoal(cases,'Gems',amount,100).single>=q);
+    assert.ok(G.giftGoal(cases,'Gems',amount+1,100).single<q);
+  }
+});
+test('Gift convolution agrees with exhaustive pairs including crossing the goal exactly',()=>{
+  const {cases}=G.ordinary(base,opts);
+  const p=1/2500;
+  const plan=G.giftGoal(cases,'DIVINE Chest',1,100);
+  for(const [count,q] of [[plan.half,.5],[plan.high,.95]]){
+    assert.ok(1-(1-p)**count>=q);
+    assert.ok(1-(1-p)**(count-1)<q);
+  }
+  const outcomes=[[0,1-p],[1,p*.95*(1-p)],[3,p*.05*(1-p)],[50,p*.95*p],[150,p*.05*p]];
+  for(const target of [1,2,3,4,50,51,100,150,300,301]){
+    let expected=0;
+    for(const [a,x] of outcomes)for(const [b,y] of outcomes)if(a+b>=target)expected+=x*y;
+    near(G.giftGoal(cases,'DIVINE Chest',target,2).total,expected);
+  }
 });
 test('All gift ranges remain finite across world and obelisk gates',()=>{
   const ids=new Set();

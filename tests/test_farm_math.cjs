@@ -9,7 +9,8 @@ test('jackpot adds rolls without duplicating Stonks attempts',()=>{
   assert.equal(r.rolls,100);
   assert.equal(r.claims,20);
   assert.equal(r.bonus,48);
-  assert.equal(r.gems,268);
+  assert.equal(r.gems,1148);
+  assert.equal(r.items,104.8);
   assert.equal(r.hitProbability,1-.99**20);
   assert.equal(r.looted,6);
 });

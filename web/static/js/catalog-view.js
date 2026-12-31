@@ -4,7 +4,7 @@ const catalogInputs={
   telescope:[['Levels to buy',1,1]],
   starlevels:[['Levels to buy',1,1],['Stars collected',0],['Other cap bonus',0],['Orion card level',0]],
   fishboard:[['Tier 1 tokens',0],['Tier 2 tokens',0],['Arcana cap bonus',0]],
-  tackle:[['Levels to buy',1,1]],contracts:[['Unspent contract points',0]],statues:[['Miner skins owned',0],['Builds to plan',1,1],['Gems available',0],['Gems to reserve',0],['Legacy unlock (0 or 1)',0]],skills:[['Available points',0]],workshop:[],challenges:[['Objective progress',0]],relicbook:[['Completed challenges',0],['Miner skins owned',0],['Ordinary relic chests',100],['Target chance (%)',90],['Mythic chests',0],['Divine chests',0]],idolbook:[
+  tackle:[['Levels to buy',1,1]],contracts:[['Unspent contract points',0]],statues:[['Miner skins owned',0],['Builds to plan',1,1],['Gems available',0],['Gems to reserve',0],['Legacy unlock (0 or 1)',0]],skills:[['Available points',0]],workshop:[],challenges:[['Objective progress',0],['Bar cards',0],['Matching zone rocks (%)',100]],relicbook:[['Completed challenges',0],['Miner skins owned',0],['Ordinary relic chests',100],['Target chance (%)',90],['Mythic chests',0],['Divine chests',0]],idolbook:[
     ['Arch ascension',0],['Arch level',1],['Aphrodite cap upgrade',0],['Summons per rarity',5,1],['Lucky Tokens',0],
     ...Catalog.rarityNames.flatMap(name=>[[name+' paid summons',0],[name+' fragments',0]]),
     ...['Completed challenges','Items used','Generator level','Pinnaclite bar','Orion','Cetus','Neon vein','FrozenAra','Void Drone'].map((name,i)=>[name+(i>=3?' card tier':''),-1,-1])]};
@@ -131,9 +131,308 @@ function initCatalog(id,controls){
     inputs[1].value=0;inputs[2].value=0;
   });
   if(id==='challenges')select.addEventListener('input',()=>{
-    controls.querySelector('input').value=progressInventory?.challenge===Number(select.value)?progressInventory.challengeProgress??0:0;
+    const [main,second,share]=controls.querySelectorAll('input');
+    const pick=Number(select.value);
+    main.value=pick!==53&&progressInventory?.challenge===pick?progressInventory.challengeProgress??0:0;
+    second.value=0;share.value=100;
   });
   controls.prepend(label);
+}
+function floorChallenge(id,s,card){
+  const [highest,,credited,rate,hours,tutorial]=progressFields('descent').map(el=>el.valueAsNumber);
+  const target=id===43?40:46;
+  const gate=Contracts.regularGate(s),fresh=gate==='upgrades';
+  const start=fresh?1:highest||s.current_floor;
+  const route=Models.descent(s,start,Math.max(start,target),fresh?0:credited,rate,hours,tutorial);
+  const rows=[['Current floor in export',s.current_floor??'Unknown'],['Required floor',target],
+    ['Regular upgrades',fresh?'Purchased':gate==='open'?'None':'Check in game']];
+  if(!route)rows.push(['Route','Check Floor progress inputs']);
+  else if(route.blocked)rows.push(['World cap',route.cap+' · unlock World 2']);
+  else if(start>=target)rows.push(['Next step',s.current_floor>=target?'Check challenge progress':'Move down to the target floor']);
+  else rows.push(['Starting floor',start],['Clears remaining',route.total],
+    ['Estimated time',!route.total?'Check unlock':rate>0?duration(Math.ceil(route.seconds)):'Enter clears / hour'],
+    ['Floor after '+hours+' h',route.reached]);
+  const panel=card(fresh?'Fresh prestige route':'Floor route',
+    'Checked when moving down. Contract upgrades are allowed. '+
+    (fresh?'Starts at floor 1 with the exported requirement factor. Set a clear rate without regular upgrades.':
+    'Assumes the current floor is your highest unless you enter a different one.'),rows);
+  add(panel,'a','Edit Floor progress').href='#descent';
+}
+function droneChallenge(id,s,done,card,n){
+  const settings=progressFields('refuels').map(el=>el.valueAsNumber);
+  const suit=$('grade-suit'),i=id===40?1:5,selected=Number(suit.value)===i;
+  const xp=selected?progressFields('grades')[1].valueAsNumber:progressInventory?.droneXP[i]??0;
+  const useGradeTank=selected&&(id===40||id===59);
+  if(useGradeTank)settings[7+i]=progressFields('grades')[2].valueAsNumber;
+  const r=Models.droneGoal(s,id,done,xp,settings,Resources.price(s,settings[0]),Rolls.atLeast);
+  const rows=[];
+  let note='Check Fuel coverage inputs and the drone export.';
+  if(r){
+    const equipped=s['is_drone_'+r.name+'_equipped'];
+    rows.push(['Suit',s.drones_suit_owned_array?.[r.index]===0?'Locked':equipped?'Equipped':'Check equipment'],
+      ['Grade',r.grade],['Game seconds per refill',r.seconds]);
+    if(r.plan){
+      note='Continuous fueled runtime. '+(selected?'XP and tank from Drone grades.':'XP from '+(progressInventory?'import':'a fresh grade')+'. Tank from Fuel coverage.')+' Budget assumes immediate refills.';
+      rows.push(['Loaded game seconds',r.stored],['XP toward next grade',xp],['XP remaining',r.plan.needed],
+        ['Real time',r.plan.seconds?duration(Math.ceil(r.plan.seconds)):r.steps?'Check grade update':'Target met'],
+        ['Refills if added as needed',r.plan.later]);
+    }else note=id===23?'Enter refills since the challenge started. Each refill counts even if fuel is saved.':
+      '100 game days in the Elixir tank at once. Set loaded seconds in Fuel coverage. Assumes immediate refills.';
+    rows.push(['Refills at current grade',r.count],['Expected fuel spent',r.odds.expected],
+      ['Fuel stock for '+n(r.confidence)+'% coverage',r.odds.target],
+      ['Craft after existing stock',r.craft],['Craft cost',n(r.coal)+' coal / '+n(r.gems)+' gems'],
+      ['Short after reserve',n(r.missing)+' fuel']);
+  }else if(id===23)note+=' Enter a whole refill count.';
+  const panel=card('Single drone fuel budget',note,rows);
+  add(panel,'a','Edit fuel coverage').href='#refuels';
+  if(id===40||id===59){
+    panel.append(' · ');
+    const link=add(panel,'a','Open Drone grades');
+    link.href='#grades';
+    link.onclick=()=>{
+      if(!selected){
+        suit.value=i;
+        suit.dispatchEvent(new Event('input'));
+      }
+      const inputs=progressFields('grades');
+      if(r?.steps)inputs[0].value=r.steps;
+      if(!selected)inputs[2].value=settings[7+i];
+      inputs[2].dispatchEvent(new Event('input'));
+    };
+  }
+}
+function goldChallenge(id,need,s,card,n){
+  const settings=progressFields('mining').map(el=>el.validity.valid?el.valueAsNumber:NaN);
+  const gold=Models.goldPlan(s,settings,Resources.portals(s,settings[4]),need);
+  const eta=t=>t===0?'Target met':!Number.isFinite(t)?'No gain':t>=86400?n(t/86400)+' days':duration(Math.ceil(t));
+  const rows=[];
+  if(gold){
+    const select=$('mining-ore');
+    rows.push(['Sell price source',select.selectedOptions[0].textContent],
+      ['Gold per ore sold',gold.unit],['Active Midas ratio',n(100*gold.drone.ratio)+'%'],
+      ['Automatic gold / h',gold.automatic],['Midas alone',eta(gold.autoSeconds)]);
+    if(id!==56)rows.push(['Potential sales / h',gold.sales],['With all new ore sold',eta(gold.combinedSeconds)]);
+  }else rows.push(['Check inputs','Check Mining settings and the drone export']);
+  const panel=card(id===56?'Midas earnings':'Gold balance forecast',id===56?
+    'Only Midas earnings count. Enter progress since the challenge started.':
+    'Assumes no spending. Use your current gold as progress. Sales are optional and exclude existing ore stock.',rows);
+  add(panel,'a','Edit ore price and Midas coverage').href='#mining';
+}
+function oreChallenge(id,need,share,s,card,n){
+  const settings=progressFields('mining').map(el=>el.validity.valid?el.valueAsNumber:NaN);
+  const h=val('hours'),portal=Resources.portals(s,settings[4]);
+  const plan=Models.oreObjective(s,id,need,h,settings,share,portal);
+  const gate={61:'Use Jungle floors 61–66. ',78:'Requires Galactic Rainbow floors. ',
+    97:'Prismatic floors only. The Rainbow flag counts even without Golden. '}[id]??'';
+  const percent=p=>p>0&&p<.00005?'<0.01%':n(100*p)+'%';
+  const rows=[];
+  if(plan){
+    if(id===61||id===46||id===78){
+      if(s.worlds_unlocked<2)rows.push(['World needed',2]);
+      else if(id===61&&!(s.current_floor>=61&&s.current_floor<=66))rows.push(['Current floor','Outside Jungle']);
+    }
+    const t=plan.seconds;
+    rows.push(['Candidate rocks / h',plan.rocks]);
+    if(id===78||id===97)rows.push(['Matching floor chance',percent(plan.floor)]);
+    rows.push([plan.counted?'Matching ore chance':'Mean units / matching rock',plan.counted?percent(plan.credit):plan.credit],
+      ['Progress / h',plan.hourly],['Expected in '+n(h)+' h',plan.expected],
+      ['Time for remaining goal',!t?'Target met':!Number.isFinite(t)?'No gain':t>=86400?n(t/86400)+' days':duration(t)]);
+  }else rows.push(['Check inputs','Use a full export, valid Mining settings and 0–100% matching rocks']);
+  const panel=card(Models.oreGoals[id]+' forecast',gate+
+    (plan?.counted?'Each qualifying rock counts once, regardless of size. ':
+    'Include the matching card factor in base ore per rock. ')+
+    'Uses the real screen rate in Mining. Excludes forced conversions. Time uses mean progress.',rows);
+  add(panel,'a','Edit Mining scenario').href='#mining';
+}
+function veinChallenge(id,need,share,s,card,n){
+  const settings=progressFields('veins').map(el=>el.validity.valid?el.valueAsNumber:NaN);
+  const h=val('hours'),selected=Number($('veins-pick').value);
+  const plan=Resources.veinObjective(s,id,need,h,settings,selected,share);
+  const rows=[];
+  let note='Use screens per real hour and the share of rocks from this zone. ';
+  if(!plan)rows.push(['Check inputs','Use a share from 0 to 100 and valid Vein zone settings']);
+  else{
+    rows.push([id===84?'Selected zone':'Required zone',Telescope.veins[plan.i]]);
+    if(id===41){
+      const high=progressFields('descent')[0].valueAsNumber||s.current_floor;
+      rows.push(['Floor condition',high>2?'Start a fresh prestige':'Stay on floor 1']);
+    }
+    if(id===64||id===72||id===92){
+      const world=id===64?2:id===72?3:4;
+      if(s.worlds_unlocked<world)rows.push(['World needed',world]);
+    }
+    if(plan.locked)rows.push(['Research','Unlock this vein first']);
+    else{
+      if(!plan.counted&&plan.i!==selected)rows.push(['Check card multiplier','Vein zones currently shows '+Telescope.veins[selected]]);
+      const eta=plan.seconds;
+      rows.push(['Zone finds / h',plan.finds],
+        [plan.counted?'Matching share of finds':'Mean units per find',plan.counted?(plan.credit>0&&plan.credit<.00005?'<0.01%':n(plan.credit*100)+'%'):plan.credit],
+        ['Progress / h',plan.hourly],['Expected in '+n(h)+' h',plan.expected],
+        ['Time for remaining goal',!eta?'Target met':!Number.isFinite(eta)?'No gain':eta>=86400?n(eta/86400)+' days':duration(eta)]);
+      note+=plan.counted?'Each matching depletion counts once. Assumes independent rolls.':
+        'Uses the base yield and card multiplier in Vein zones. Each awarded unit counts.';
+    }
+  }
+  const panel=card(Resources.veinGoals[id][1],note+' Forecast assumes all floor and research conditions are met.',rows);
+  add(panel,'a','Set Vein zone and rate').href='#veins';
+  if(plan?.locked){add(panel,'br');add(panel,'a','Check research costs').href='#research';}
+}
+function contractChallenge(id,target,s,card,n){
+  const [batch,,,,done]=progressFields('economy').map(el=>el.validity.valid?el.valueAsNumber:NaN);
+  const highest=progressFields('descent')[0].valueAsNumber;
+  const plan=Contracts.challenge(s,id,target,done,batch,highest);
+  const hints={
+    open:'Counts contracts completed in one prestige.',
+    upgrades:'Regular upgrades detected. Try a fresh prestige without regular upgrades. Contract upgrades are allowed.',
+    floor:'Highest floor exceeds 4. Returning to an earlier floor does not restore eligibility.',
+    ambiguous:'The game text says floors 1–2. The v2.2.66 counter check accepts up to 4. Verify progress in game.',
+    unknown:id===76?'Set the highest unlocked floor in Floor progress. Stay on floors 1–2.':'Check regular upgrades in the export.'
+  };
+  const rows=plan?[
+    ['Completed this prestige',done],['Contracts still needed',plan.left],
+    ['Planned batch',batch],['Remaining after batch',plan.after],
+    ['Mean points for remaining contracts',plan.points===null?'Check export':n(plan.points)]
+  ]:[['Check Contracts & chests','Use whole contract counts']];
+  if(id===76)rows.unshift(['Highest unlocked floor',Number.isInteger(highest)&&highest>0?highest:Number.isInteger(s.current_floor)?'At least '+s.current_floor:'Unconfirmed']);
+  const panel=card(plan?.blocked?'Fresh prestige needed':plan?.gate==='open'?'Contract plan':'Conditional contract plan',
+    plan?hints[plan.gate]+(plan.blocked?' Forecast starts from zero.':' Assumes the challenge is active.'):'',rows);
+  add(panel,'a','Edit batch and completed contracts').href='#economy';
+  if(id===76){add(panel,'br');add(panel,'a','Edit highest floor').href='#descent';}
+}
+function prestigeChallenge(id,need,s,card){
+  const read=page=>progressFields(page).map(el=>el.validity.valid?el.valueAsNumber:NaN);
+  if(!need)return;
+  const inputs=read('prestige');
+  if([7,20,32].includes(id)){
+    const pp=Progression.prestigePointsPlan(s,need,inputs);
+    const rows=pp?[
+      ['PP now at level '+inputs[0],pp.now],['Remaining after prestige now',pp.after],
+      ['First level to finish in one run',pp.first??'Above current cap'],
+      ['PP at level cap',pp.atCap],
+      ['PP at target level '+inputs[2],pp.chosen??'Check target level'],
+      ['Runs at target instead',pp.runs??'Choose a level with PP']
+    ]:[['Check inputs','Use whole progress, a valid level and exported multiplier']];
+    if(pp?.first&&pp.first>inputs[0]){
+      rows.push(['XP left for one run',pp.left??'Check level and XP together']);
+      if(Number.isFinite(pp.seconds))rows.push(['Time to that level',duration(Math.ceil(pp.seconds))]);
+    }
+    const panel=card('Prestige point forecast','Only new earnings count. Repeated runs assume the same target level and multiplier. The XP estimate uses your measured rate.',rows);
+    add(panel,'a','Edit Prestige scenario').href='#prestige';
+    return;
+  }
+  const [highest,,credited,rate,hours,tutorial]=read('descent');
+  const run=Progression.prestigeRun(s,id,need,inputs,highest);
+  const rows=[];
+  if(!run)rows.push(['Check inputs','Use whole progress and valid Prestige values']);
+  else{
+    rows.push(['Mining level / required',inputs[0]+' / '+run.minimum]);
+    if(run.blocked)rows.push(['Level cap',s.xp_level_cap+' · raise cap first']);
+    else if(run.xpLeft===null)rows.push(['XP since prestige','Check level and XP together']);
+    else if(run.xpLeft>0)rows.push(['XP left for level',run.xpLeft],
+      ['Time to level',Number.isFinite(run.seconds)?duration(Math.ceil(run.seconds)):'Enter XP / hour']);
+    if(run.floor){
+      rows.push([highest?'Highest unlocked / required':'Current floor / required',run.unlocked+' / '+run.floor]);
+      if(run.unlocked<run.floor){
+        if(!highest)rows.push(['Highest floor','Enter it if farming an earlier floor']);
+        const route=Models.descent(s,highest,run.floor,credited,rate,hours,tutorial);
+        if(!route)rows.push(['Floor route','Check Floor progress inputs']);
+        else if(route.blocked)rows.push(['World cap',route.cap+' · unlock next world']);
+        else rows.push(['Clears to floor '+run.floor,route.total],
+          ['Time to floor',route.total===0?'Check unlock':rate>0?duration(Math.ceil(route.seconds)):'Enter clears / hour']);
+      }
+    }
+    rows.push(['Would this prestige count?',run.ready===null?'Check highest floor':run.ready?'Yes':'No'],['Remaining if you prestige now',run.after??'Check highest floor']);
+  }
+  const panel=card('Next qualifying prestige','Uses Prestige and the highest floor in Floor progress. Routes use the current floor when the highest is unknown. Level and floor estimates can overlap. Only the active challenge earns progress.',rows);
+  add(panel,'a','Edit level and XP').href='#prestige';
+  if(run?.floor){add(panel,'br');add(panel,'a','Edit Floor progress').href='#descent';}
+}
+function starChallenge(id,need,s,card,n){
+  const values=progressFields('sky').map(el=>el.validity.valid?el.valueAsNumber:NaN);
+  const h=val('hours'),plan=Models.starObjective(s,id,need,h,values);
+  if(plan?.locked){
+    const panel=card(Models.starGoals[id],'Based on the latest stats export.',
+      [['Forecast',need?plan.locked:'Target met']]);
+    add(panel,'a','Edit Stars scenario').href='#sky';
+    return;
+  }
+  const scope=id===88?'Count only Eridanus clears. ':id===95?'Use only Vulpecula clears and its card factor. ':
+    id===62?'Only automatic catches count. ':id===98?'Only Super Stars count. ':'Both star types count. ';
+  const percent=p=>p>0&&p<.00005?'<0.01%':p>.99995&&p<1?'>99.99%':n(100*p)+'%';
+  const time=t=>!t?'Target met':!Number.isFinite(t)?'No gain':t>=86400?n(t/86400)+' days':duration(t);
+  const panel=card(Models.starGoals[id],scope+'Uses the Stars scenario. First-hit odds describe one or more matching catches. Goal time uses mean yield at constant rates.',
+    plan?[
+      ['Eligible clears / h',values[0]],['Catch share',percent(plan.capture)],
+      ['Regular / Super progress per hour',n(plan.regular)+' / '+n(plan.special)],
+      ['Mean progress in '+n(h)+' h',plan.expected],['Time for remaining goal',time(plan.seconds)],
+      ['At least one before rotation',percent(plan.window)],['At least one in '+n(h)+' h',percent(plan.any)],
+      ['Eligible clears for 95% first hit',Number.isFinite(plan.first95)?n(plan.first95):'No chance']
+    ]:[['Forecast','Check whole progress, Stars inputs and export']]);
+  add(panel,'a','Edit Stars scenario').href='#sky';
+}
+function bombChallenge(id,need,s,card,n){
+  const values=progressFields('recharge').map(el=>el.validity.valid?el.valueAsNumber:NaN);
+  const h=val('hours'),scenario={...s,game_speed_multi:val('speed')};
+  const plan=Models.bombObjective(scenario,id,need,h,values);
+  const [index,kind]=Models.bombGoals[id],name=Models.bombNames[index];
+  const note={uses:'Effective uses include free and shared Cherry charges.',
+    increases:'Counts Battery capacity increases before the capacity multiplier.',
+    cherry:'Only shared Cherry charges spent on this bomb count. A nonempty bank is required.'}[kind];
+  const panel=card(name+' · Fire All',note+' Now, later and full are separate attempts with the same initial pool. Assumes the bomb is unlocked.',[]);
+  const link=add(panel,'a','Edit '+name+' bank and rotation');
+  link.href='#recharge';
+  link.onclick=()=>{
+    const pick=$('bomb-pick');
+    pick.value=index;
+    pick.dispatchEvent(new Event('input'));
+  };
+  if(!plan){add(panel,'p','Check whole progress, charge counts and the Bomb banks scenario.');return;}
+  const {bank,now,later,full,pool,possible,certain,projection}=plan;
+  function show(row){
+    const amount=row.low===row.high?n(row.low):n(row.low)+'–'+n(row.high);
+    return amount+' · '+n(100*row.hit)+'% to finish';
+  }
+  const threshold=t=>!t?'No guaranteed finish':n(t.volleys)+'× · '+n(t.stock)+' charges · '+(t.seconds?duration(t.seconds):'Ready');
+  metric(panel,'Starting Cherry pool',n(pool));
+  metric(panel,'Now · '+n(bank.stock)+' charges',show(now));
+  metric(panel,'After '+n(h)+' h · '+n(bank.stored)+' charges',show(later));
+  metric(panel,'Full bank or existing excess',show(full));
+  if(kind==='cherry'&&pool<need)metric(panel,'Additional Cherry needed',n(need-pool));
+  else if(need){
+    metric(panel,'Favorable rolls',threshold(possible));
+    metric(panel,'Enough for every roll',threshold(certain));
+    add(panel,'p','Volleys · stock needed in the last volley · total recharge time. Fire at full capacity until the last volley. Fixed cap, no refills or new Cherry charges.');
+  }
+  if(projection){
+    card('Phone rotation · '+n(projection.runs)+' runs','Separate mean forecast with refills. Gem fires before Cherry. Battery takes the new pool when it has stock. This forecast does not run the workflow.',[
+      ['Expected progress',projection.credit],['Cherry spent on '+name,projection.bonus],
+      ['Share of remaining goal',need?n(100*Math.min(1,projection.credit/need))+'%':'Target met']]);
+  }
+}
+function freebieObjective(id,need,stats,card,n){
+  const first=$('next-pack-seconds'),auto=$('continuous').checked,bank=val('bank');
+  const countdown=first.value===''&&!first.validity.badInput?null:val(first.id);
+  const s={...stats,game_speed_multi:val('speed'),stonks_chance:val('stonks'),freebie_refresh_chance:val('refresh')};
+  const r=Farm.reward(s,val('hours'),bank,auto,countdown),packs=Math.floor(r.used);
+  const plan=Farm.freebieChallenge(s,id,need,packs);
+  const note={8:'Base gems include 5× jackpots. Gem Stonks add their own payout.',
+    85:'Only relic chests awarded by Stonks count. Ordinary relic rolls are excluded.',
+    89:'An Ultra claim can credit up to three hits. Gems, items and relics roll separately at the same tier.'}[id];
+  const budget=count=>{
+    if(!count)return count===0?'Target met':plan.mean?'Beyond counting range':'No chance at current rates';
+    const seconds=r.timeFor(count-bank);
+    return n(count)+' · '+(!auto&&count>s.freebie_bank_cap?'Exceeds bank':!seconds?'In bank':
+      seconds>=86400?n(seconds/86400)+' days':duration(Math.ceil(seconds)));
+  };
+  const valid=plan&&Number.isInteger(bank)&&Number.isFinite(r.timeFor(1))&&r.interval>0;
+  // Even an exceptionally long refresh chain has nonzero probability.
+  const possible=packs>0&&plan?.mean>0&&s.freebie_refresh_chance>0;
+  const panel=card('Freebie challenge forecast',note+' Uses the hours, bank, timer and chances in Rewards. Includes instant refreshes.',
+    valid?[['Whole packs',packs],['Mean progress from packs',n(plan.mean*packs)],
+      ['Chance to finish',(possible||plan.hit>0)&&plan.hit<.00005?'<0.01%':plan.hit>.99995&&plan.hit<1?'>99.99%':n(100*plan.hit)+'%'],
+      ['Packs / time for 50%',budget(plan.median)],['Packs / time for 95%',budget(plan.high)]]:
+      [['Check inputs','Use whole progress and valid Rewards settings']]);
+  add(panel,'a','Edit Rewards scenario').href='#rewards';
 }
 function drawCatalog(id,values,s,{card,n}){
   const [amount]=values;
@@ -279,8 +578,9 @@ function drawCatalog(id,values,s,{card,n}){
     const [label,target]=goals[pick];
     const states={
       10:[s.gem_upgrades_array?.[0],5],13:[s.pickaxe_damage,target],21:[s.pet_array?.[0],3],
+      25:[Number.isInteger(s.vein_researched_array)?Math.min(1,s.vein_researched_array):null,1],
       29:[s.bomb_transmuter_multi,target],39:[s.pet_array?.[1],4],40:[s.chain_fuel_grade,5],
-      59:[s.starburst_fuel_grade,10],66:[s.bomb_capacity,target],80:[progressInventory?.fuel[6],8640000],
+      59:[s.starburst_fuel_grade,10],66:[s.bomb_capacity,target],80:[progressFields('refuels')[13].valueAsNumber,8640000],
       93:[s.fishing_enhance_array?.[0],255]
     };
     for(const id of [11,18,27,53])states[id]=[progressInventory?.Gold,target];
@@ -288,7 +588,7 @@ function drawCatalog(id,values,s,{card,n}){
     const known=Number.isFinite(current);
     const objective=known?goal:target,have=known?current:amount;
     const details=objective===null?[['Condition','Check in game']]:[
-      [known?'Observed amount':'Entered progress',have],['Target',objective.toLocaleString('en-US')],
+      [pick===79?'Loaded game seconds (Fuel coverage)':known?'Observed amount':'Entered progress',have],['Target',objective.toLocaleString('en-US')],
       ['Remaining',Math.max(0,objective-have).toLocaleString('en-US')]];
     if(pick===57&&s.stars_star_level_array?.length>=3){
       details.length=0;
@@ -299,11 +599,93 @@ function drawCatalog(id,values,s,{card,n}){
           level?inventoryCost(plan.cost,progressInventory?.stars[i],n):'Discover first']);
       }
     }
+    const collection=Catalog.collectionGoal(pick+1,s,progressInventory);
+    const manual=progressFields('challenges');
+    if(collection)details.length=0;
+    manual.forEach((input,i)=>{
+      if(i===2){
+        const oreShare=Models.oreGoals[pick+1]&&![71,97].includes(pick+1);
+        input.parentElement.hidden=input.disabled=!Resources.veinGoals[pick+1]&&!oreShare;
+        input.parentElement.firstChild.textContent=oreShare?
+          (pick===77?'Crabrock':Models.oreGoals[pick+1])+' rocks (%)':'Matching zone rocks (%)';
+        return;
+      }
+      const row=collection?.[i];
+      const hidden=row?Number.isFinite(row[1]):i>0||known||target===null;
+      input.parentElement.hidden=hidden;
+      input.disabled=hidden;
+      input.parentElement.firstChild.textContent=row?.[0]??(i?'Bar cards':'Objective progress');
+      if(!row)return;
+      const [name,observed,required]=row;
+      const total=observed??values[i];
+      const left=Math.max(0,required-total);
+      details.push([name+(hidden?'':' · manual'),Number.isSafeInteger(total)?
+        n(total)+' / '+required+' · '+(left?n(left)+' left':'Target met'):'Use a whole count']);
+    });
+    const contractGoal=[16,44,76].includes(pick+1);
+    if(contractGoal){
+      manual[0].disabled=manual[0].parentElement.hidden=true;
+      details.length=0;
+      details.push(['Contracts required',target]);
+      if(progressInventory?.challenge===pick&&Number.isSafeInteger(progressInventory.challengeProgress))
+        details.push(['Recorded challenge progress',progressInventory.challengeProgress]);
+    }
+    if(pick===79&&!known)details.splice(0,details.length,['Loaded game seconds','Check Fuel coverage']);
     const summary=card('Challenge '+(pick+1)+' · '+(pick<49?'Normal':pick<75?'Extreme':'Divine'),label,details);
+    if([23,40,59,80].includes(pick+1))droneChallenge(pick+1,s,amount,card,n);
+    if(pick===24){
+      const [,,legacy,...stock]=progressFields('research').map(el=>el.valueAsNumber);
+      if(current===0){
+        const costs=Research.costs(0,false).amounts.map(([key,cost])=>{
+          const owned=stock[researchKeys.indexOf(key)];
+          return [researchName(key),n(cost)+' required · '+(Number.isFinite(owned)&&owned>=0?n(Math.max(0,cost-owned))+' missing':'Check stock')];
+        });
+        if(s.obelisk_level<19&&legacy!==1)costs.unshift(['Requirement','Reach Obelisk 19']);
+        card('Stone vein research','Uses the stock entered in Vein research.',costs);
+      }
+      add(summary,'a','Check Vein research').href='#research';
+    }
+    if(pick===42||pick===49)floorChallenge(pick+1,s,card);
+    if([11,18,27,53,56].includes(pick+1))goldChallenge(pick+1,Math.max(0,target-have),s,card,n);
+    if(Models.oreGoals[pick+1])oreChallenge(pick+1,Math.max(0,target-amount),values[2],s,card,n);
+    if(Resources.veinGoals[pick+1])veinChallenge(pick+1,Math.max(0,target-amount),values[2],s,card,n);
+    if(contractGoal)contractChallenge(pick+1,target,s,card,n);
+    if(Object.hasOwn(craftedGoals,pick+1)||[14,56].includes(pick))barObjective(pick+1,Math.max(0,target-amount),s,card,n);
+    if(Progression.prestigeGates[pick+1]||[7,20,32].includes(pick+1))prestigeChallenge(pick+1,Math.max(0,target-amount),s,card);
+    if(Models.starGoals[pick+1])starChallenge(pick+1,Math.max(0,target-amount),s,card,n);
+    if(Models.bombGoals[pick+1])bombChallenge(pick+1,Math.max(0,target-amount),s,card,n);
+    if([7,84,88].includes(pick))freebieObjective(pick+1,Math.max(0,target-amount),s,card,n);
+    if(pick===73||pick===85){
+      const rate=progressFields('mining')[0].valueAsNumber;
+      const plan=Rolls.floorPlan(s,pick===73?3:6,Math.max(0,target-amount),rate,1);
+      const forecast=card('Matching floor forecast',pick===85?
+        'Use only World 4 clears per real hour in Mining. Golden must coincide with the full Rainbow → Galactic → Prismatic chain.':
+        'Uses clears per real hour from Mining. Prismatic floors count toward Galactic.',
+        pick===85&&s.worlds_unlocked<4?[['Requirement','Unlock World 4']]:
+        plan?[['Clears per hour',rate],['Matching chance',n(plan.p*100)+'%'],...trialBudgetRows(plan,n)]:
+          [['Check inputs','Use whole progress, a valid rate and full stats']]);
+      add(forecast,'a','Set clear rate in Mining').href='#mining';
+    }
+    if(pick===81||pick===89){
+      const [count,rate]=progressFields('frogs').map(input=>input.valueAsNumber);
+      const big=pick===89;
+      const chance=Math.min(1,s.lootfrog_golden_chance/100)*(big?Math.min(1,s.lootfrog_big_chance/100):1);
+      const plan=Rolls.trialPlan(chance,big?1:Math.max(0,target-amount),count,rate);
+      const forecast=card(big?'Golden Big catch':'Golden catch forecast',
+        'Uses catches and real hourly rate from Lootfrogs. Lifetime catches do not count as challenge progress.'+
+        (big?' Golden and Big must occur on the same frog. Massive also qualifies.':''),
+        plan?[['Per catch',n(chance*100)+'%'],['Planned catches',count],
+          ['Chance to finish',plan.hit>.99995&&plan.need&&chance<1?'>99.99%':n(plan.hit*100)+'%'],
+          ...trialBudgetRows(plan,n,'Catches')]:[['Check inputs','Use whole progress and catches and a complete export']]);
+      add(forecast,'a','Set catches and rate').href='#frogs';
+    }
     if(pick===57)add(summary,'a','Check constellation prices').href='#starlevels';
-    const manual=$(id).querySelector('input');
-    manual.parentElement.hidden=known||target===null;
-    manual.disabled=manual.parentElement.hidden;
+    if(collection){
+      const [href,text]=pick===11?['artifacts','Plan artifact summons']:
+        [37,54,74].includes(pick)?['statues','Check statue costs']:
+        [44,69].includes(pick)?['monuments','Check world requirements']:['rolls','Plan card rolls'];
+      add(summary,'a',text).href='#'+href;
+    }
     for(const [code,name] of [['c','Normal'],['ec','Extreme'],['dc','Divine']]){
       const {rows,invested,remaining}=challengePlan(levels,code);
       const balance=progressInventory?.coins[['c','ec','dc'].indexOf(code)];

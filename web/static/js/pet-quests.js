@@ -91,7 +91,9 @@ const PetQuests=(()=>{
     if(!(Number.isFinite(h)&&h>0&&h<=168))return null;
     let events;
     if(i===10){
-      events=model.superStarCatches(s,h*inputs[0]).novagiants;
+      const auto=inputs[4]??0;
+      if(![0,1].includes(auto))return null;
+      events=model.superStarCatches(s,h*inputs[0]).novagiants*(auto?model.starRoll(s.star_auto_catch_chance,1):1);
     }else if(i===0||i===6){
       const run=model.rotationForecast(s,h,inputs);
       if(!run?.plus)return null;
@@ -221,7 +223,7 @@ function drawPetQuests(s,values,{card,n,pct,eta}){
     const inputs=progressFields(id).map(el=>el.validity.valid?el.valueAsNumber:NaN);
     const session=PetQuests.session(Models,{...s,game_speed_multi:val('speed')},i,h,inputs);
     const name=stars?'Stars':'Bomb banks';
-    const note=stars?'Assumes every Novagiant Super Star is caught on eligible floors.':
+    const note=stars?'Uses the catch mode and eligible clears from Stars.':
       'Includes initial charges, temporary boosts and estimated refills. Starting stock cannot be counted again in later runs.';
     const panel=card(name+' / quest forecast',note+' Uses the linked scenario. XP is an average before the rank cap. Extra XP and manual rates are separate.',session?[
       ['Hours',h],[{0:'Battery cap increases',6:'Gem Bomb gems',10:'Novagiant catches'}[i],session.events],
