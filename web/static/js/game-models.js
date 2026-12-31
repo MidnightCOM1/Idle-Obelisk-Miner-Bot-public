@@ -231,6 +231,53 @@ const Models = (() => {
     const index=4*dock+species;
     return gameRound(10*1.7**index/3.5**dock,level)*10*(index>=24?1.5:1);
   }
+  const petBases=[5000,50,500,200,4500,6660000,500,450,300,5000,750,25000000,2600,162500,150,425];
+  // One eligible action either stays at this level or advances one level.
+  // Square the transition matrix so rare pets can use billions of actions.
+  function petRoute(level,target,base,boost,skin,actions){
+    if(![level,target,actions].every(Number.isSafeInteger)||level<1||target<1||actions<0||
+       target-level>60||!(base>0&&boost>0&&skin>=0&&Number.isFinite(base+boost+skin)))return null;
+    const steps=Math.max(0,target-level);
+    const costs=Array.from({length:steps},(_,i)=>petOdds(level+i,base,boost,skin).denominator);
+    const mean=costs.reduce((sum,c)=>sum+c,0);
+    if(!Number.isSafeInteger(mean)||mean>Number.MAX_SAFE_INTEGER/32)return null;
+    if(!steps)return {costs,mean,median:0,high:0,hit:1};
+    const vector=()=>new Float64Array(steps+1);
+    const start=vector();start[0]=1;
+    let matrix=Array.from({length:steps+1},(_,i)=>{
+      const row=vector();
+      if(i===steps)row[i]=1;
+      else{row[i+1]=1/costs[i];row[i]=1-row[i+1];}
+      return row;
+    });
+    function apply(dist,m){
+      const out=vector();
+      for(let i=0;i<=steps;i++){
+        if(!dist[i])continue;
+        for(let j=i;j<=steps;j++)out[j]+=dist[i]*m[i][j];
+      }
+      const sum=out.reduce((a,b)=>a+b,0);
+      for(let i=0;i<=steps;i++)out[i]/=sum;
+      return out;
+    }
+    const powers=[];
+    let current=start;
+    for(let n=actions;n||matrix[0][steps]<.95;n=Math.floor(n/2)){
+      powers.push(matrix);
+      if(n%2)current=apply(current,matrix);
+      matrix=matrix.map(row=>apply(row,matrix));
+    }
+    powers.push(matrix);
+    function threshold(q){
+      let state=start,count=0;
+      for(let i=powers.length-1;i>=0;i--){
+        const next=apply(state,powers[i]);
+        if(next[steps]<q){state=next;count+=2**i;}
+      }
+      return count+1;
+    }
+    return {costs,mean,median:threshold(.5),high:threshold(.95),hit:current[steps]};
+  }
   function petOdds(level,base,boost,skin){
     const denominator=Math.max(1,Math.round(base*Math.max(1,level)/(Math.max(1,boost)*(1+skin/100))));
     return {denominator,median:denominator===1?1:Math.ceil(Math.log(.5)/Math.log1p(-1/denominator))};
@@ -900,6 +947,23 @@ const Models = (() => {
     if(gameRound(base*multi,s.obelisk_level)!==s.bomb_capacity)return null;
     return gameRound((base+count)*multi,s.obelisk_level);
   }
+  function batteryTarget(s,target){
+    if(!Number.isSafeInteger(target)||target<0||batteryCapacity(s,0)===null)return null;
+    let lo=0,hi=Math.max(0,target-s.bomb_capacity);
+    while(lo<hi){
+      const mid=lo+Math.floor((hi-lo)/2);
+      if(batteryCapacity(s,mid)>=target)hi=mid;else lo=mid+1;
+    }
+    return {boosts:lo,capacity:batteryCapacity(s,lo)};
+  }
+  function chainSize(s){
+    const equipped=s.is_drone_chain_equipped;
+    const level=equipped?s.drones_suit_level_array?.[1]:0;
+    const workshop=s.workshop_array?.[3],upgrade=s.challenge_upgrades_array?.[1];
+    if(typeof equipped!=='boolean'||![level,workshop,upgrade].every(v=>Number.isSafeInteger(v)&&v>=0))return null;
+    const size=4+workshop+upgrade,bonus=4*level;
+    return {size,bonus,perUse:size*factor(bonus,2)};
+  }
   // fireAllBombs rolls the fractional part once per stage. Shared
   // Cherry charges join after the free-use roll, except for Cherry itself.
   function salvo(s,index,stock,cherry,gem){
@@ -931,8 +995,8 @@ const Models = (() => {
         critical(i+1,next,p*w);
       });
     }
-    const uses=[],rewards=new Map();
-    const label=['Gems','New Cherry charges','Capacity increases','Gross refill charges'][index-7];
+    const uses=[],rewards=new Map(),chain=index===1?chainSize(s):null;
+    const label=index===1?'Chain stack added':['Gems','New Cherry charges','Capacity increases','Gross refill charges'][index-7];
     split(stock/(1-free),(base,p)=>{
       const count=base+bonus;
       uses.push({count,p});
@@ -940,6 +1004,7 @@ const Models = (() => {
       function grant(amount,w){
         rewards.set(amount,(rewards.get(amount)||0)+p*w);
       }
+      if(chain)split(count*chain.perUse,grant);
       if(index===7&&gem?.unlocked)split(count*gem.chance/100,grant);
       if(index===8&&Number.isFinite(s.bomb_cherry3x_chance))
         split(count*prob(s.bomb_cherry3x_chance),(extra,w)=>grant(count+2*extra,w));
@@ -951,7 +1016,7 @@ const Models = (() => {
   }
 
   // fireAllBombs passes different counters to funChallengeProgress.
-  const bombGoals={6:[4,'uses'],24:[9,'uses'],35:[0,'uses'],42:[10,'uses'],
+  const bombGoals={1:[1,'stack'],17:[1,'stack'],26:[1,'stack'],6:[4,'uses'],24:[9,'uses'],35:[0,'uses'],42:[10,'uses'],
     47:[9,'increases'],60:[9,'cherry'],81:[7,'cherry']};
   function bombObjective(s,id,need,hours,values){
     const rule=bombGoals[id];
@@ -962,9 +1027,9 @@ const Models = (() => {
     if(!bank||!Number.isSafeInteger(pool)||pool<0)return null;
     function preview(stock,cherry=pool){
       const shot=salvo(s,index,stock,cherry);
-      if(!shot)return null;
+      if(!shot||kind==='stack'&&!shot.rewards.length)return null;
       const outcomes=kind==='cherry'?[{count:shot.bonus,p:1}]:
-        kind==='increases'?shot.rewards:shot.uses;
+        kind==='uses'?shot.uses:shot.rewards;
       const low=Math.min(...outcomes.map(row=>row.count)),high=Math.max(...outcomes.map(row=>row.count));
       const hit=outcomes.reduce((sum,row)=>sum+(row.count>=need?row.p:0),0);
       return {low,high,hit:Math.min(1,hit)};
@@ -1210,6 +1275,51 @@ const Models = (() => {
       shortfall:over?shortfall/over:0,median:reserve(.5),p90:reserve(.9),p95:reserve(.95)};
   }
 
+  // Match a reward in the visible and banked populations separately.
+  // Visible gold status is known. Banked bugs sample it after the triple roll.
+  function lootTarget(s,h,settings,need,kind,chance,atLeast){
+    const [bank,visible,golden,elapsed]=settings;
+    const plan=lootSchedule(s,h,bank,visible,golden,elapsed,50);
+    if(!plan||!Number.isSafeInteger(need)||need<0||need>1000||
+       !(chance>=0&&chance<=1)||!['credit','free','paid','bonus'].includes(kind)||
+       plan.full.outcomes.some(row=>row.total>1000))return null;
+    const g=prob(s.lootbug_golden_chance),credit=kind==='credit';
+    const share={free:1,paid:1-g,bonus:g,credit:g}[kind];
+    const known={free:visible,paid:visible-golden,bonus:golden,credit:0}[kind];
+    const dp=[1];
+    // Bucket need also holds all outcomes above the target.
+    for(let i=0;i<known;i++){
+      for(let j=Math.min(need,i+1);j>0;j--)
+        dp[j]=(dp[j]||0)*(j===need?1:1-chance)+dp[j-1]*chance;
+      if(need)dp[0]*=1-chance;
+    }
+    function evaluate(batch){
+      let hit=0,min=Infinity,max=0;
+      for(const row of batch.outcomes){
+        const extra=row.total-visible,base=credit?row.total+golden:0;
+        const p=credit?g:share*chance;
+        min=Math.min(min,base+(p===1?extra:0)+(chance===1?known:0));
+        max=Math.max(max,base+(p>0?extra:0)+(chance>0?known:0));
+        for(let j=0;j<dp.length;j++){
+          if(dp[j])hit+=row.weight*dp[j]*atLeast(need-base-j,p,extra);
+        }
+      }
+      return {min,max,hit:min>=need?1:Math.min(1,hit)};
+    }
+    const now=evaluate(plan.now),full=evaluate(plan.full);
+    function first(confidence){
+      const meets=r=>confidence===1?r.min>=need:r.hit>=confidence;
+      if(!meets(full))return null;
+      let lo=bank,hi=s.lootbug_bank_cap;
+      while(lo<hi){
+        const mid=Math.floor((lo+hi)/2);
+        if(meets(evaluate(lootAll(s,mid,visible,golden))))hi=mid;else lo=mid+1;
+      }
+      const seconds=lo===bank?0:((lo-bank)*1200/s.lootbug_spawn_rate-elapsed)/s.game_speed_multi;
+      return {bank:lo,seconds};
+    }
+    return {now,later:evaluate(plan.later),full,median:first(.5),high:first(.95),certain:first(1)};
+  }
   function lootSchedule(s,h,bank,visible,golden,elapsed,target){
     const now=lootAll(s,bank,visible,golden),cap=s.lootbug_bank_cap;
     const speed=s.game_speed_multi,rate=s.lootbug_spawn_rate;
@@ -1238,6 +1348,6 @@ const Models = (() => {
       goal:meets(cap,full)?{bank:lo,seconds:when(lo-bank)}:null};
   }
 
-  return {orePrice,midas,goldPlan,oreYield,oreGoals,oreObjective,starGoals,starObjective,starBatch,starSpawn,superSpawn,starRoll,bombGoals,bombObjective,salvo,lootAll,lootSchedule,lootPools,lootChoices,lootBudget,offlineFishing,offlineFleet,digDrop,angler,rotationForecast,superStarCatches,rockHits,fuelSave,refillStock,refuels,fishingTicks,fleet,descent,founderLoot,founderPlan,founderPoints,gemBomb,refillWeights,batteryCapacity,rotation,phoneInterval,bombBank,bombNames,bombSeconds,itemCoverage,timedItems,progressReport,frogDrops,starYield,transmute,transmuteGoal,timedBoosts,boostRuntime,elixir,suits,gradeXP,gradePlan,droneGoal,coalCapacity,lootfrogs,requiredDamage,digXP,gameRound,floors,obelisk,suitSeconds,dockPower,dockTicks,rating,petOdds,chestRolls,prob,factor,attempts,chanceOf,timeTo,attack,variants,fish,sticker,fuel,trend};
+  return {orePrice,midas,goldPlan,oreYield,oreGoals,oreObjective,starGoals,starObjective,starBatch,starSpawn,superSpawn,starRoll,bombGoals,bombObjective,salvo,lootAll,lootTarget,lootSchedule,lootPools,lootChoices,lootBudget,offlineFishing,offlineFleet,digDrop,angler,rotationForecast,superStarCatches,rockHits,fuelSave,refillStock,refuels,fishingTicks,fleet,descent,founderLoot,founderPlan,founderPoints,gemBomb,refillWeights,batteryCapacity,batteryTarget,chainSize,rotation,phoneInterval,bombBank,bombNames,bombSeconds,itemCoverage,timedItems,progressReport,frogDrops,starYield,transmute,transmuteGoal,timedBoosts,boostRuntime,elixir,suits,gradeXP,gradePlan,droneGoal,coalCapacity,lootfrogs,requiredDamage,digXP,gameRound,floors,obelisk,suitSeconds,dockPower,dockTicks,rating,petBases,petRoute,petOdds,chestRolls,prob,factor,attempts,chanceOf,timeTo,attack,variants,fish,sticker,fuel,trend};
 })();
 if(typeof module!=='undefined')module.exports=Models;

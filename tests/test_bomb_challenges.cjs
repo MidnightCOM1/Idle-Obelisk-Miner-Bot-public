@@ -48,3 +48,34 @@ test('Cherry spend requires nonempty stock and follows the selected rotation ord
   assert.equal(battery.projection.credit,10);
   assert.equal(plan(81,12,1,20,{}, {8:8,9:5}).projection.credit,20);
 });
+
+const chain={is_drone_chain_equipped:true,drones_suit_level_array:[0,10],
+  workshop_array:[0,0,0,9],challenge_upgrades_array:[0,3]};
+test('Chain Fire All rolls free uses before the fractional stack award',()=>{
+  assert.deepEqual(M.chainSize(chain),{size:16,bonus:40,perUse:22.4});
+  for(const id of [1,17,26]){
+    const r=plan(id,23,1,0,chain);
+    assert.equal(r.now.low,22);
+    assert.equal(r.now.high,45);
+    assert.ok(Math.abs(r.now.hit-.55)<1e-10);
+    assert.equal(r.possible.stock,1);
+    assert.equal(r.certain.stock,2);
+  }
+  assert.equal(plan(1,1,0,500,chain).now.high,0);
+  assert.equal(plan(1,1,1,500,chain).now.low,11222);
+  assert.equal(plan(1,1,1),null);
+});
+test('a paused stack can build across volleys without reusing Cherry',()=>{
+  const r=plan(26,10000,1,2,{...chain,bomb_capacity:10,bomb_free_chance:0,is_drone_chain_equipped:false});
+  assert.equal(r.now.low,48);
+  assert.equal(r.certain.volleys,63);
+  assert.equal(r.certain.stock,3);
+  assert.equal(r.certain.seconds,1244);
+});
+test('Battery goal uses the first rounded capacity meeting the target',()=>{
+  const s={bomb_capacity:3562,bomb_cap_multiplier:2.6037375,obelisk_level:40};
+  assert.deepEqual(M.batteryTarget(s,5000),{boosts:553,capacity:5002});
+  assert.ok(M.batteryCapacity(s,552)<5000);
+  assert.equal(M.batteryTarget(s,3562).boosts,0);
+  assert.equal(M.batteryTarget({...s,bomb_capacity:3563},5000),null);
+});

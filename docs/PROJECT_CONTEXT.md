@@ -543,8 +543,13 @@ Crafting and production challenges share `Farm.craftBudget`. Bar crafting
 keeps separate material drafts in `progress-view.js`. Import refresh and
 restore clear the imported drafts. Transmuter challenges reuse the manual
 screen model in `Models.transmuteGoal`.
-Seven Fire All challenges share `Models.bombObjective` with the Bomb banks
-inputs and optional progress snapshot. No new save access is required.
+Ten Fire All challenges and the Battery route for #66 share `Models.bombObjective` with the Bomb banks
+inputs and optional progress snapshot. The snapshot can fill the current
+Chain stack and pause state from bombChainCount and isChainBombPaused.
+The standard scenario accepts a manual stack and assumes it stays paused.
+Challenge 14 and Reward target share Models.lootTarget. Visible golden
+status is fixed. The bank mixes two pooled triple outcomes with new gold
+rolls. Only free progress is forecast. No planner control changes purchases.
 Challenges 8, 85 and 89 use `Farm.freebieChallenge` and the visible Rewards
 settings. Jackpot rolls multiply base gems and item chests in the planner.
 Dashboard estimates based on configured gems per pack remain separate.
@@ -562,6 +567,13 @@ manual stamina budget is distinct from banked archaeology attacks.
 `Dig.strike` models nested critical hits and `Dig.route` compares
 whole-block combinations under the weakest possible damage roll.
 No new save fields are read.
+Arcana challenges use the existing manual or imported scenarios. #91
+reads the selected mine. #100 forces Necrotic and ignores measured time
+from other mines. #96 counts orb units. #99 combines Mana recovery and
+Spell casting rune balances. No separate save request is needed.
+Pets uses Models.petRoute to forecast sequential rolls through the
+selected target level. Challenges 21 and 39 and World 4 pet level
+milestones link to this scenario. The action rate is manual.
 All 16 pet quests have linked previews. Dwarf uses regular upgrade gates,
 Rabbit uses the contract counter before the planned batch, Happy-Bot uses
 Prestige levels and Dino reads the stage and planned clears in Dig blocks.

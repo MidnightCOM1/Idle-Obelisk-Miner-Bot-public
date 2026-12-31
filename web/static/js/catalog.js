@@ -318,7 +318,7 @@ const Catalog=(()=>{
     ["Cards acquired and gilded",3],
     ["Prestige points earned",10000000],
     ["Miner name rerolls",50],
-    ["Petting actions after giving a pet a miner name",100],
+    ["Petting actions on a pet with a nickname",100],
     ["Basic Bombs fired",35000],
     ["Cranium bars crafted",1000000],
     ["10 prestiges at level 120+",10],

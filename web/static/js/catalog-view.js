@@ -105,6 +105,10 @@ function drawStatuePlan(s,set,i,values,tiers,card,n){
     card('Total for '+actions.length+' builds',note+' Includes the next build and stops at the set cap.',amounts(totals));
   }
 }
+function challengeAmount(pick,inventory){
+  if([0,16,25].includes(pick))return inventory?.chainStack??0;
+  return pick!==53&&inventory?.challenge===pick?inventory.challengeProgress??0:0;
+}
 function initCatalog(id,controls){
   if(id==='statues')initStatueStock(controls);
   if(id==='idolbook'){
@@ -133,7 +137,7 @@ function initCatalog(id,controls){
   if(id==='challenges')select.addEventListener('input',()=>{
     const [main,second,share]=controls.querySelectorAll('input');
     const pick=Number(select.value);
-    main.value=pick!==53&&progressInventory?.challenge===pick?progressInventory.challengeProgress??0:0;
+    main.value=challengeAmount(pick,progressInventory);
     second.value=0;share.value=100;
   });
   controls.prepend(label);
@@ -376,6 +380,7 @@ function bombChallenge(id,need,s,card,n){
   const plan=Models.bombObjective(scenario,id,need,h,values);
   const [index,kind]=Models.bombGoals[id],name=Models.bombNames[index];
   const note={uses:'Effective uses include free and shared Cherry charges.',
+    stack:'Added stack before automatic firing. Assumes the Chain stack stays paused until the next check.',
     increases:'Counts Battery capacity increases before the capacity multiplier.',
     cherry:'Only shared Cherry charges spent on this bomb count. A nonempty bank is required.'}[kind];
   const panel=card(name+' · Fire All',note+' Now, later and full are separate attempts with the same initial pool. Assumes the bomb is unlocked.',[]);
@@ -393,6 +398,14 @@ function bombChallenge(id,need,s,card,n){
     return amount+' · '+n(100*row.hit)+'% to finish';
   }
   const threshold=t=>!t?'No guaranteed finish':n(t.volleys)+'× · '+n(t.stock)+' charges · '+(t.seconds?duration(t.seconds):'Ready');
+  if(kind==='stack'){
+    const chain=Models.chainSize(s);
+    metric(panel,'Base stack per use',n(chain.size));
+    metric(panel,'Chain drone double chance',n(chain.bonus)+'%');
+    metric(panel,'Average stack per use',n(chain.perUse));
+    metric(panel,'Check interval',n(5/scenario.game_speed_multi)+' real seconds');
+    if(progressInventory?.chainPaused!=null)metric(panel,'Paused at import',progressInventory.chainPaused?'Yes':'No');
+  }
   metric(panel,'Starting Cherry pool',n(pool));
   metric(panel,'Now · '+n(bank.stock)+' charges',show(now));
   metric(panel,'After '+n(h)+' h · '+n(bank.stored)+' charges',show(later));
@@ -614,7 +627,7 @@ function drawCatalog(id,values,s,{card,n}){
       const hidden=row?Number.isFinite(row[1]):i>0||known||target===null;
       input.parentElement.hidden=hidden;
       input.disabled=hidden;
-      input.parentElement.firstChild.textContent=row?.[0]??(i?'Bar cards':'Objective progress');
+      input.parentElement.firstChild.textContent=row?.[0]??(i?'Bar cards':[0,16,25].includes(pick)?'Current Chain stack':'Objective progress');
       if(!row)return;
       const [name,observed,required]=row;
       const total=observed??values[i];
@@ -653,8 +666,27 @@ function drawCatalog(id,values,s,{card,n}){
     if(Object.hasOwn(craftedGoals,pick+1)||[14,56].includes(pick))barObjective(pick+1,Math.max(0,target-amount),s,card,n);
     if(Progression.prestigeGates[pick+1]||[7,20,32].includes(pick+1))prestigeChallenge(pick+1,Math.max(0,target-amount),s,card);
     if(Models.starGoals[pick+1])starChallenge(pick+1,Math.max(0,target-amount),s,card,n);
+    if(pick===65){
+      const battery=Models.batteryTarget(s,target);
+      const panel=card('Battery route','Uses the exported capacity and multiplier. Each Battery increase adds one point before rounding. Other capacity upgrades stay fixed.',
+        battery?[['Capacity multiplier',String(s.bomb_cap_multiplier)],['Battery increases needed',battery.boosts],
+          ['Capacity after increases',battery.capacity]]:[['Check export','Capacity and multiplier could not be reconciled']]);
+      add(panel,'a','Check skill tree bonuses').href='#skills';
+      if(battery?.boosts)bombChallenge(47,battery.boosts,s,card,n);
+    }
     if(Models.bombGoals[pick+1])bombChallenge(pick+1,Math.max(0,target-amount),s,card,n);
     if([7,84,88].includes(pick))freebieObjective(pick+1,Math.max(0,target-amount),s,card,n);
+    if(pick===20||pick===38){
+      const i=pick===20?0:1;
+      const panel=petForecast(s,i,goal,card,n);
+      petLevelLink(panel,i,goal);
+    }
+    if(pick===33){
+      const left=Math.max(0,target-amount);
+      card('Named pet','Give the pet a nonempty nickname. Each registered petting action on a named pet adds one point.',[
+        ['Petting actions left',Number.isInteger(left)?left:'Enter whole progress']]);
+    }
+    if(pick===13)lootChallenge(s,Math.max(0,target-amount),card,n);
     if(pick===73||pick===85){
       const rate=progressFields('mining')[0].valueAsNumber;
       const plan=Rolls.floorPlan(s,pick===73?3:6,Math.max(0,target-amount),rate,1);
@@ -666,6 +698,7 @@ function drawCatalog(id,values,s,{card,n}){
           [['Check inputs','Use whole progress, a valid rate and full stats']]);
       add(forecast,'a','Set clear rate in Mining').href='#mining';
     }
+    if([91,96,99,100].includes(pick+1))arcanaChallenge(pick+1,Math.max(0,target-amount),s,card,n);
     if(pick===81||pick===89){
       const [count,rate]=progressFields('frogs').map(input=>input.valueAsNumber);
       const big=pick===89;

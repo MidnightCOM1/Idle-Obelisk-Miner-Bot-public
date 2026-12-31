@@ -23,7 +23,7 @@ const fields={...arcanaInputs,...worldInputs,...obeliskInputs,...digInputs,...re
   report:[['Forecast hours',24]],
   frogs:[['Frogs caught',100],['Catches per real hour',0],['Target chance (%)',90]],
   petquests:petFields,
-  pets:[['Eligible actions',1000],['Level cap',10,1]],
+  pets:[['Eligible actions',1000],['Level cap',10,1],['Target level',10,1],['Eligible actions / real hour (0 = unknown)',0]],
   lootall:[['Banked events',1],['Visible Lootbugs',3],['Golden among visible',0],
     ['Elapsed spawn time (game s)',0],['Target chance of gold (%)',50],
     ['Archaeology started (0/1)',1],['Fishing started (0/1)',1],['Auto-catch before buffs (% or -1 for export)',-1,-1]],
@@ -93,6 +93,13 @@ function initLabs(){
       const grid=add(settings,'div','','inputs');
       grid.append(...Array.from(controls.children).slice(5));
       add(settings,'p','The example assumes both activities have started. If a temporary buff changes auto-catch, enter the rate before that buff.');
+      const goal=add(pane,'details');
+      add(goal,'summary','Reward target · how long to wait');
+      const fields=add(goal,'div','','inputs');
+      add(add(fields,'label','Reward and source'),'select').id='loot-target';
+      const count=add(add(fields,'label','Matching rolls needed'),'input');
+      Object.assign(count,{id:'loot-count',type:'number',step:1,min:1,max:1000,value:1,required:true});
+      add(goal,'div','','lab-results').id='loot-goal-results';
       const spending=add(pane,'details');
       add(spending,'summary','Gem budget · compare all offers or choose a subset');
       const budget=add(add(spending,'label','Gems for one opening '),'input');
@@ -204,6 +211,12 @@ function initLabs(){
     }
     if(id==='fleet')initFleet(controls);
     if(id==='petquests')initPetQuests(controls);
+    if(id==='pets'){
+      const label=add(controls,'label','Pet to forecast');
+      const select=add(label,'select');select.id='pet-level-pick';
+      Rolls.pets.forEach((name,i)=>select.add(new Option(name,i)));
+      controls.prepend(label);
+    }
     if(id==='research')initResearch(controls);
     if(Object.hasOwn(arcanaPages,id))initArcana(id,controls);
     if(Object.hasOwn(obeliskPages,id))initObelisk(id,controls);
@@ -433,16 +446,69 @@ function drawFleet(s,values,h,{card,n,eta}){
       row.species.map(({index,rate,need,wait})=>[Tackle.species[index],n(rate)+'/h'+(need?' · '+time(wait):'')]));
   }
 }
-function trialBudgetRows(plan,n,unit='Clears'){
+const petTriggers=['Basic Bombs','Pickaxe upgrades above 25','Veins depleted','Contracts','Golden floors','World 2 bars','Gems spent','Golden veins','Level-ups at 100+','Rainbow floors','Super Stars','World 3 veins','Shiny fish','Golden ores','Frogs','Brittle Essence spawns'];
+function petLevelLink(panel,i,target){
+  const link=add(panel,'a','Plan '+Rolls.pets[i]+' level '+target);
+  link.href='#pets';
+  link.onclick=()=>{
+    $('pet-level-pick').value=i;
+    progressFields('pets')[2].value=target;
+    $('pet-level-pick').dispatchEvent(new Event('input'));
+  };
+}
+function petForecast(s,i,target,card,n){
+  const [actions,cap,,rate]=progressFields('pets').map(input=>input.valueAsNumber);
+  const level=s.pet_array?.[i],skin=s.pet_skin_set_a_array?.[i]?Rolls.skinBonus(s):0;
+  const name=Rolls.pets[i],start=Math.max(1,level);
+  const plan=Models.petRoute(start,target,Models.petBases[i],s.pet_levelup_chance_multi,skin,actions);
+  const note=petTriggers[i]+'. '+(level===0?'Preview after buying level 1. ':'')+
+    'Each eligible action rolls at the current level. Assumes fixed boosts and no new skins.';
+  if(!plan||!(rate>=0&&Number.isFinite(rate))||!Number.isSafeInteger(cap)||cap<1)
+    return card(name+' · target','Use whole counts, up to 60 additional levels and a nonnegative hourly rate.',[]);
+  const rows=[['Current level',level||'Not owned'],['Target level',target]];
+  if(level>=target)rows.push(['Status','Target met']);
+  else{
+    if(target>cap)rows.push(['Cap needed','Raise selected cap by '+(target-cap)]);
+    const estimate=count=>n(count)+(rate?' · '+duration(Math.ceil(count*3600/rate)):'');
+    if(plan.costs.length){
+      rows.push(['Mean actions',estimate(plan.mean)],['50% chance',estimate(plan.median)],['95% chance',estimate(plan.high)],
+        ['Chance in '+n(actions)+' actions',plan.hit>.99995&&plan.costs.some(cost=>cost>1)?'>99.99%':n(100*plan.hit)+'%']);
+    }
+  }
+  return card(name+' · level forecast',note,rows);
+}
+function lootTargetRows(r,n,h,need){
+  const show=({min,max,hit})=>{
+    const odds=min>=need?'100%':hit>.9999?'>99.99%':hit>0&&hit<.0001?'<0.01%':n(100*hit)+'%';
+    return (min===max?n(min):n(min)+'–'+n(max))+' · '+odds;
+  };
+  const wait=goal=>!goal?'Outside one bank':goal.seconds===0?'Ready now':
+    n(goal.bank)+' banked · '+duration(Math.ceil(goal.seconds));
+  return [['Now',show(r.now)],['After '+n(h)+' h',show(r.later)],['Full bank',show(r.full)],
+    ['First bank for 50%',wait(r.median)],['First bank for 95%',wait(r.high)],
+    ['Guaranteed',wait(r.certain)]];
+}
+function lootChallenge(s,need,card,n){
+  const x=progressFields('lootall').slice(0,4).map(el=>el.valueAsNumber),h=val('hours');
+  const r=Models.lootTarget({...s,game_speed_multi:val('speed')},h,x,need,'credit',1,Rolls.atLeast);
+  const panel=card('Loot-All · free progress','Check the example counts in Loot-All. Each free reward counts once. Golden bugs add one more. Paid units also count in game and are excluded here. Ranges show credits and the chance to finish in a single opening.',
+    r?[['Credits needed',need],['Banked / visible / golden',x.slice(0,3).join(' / ')],...lootTargetRows(r,n,h,need)]:
+    [['Check inputs','Check whole progress, bank counts and the spawn timer']]);
+  add(panel,'a','Edit Loot-All forecast').href='#lootall';
+}
+function trialBudgetRows(plan,n,unit='Clears',noRate='Enter an hourly rate'){
   return [[50,plan.median],[95,plan.high]].map(([percent,{clears,seconds}])=>[
     unit+' / time for '+percent+'%',clears===0?'Target met':!plan.p?'No chance at current stats':
-      clears===null?'Beyond counting range':n(clears)+' / '+(Number.isFinite(seconds)?duration(seconds):'Enter an hourly rate')
+      clears===null?'Beyond counting range':n(clears)+' / '+(Number.isFinite(seconds)?duration(seconds):noRate)
   ]);
 }
 function drawLab(id,s,h){
   const out=clear(id+'-results');
-  if(id==='lootall')clear('loot-budget-results');
-  const selector=id==='lootall'?'input:not(#loot-budget):not([type=checkbox])':'input';
+  if(id==='lootall'){
+    clear('loot-budget-results');
+    clear('loot-goal-results');
+  }
+  const selector=id==='lootall'?'input:not(#loot-budget):not(#loot-count):not([type=checkbox])':'input';
   const values=Array.from($(id).querySelectorAll(selector),e=>e.validity.valid?e.valueAsNumber:NaN);
   if(id==='supplies'&&(values[3]>100||values[4]>100)){
     add(out,'p','Enter chances between zero and 100%.');return;
@@ -687,10 +753,12 @@ function drawLab(id,s,h){
     const [actions,cap]=values,skin=Rolls.skinBonus(s);
     const levels=s.pet_array||[],total=levels.reduce((a,b)=>a+b,0);
     const names=Rolls.pets;
-    const triggers=['Basic Bombs','Pickaxe upgrades above 25','Veins depleted','Contracts','Golden floors','World 2 bars','Gems spent','Golden veins','Level-ups at 100+','Rainbow floors','Super Stars','World 3 veins','Shiny fish','Golden ores','Frogs','Brittle Essence spawns'];
     const prices=[1,350,750,1000,1500,1750,2000,2250,2500,2750,3000,4000,7500,15000,250000,2500000];
     const gates=[0,1,5,12,18,28,40,56,75,90,100,140,180,235,310,340];
-    const bases=[5000,50,500,200,4500,6660000,500,450,300,5000,750,25000000,2600,162500,150,425];
+    const bases=Models.petBases;
+    const index=Number($('pet-level-pick').value);
+    const forecast=petForecast(s,index,values[2],card,n);
+    petLink(forecast,index);
     card('Pet roster','Level requirements only. Check additional unlocks and the current cap in game. Active skin A bonus is '+n(skin)+'%.',[
       ['Total levels',total],['Leveled pets',levels.filter(x=>x>0).length],['Level-up multiplier',s.pet_levelup_chance_multi],
       ['Quest ranks',(s.pet_quest_array||[]).reduce((a,b)=>a+b,0)]]);
@@ -701,7 +769,7 @@ function drawLab(id,s,h){
       const odds=Models.petOdds(level,bases[i],s.pet_levelup_chance_multi,bonus);
       const rows=[['Base gem price',prices[i]],['Required total levels',gates[i]],['Levels short',Math.max(0,gates[i]-total)],['Quest rank',s.pet_quest_array?.[i]??0]];
       if(level>0&&level<cap)rows.push(['Estimated next level','1 in '+n(odds.denominator)],['Actions for 50% chance',odds.median],['Chance in selected actions',pct(chanceOf(actions,100/odds.denominator))]);
-      const panel=card(name+' · '+(level?'Lv '+level:'No levels'),triggers[i]+(level>=cap?' · At selected cap':''),rows);
+      const panel=card(name+' · '+(level?'Lv '+level:'No levels'),petTriggers[i]+(level>=cap?' · At selected cap':''),rows);
       petLink(panel,i);
     });
   }
@@ -1097,6 +1165,29 @@ function drawLab(id,s,h){
     if(!pools){
       add(out,'p','Check the export and reward assumptions. Use 0 or 1 for each activity and a nonnegative auto-catch rate.');return;
     }
+    const target=$('loot-target'),count=val('loot-count');
+    const groups={free:'Free',bonus:'Golden bonus',paid:'Gem offer'};
+    let optionIndex=0;
+    for(const [source,label] of Object.entries(groups)){
+      const rows=source==='free'?pools.free:pools.premium;
+      rows.forEach((row,i)=>{
+        const key=source+'-'+i;
+        if(!target.options[optionIndex])target.add(new Option('',key));
+        const option=target.options[optionIndex++];
+        const text=label+' · '+row.name+(row.weight?'':' (unavailable)');
+        if(option.text!==text)option.text=text;
+      });
+    }
+    const [source,index]=target.value.split('-');
+    const row=(source==='free'?pools.free:pools.premium)[index];
+    const goal=count>=1?Models.lootTarget(s,h,values,count,source,row.p,Rolls.atLeast):null;
+    const goalPanel=add($('loot-goal-results'),'article','','panel');
+    add(goalPanel,'h2',target.selectedOptions[0].text);
+    if(goal){
+      add(goalPanel,'p','Possible matching rolls and chance to reach the target in one opening. Gem offers count before purchase. Assumes occupied screen slots and no collection while waiting.');
+      for(const [label,value] of lootTargetRows(goal,n,h,count))metric(goalPanel,label,value);
+      if(source==='paid'&&row.weight)metric(goalPanel,'Price for target quantity',n(count*row.price)+' gems');
+    }else add(goalPanel,'p','Use 1 to 1,000 whole rolls and up to 1,000 Lootbugs at full bank.');
     const selection=$('loot-selection'),results=$('loot-budget-results');
     if(!selection.querySelector('input')){
       for(const row of pools.premium){

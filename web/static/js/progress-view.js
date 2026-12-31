@@ -269,7 +269,7 @@ function connectProgress(){
         v.inventory.arcana.chests[1],v.inventory.arcana.chests[2]]);
       if(Number.isInteger(v.inventory.challenge)&&v.inventory.challenge<Catalog.goals.length){
         $('challenges-pick').value=v.inventory.challenge;
-        fill('challenges',[v.inventory.challenge===53?0:v.inventory.challengeProgress??0,0,100]);
+        fill('challenges',[challengeAmount(v.inventory.challenge,v.inventory),0,100]);
       }
       fill('contracts',[v.inventory.contracts]);
       fill('economy',[null,null,null,null,v.inventory.contractCount]);

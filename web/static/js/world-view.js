@@ -181,6 +181,10 @@ function drawWorldQuests(values,s,{card,n,pct}){
     list.slice(start,start+5).forEach((row,j)=>{
       if(row.complete||!row.remaining)return;
       const number=start+j+1;
+      if(row.kind==='pet'){
+        petLevelLink(block,Worlds.quests[number-1][4],row.min);
+        add(block,'br');
+      }
       if(row.kind==='petQuest'){
         petLink(block,14,row.min);
         add(block,'br');

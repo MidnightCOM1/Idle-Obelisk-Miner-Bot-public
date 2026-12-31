@@ -154,6 +154,56 @@ function drawArcana(id,x,s,{card,n,pct,eta}){
     !r.unlockRunes?[['Availability','Locked']]:!r.unlockRunes.length?[['First altar','No rune cost']]:
     r.unlockRunes.flatMap((v,j)=>v?[[Arcana.altars[j].name,n(v)+' / '+n(Math.max(0,v-x[j+9]))]]:[]));
 }
+function arcanaChallenge(id,need,s,card,n){
+  const read=page=>progressFields(page).map(el=>el.valueAsNumber);
+  const preview=progressInventory?.arcana.started?'':'Preview assuming Arcana unlocked. ';
+  if(id===96){
+    const x=read('wizards'),r=Arcana.orbGoal(need,x[5],x[3]);
+    const panel=card('Wizard trades',preview+'Enter orbs earned during the challenge. Assumes every trade pays the selected amount and every slot is usable. Actual offers vary.',
+      r?[['Orbs per trade',x[5]],['Trades needed',r.trades],['Orbs from those trades',r.total],
+        ['Boards at full use',r.boards]]:[['Check inputs','Use whole progress, slots and orbs per trade']]);
+    add(panel,'a','Edit Wizard exchange').href='#wizards';
+    return;
+  }
+  if(id===99){
+    const i=Number($('mana-pick').value);
+    const r=Arcana.spend(s,i,need,read('mana'),read('spells').slice(7,12));
+    const panel=card('Paid casts · '+Arcana.spells[i].name,preview+'Free casts give no progress. Minimum time assumes immediate spending, sufficient runes and no Manaflow renewal.',
+      r?[['Unlock',Arcana.gate(i,s,progressInventory)],['Mana per cast',r.cost],['Paid casts left',r.casts],
+        ['Mana to spend',r.total],['Recovery time',Number.isFinite(r.wait)?duration(Math.ceil(r.wait)):'Above capacity'],
+        ['Possible in '+n(r.hours)+' h (mana only)',r.possible],
+        ...r.runes.map(row=>[row.name+' required / missing',n(row.total)+' / '+n(row.missing)])]:
+        [['Check inputs','Check progress, mana settings and rune counts']]);
+    add(panel,'a','Choose spell in Mana recovery').href='#mana';
+    panel.append(' · ');
+    add(panel,'a','Edit rune stock').href='#spells';
+    return;
+  }
+  const pick=$('essence-pick'),i=Number(pick.value),ultra=id===100;
+  const x=read('essence'),previewMine=ultra&&i!==3;
+  if(previewMine){
+    x[0]=0;
+    x[1]=progressInventory?.cardLevels.Essence[3]??0;
+  }
+  const mine=essenceScenario(ultra?3:i,x,s),rows=[];
+  let note=mine.error;
+  if(!note){
+    const p=ultra?mine.loot.ultra:mine.loot.shiny,rate=3600/(mine.measured||mine.b.clear+mine.b.respawn);
+    const plan=Rolls.trialPlan(p,need,x[8],rate);
+    note=mine.status+'. '+(ultra?'Requires all three shiny rolls.':'Higher shiny tiers also count.')+
+      (mine.measured?' Uses measured time.':' Uses modeled normal health and respawn.');
+    if(previewMine)note+=' Select Necrotic in Essence mines to enter a measured cycle.';
+    rows.push(['Mine',mine.block.name],['Chance per block',n(p*100)+'%'],['Blocks per hour',rate]);
+    if(plan){
+      rows.push(['Planned blocks',x[8]],['Chance to finish',plan.hit>.99995&&need&&p<1?'>99.99%':n(plan.hit*100)+'%'],
+        ...trialBudgetRows(plan,n,'Blocks','No clear'));
+    }else rows.push(['Check inputs','Use whole progress and block counts']);
+  }
+  const panel=card(ultra?'Ultra shiny Necrotic':'Shiny blocks',note,rows);
+  add(panel,'a','Edit Essence mines').href='#essence';
+  panel.append(' · ');
+  add(panel,'a','Plan mine upgrades').href='#essenceshop';
+}
 function drawMana(i,x,s,{card,n,eta}){
   const [stock,seconds,hours,count,exchange,tier,infernal,level,upgrade,spellCard,pack,power,claimed]=x;
   if(!x.every((v,j)=>[0,1,2,6].includes(j)||Number.isSafeInteger(v))||

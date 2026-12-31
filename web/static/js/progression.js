@@ -449,6 +449,8 @@ const Progression=(()=>{
       gemUnlocks:series('gem_unlocks','gemUnlock_',4),
       bombUnlocks:[optional('gem_unlocks','gemUnlock_1'),optional('gem_unlocks','gemUnlock_2'),optional('single_vars','isFounder')],
       founderFrames:optional('single_vars','founder_counter'),
+      chainStack:optional('single_vars','bombChainCount'),
+      chainPaused:optional('single_vars','isChainBombPaused'),
       cherryPool:optional('single_vars','bombCherryCount'),
       bombCharges:series('bomb_stuff','bombCharges_',13),
       petXP:series('pets','pets_quest_exp_',16),petRanks:series('pets','pets_quest_lvl_',16),

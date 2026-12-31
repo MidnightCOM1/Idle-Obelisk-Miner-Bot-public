@@ -103,6 +103,29 @@ const Arcana=(()=>{
       end:Math.min(cap,current+potential),waste:Math.max(0,current+potential-cap),
       full:timeTo(cap),ready:timeTo(target),potential};
   }
+  // Spend as soon as the chosen spell is affordable, across many tank refills.
+  function spend(s,i,need,x,runes){
+    const [stock,seconds,hours,,exchange,tier,infernal,level,upgrade,spellCard,pack,power,claimed]=x;
+    if(!spells[i]||!Number.isSafeInteger(need)||need<0||x.length!==13||
+       !x.every((v,j)=>v>=0&&([0,1,2,6].includes(j)?Number.isFinite(v):Number.isSafeInteger(v)))||
+       tier>4||infernal<1||level>50||upgrade>10||spellCard>3||pack>1||
+       runes.length!==5||!runes.every(v=>Number.isSafeInteger(v)&&v>=0))return null;
+    const flow=spell(2,s,level,upgrade,spellCard,pack,power,claimed);
+    const cost=spells[i].mana,casts=Math.ceil(need/cost),total=casts*cost;
+    const pool=mana(s,{stock,seconds,exchange,card:[1,1.02,1.04,1.07,1+.07*infernal][tier],flow,target:cost,hours});
+    const initial=Math.min(pool.cap,stock),missing=Math.max(0,total-initial);
+    const boosted=pool.nowHour/3600,base=pool.baseHour/3600;
+    if(!(base>0&&boosted>0&&Number.isFinite(base+boosted+pool.cap+pool.potential)))return null;
+    const wait=casts&&cost>pool.cap?Infinity:
+      Math.min(seconds,missing/boosted)+Math.max(0,missing-seconds*boosted)/base;
+    const possible=cost>pool.cap?0:Math.floor((initial+pool.potential)/cost+1e-10);
+    return {casts,total,wait,possible,hours,cost,runes:budget(i,initial,0,runes,casts).costs.slice(1)};
+  }
+  function orbGoal(need,reward,slots){
+    if(![need,reward,slots].every(Number.isSafeInteger)||need<0||reward<1||slots<0||slots>3)return null;
+    const trades=Math.ceil(need/reward);
+    return {trades,boards:Math.ceil(trades/(6+slots)),total:trades*reward};
+  }
   function wizard(slots,timer,bank,elapsed,hours,tally){
     const count=6+slots,interval=7200-120*timer,cap=15;
     const t=elapsed+hours*3600;
@@ -287,6 +310,6 @@ const Arcana=(()=>{
     const mean=(min+max)/2+shiny*bonuses[0]+superShiny*bonuses[1]+ultra*bonuses[2];
     return {brittle,shiny,superShiny,ultra,bonuses,min,max,mean};
   }
-  return {blocks,mineCombat,mineLoot,mining,mineCurrencies,exchange,currencies,route,mana,wizard,offer,spells,altars,orbs,caps,gate,spell,budget,altar,shop};
+  return {blocks,mineCombat,mineLoot,mining,mineCurrencies,exchange,currencies,route,mana,spend,orbGoal,wizard,offer,spells,altars,orbs,caps,gate,spell,budget,altar,shop};
 })();
 if(typeof module!=='undefined')module.exports=Arcana;

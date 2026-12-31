@@ -165,6 +165,15 @@ to zero or their imported values. A preview never casts or buys anything.
   cost 2,500 Ash, Brine and Chasm runes respectively. The refresh timer
   costs 500 Blue Cows times the new level. The route assumes no other
   purchases or income. Zero target means the selected upgrade's cap.
+- **Divine challenges** use progress since activation. #91 counts
+  shiny or better. #100 requires a shiny tier above two and block ID 3
+  (0x22fee7c and 0x22ff000). Both show the 50% and 95% block budgets.
+  Use the Necrotic mine to supply a measured cycle for #100. #96 adds
+  orb quantities at trade time (0x23125f8). Its board count assumes
+  every slot can be traded at the chosen reward. #99 adds the mana
+  debit on the paid branch (0x2330148–0x233021c). Select a spell in
+  Mana recovery and enter runes in Spell casting. Timing assumes
+  continuous spending across refills and no new Manaflow buff.
 - **Essence upgrades** follows the 34 calls at 0x22e4f40 through
   0x22ec998. It accounts for per-level orb prices, previous-row gates
   and swapped storage IDs. The mine selector stops after the three rune
@@ -288,6 +297,20 @@ compute expected outcomes. They do not predict the next random draw.
   the current count. Each bug contributes a free roll. Golden bugs also
   grant a premium roll at no cost (0x203bf44–0x203c190). The forecast
   counts rolls before grouping and sends no purchase requests.
+- **Reward target** estimates how many banked events to wait for before a
+  single opening. Choose a free reward, free golden bonus or gem offer and
+  enter the number of matching rolls. One roll can grant several items.
+  For visible bugs, only the matching group can contribute. Each new bug
+  rolls for gold before its reward. The 50% and 95% times use the first
+  qualifying bank. A guarantee requires the minimum possible count to
+  meet the target. Times assume online play with occupied screen slots.
+  Prices use the exported discount. The planner never buys an offer.
+- **Challenge 14** counts reward units. In Android 2.2.66 the free and
+  paid branches of funLootBugPurchase share the quantity increment at
+  0x2037c80. Bulk claims pass the free tally at 0x203c584 and the golden
+  bonus tally at 0x203caa8. The forecast counts each bug once plus one
+  extra per golden bug. Purchases also count in game but are excluded
+  from the forecast. Enter progress since challenge activation.
 - **Show reward odds for** switches between free rewards, premium rewards
   granted by a golden bug and paid offers. Expand **Reward assumptions**
   to set Archaeology, Fishing and the auto-catch rate before buffs.
@@ -1105,6 +1128,16 @@ Catches differ from spawn events in Contracts & chests.
   scenario models a new prestige at the current reward rate. Already
   recorded challenge progress is displayed separately when available.
 
+- Chain objectives 1, 17 and 26 check the current stack every 300 game
+  frames (controllerInventory 0x264ec58–0x264eebc). Enter the live stack
+  and keep it paused while accumulating. The Fire All estimate multiplies
+  effective uses by 4 plus Workshop #4 and Challenge upgrade #2 levels
+  (0x1e35f94–0x1e360bc), with a 4% double chance per equipped Chain suit
+  level. The game applies the average multiplier and rolls the fractional
+  result once (0x1b80384–0x1b804c4, 0x1b812d8 and 0x1b8167c).
+  Challenge 66 inverts capacity rounding to find the minimum Battery
+  increases at the exported multiplier. Its recharge estimate holds the
+  starting bank limit fixed and can overstate time as capacity grows.
 - Fire All challenges use Bomb banks inputs and the game speed and hours
   from that scenario. Android v2.2.66 `fireAllBombs` credits effective uses
   for MEGABOMB, Battery, Basic and D20 (challenges 6, 24, 35 and 42 at
@@ -1157,7 +1190,17 @@ Catches differ from spawn events in Contracts & chests.
   (0x20a7f2c, 0x20a85e8 and 0x20a51bc) give the 16 pet prices, total level
   gates and action denominators. Enter the cap. The skin A bonus includes
   15%, active Leto and upgrade index 69 (0x1e50654). The probability
-  model assumes repeated eligible actions at the current level.
+  roster estimates the next level. For a selected pet the level forecast
+  changes the denominator after each success. Repeated squaring of the
+  transition matrix gives the chance after the entered action count
+  and the first action counts reaching 50% and 95%. Enter eligible
+  actions per real hour to estimate time. Projections assume constant
+  boosts, up to 60 additional levels and any required cap increases.
+  Unowned pets start at level 1 after purchase. Challenges 21 and 39
+  and World 4 pet milestones link to this scenario.
+- Challenge 34 checks for a nonempty nickname on the pet being petted
+  (register_pet_petted at 0x276bf98–0x276c118). The planner counts
+  remaining actions without reading pet names.
 - Pet quests use 16 base XP values, growth factors and reward pairs from
   0x2763f60 and both skin price lists from 0x2b6f070 and 0x2b720d4.
   At 0x20ad65c, skin B enables XP carryover up to rank 10, or 11 with

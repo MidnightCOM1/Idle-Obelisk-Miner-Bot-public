@@ -126,3 +126,42 @@ test('empty, all golden, invalid budget and excessively large manual scenarios',
   assert.equal(lootBudget(stats,batch,3,3,pools,.5),null);
   assert.equal(lootBudget(stats,lootAll(stats,0,1001,0),1001,0,pools,1),null);
 });
+
+const {lootTarget}=require('../web/static/js/game-models.js');
+const {atLeast}=require('../web/static/js/card-rolls.js');
+const target=(settings,need,kind='credit',chance=1,stats=s)=>lootTarget(stats,1,settings,need,kind,chance,atLeast);
+test('challenge credit includes visible gold twice and excludes gem purchases',()=>{
+  const visible=target([0,3,1,0],4);
+  assert.deepEqual(visible.now,{min:4,max:4,hit:1});
+  assert.equal(visible.certain.seconds,0);
+  assert.equal(target([0,3,1,0],5).now.hit,0);
+  const single=target([1,0,0,0],2);
+  near(single.now.hit,.35+.65*.06);
+  assert.equal(single.now.min,1);
+  assert.equal(single.now.max,6);
+  assert.deepEqual(target([0,0,0,100],0).certain,{bank:0,seconds:0});
+});
+test('reward count target agrees with all three single reward pools',()=>{
+  const stats={...s,obelisk_level:40,vein_researched_array:8,workshop_array:Array(7).fill(1),
+    stars_regular_upgrades_array:[1],lootbug_gem_cost_reduction:2};
+  const pools=lootPools(stats,1,1,100),b=lootAll(stats,5,3,1);
+  const choices=lootChoices(stats,b,3,1,pools);
+  for(const kind of ['free','bonus','paid'])for(const row of choices[kind])
+    near(target([5,3,1,0],1,kind,row.p,stats).now.hit,row.any);
+});
+test('two matching bonuses need both the known and newly rolled golden bugs',()=>{
+  const stats={...s,lootbug_triple_chance:0,lootbug_golden_chance:20};
+  near(target([1,3,1,0],2,'bonus',.5,stats).now.hit,.05);
+  near(target([1,3,1,0],3,'paid',.5,stats).now.hit,.1);
+  assert.equal(target([1,3,1,0],2,'free',0,stats).median,null);
+  assert.equal(target([1,3,1,0],2,'free',.5,stats).certain,null);
+});
+test('first bank respects elapsed time and certainty uses the minimum outcome',()=>{
+  const r=target([1,3,0,600],10);
+  assert.deepEqual(r.certain,{bank:5,seconds:2100});
+  assert.equal(r.median.bank,4);
+  assert.equal(r.high.bank,5);
+  assert.equal(target([0,0,0,0],1,'bonus',1,{...s,lootbug_golden_chance:99}).certain,null);
+  assert.equal(target([0,3,2,0],1.2),null);
+  assert.equal(target([0,3,2,0],1,'other'),null);
+});
