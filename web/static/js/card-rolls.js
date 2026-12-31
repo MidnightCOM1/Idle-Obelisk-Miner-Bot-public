@@ -184,7 +184,7 @@ function drawRolls(values,s,{card,n,pct}){
   const title=$('roll-card').selectedOptions[0].text;
   const d=Rolls.denominator(key,i,level,s,skin);
   const locked=s.obelisk_level<15?'Reach Obelisk 15 first.':level===2&&!s.skill_tree_nodes_array?.[39]?'Unlock Polychrome in the skill tree first.':'';
-  const [eligible,requirement]=Progression.gate(s,key,progressInventory);
+  const [eligible,requirement]=Progression.gate(s,key,cardUnlockInputs());
   const shards=choice==='auto'&&progressInventory?.cardLevels[key]?.[i]===level?
     progressInventory?.shards[key]?.[i]??manual:manual;
   const limit=level===2?10:level===3?20:null;

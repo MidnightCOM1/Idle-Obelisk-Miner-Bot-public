@@ -133,6 +133,29 @@ const Resources=(()=>{
     const d=Math.floor(150000/bonus);
     return {ready,percent,m,d,p:ready===4?m/d:0};
   }
-  return {veinYield,tributes,legend,upgrades,upgrade,zone,vein,gild,price,generator,tributeCosts};
+  // The numerator increases only at whole rounded hundreds. Search actual
+  // integer drone assignments so both dock-power rounding stages are included.
+  function legendSteps(s,i,rating,models){
+    const cap=s.fishing_drone_capacity;
+    if(!Number.isInteger(cap)||cap<0||cap>500||!Number.isInteger(i)||i<0||i>10||
+       !(rating>0)||!Number.isFinite(rating))return null;
+    const steps=Array.from({length:9},(_,j)=>({tier:j+1,without:null,with:null}));
+    for(const rod of [0,1]){
+      const key=rod?'with':'without';
+      for(let drones=0;drones<=cap;drones++){
+        const power=models.dockPower(s,i,rod,drones);
+        if(!Number.isFinite(power))return null;
+        const {m}=legend(s,i,power,rating,x=>models.gameRound(x,s.obelisk_level));
+        for(let j=0;j<m;j++)steps[j][key]??=drones;
+        if(m===9)break;
+      }
+    }
+    return steps;
+  }
+  function legendTrials(p,confidence){
+    if(!(p>0&&p<=1&&confidence>0&&confidence<1))return null;
+    return p===1?1:Math.ceil(Math.log1p(-confidence)/Math.log1p(-p));
+  }
+  return {veinYield,tributes,legend,legendSteps,legendTrials,upgrades,upgrade,zone,vein,gild,price,generator,tributeCosts};
 })();
 if(typeof module!=='undefined')module.exports=Resources;

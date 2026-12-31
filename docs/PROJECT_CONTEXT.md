@@ -72,7 +72,13 @@ lazy imports to avoid circular imports. Level detection writes
   transitions to FIRST after icon misses and to SLOW after detection,
   action-lock waits and next-check delay,
   mode and reason (`ok`, `no_game`), routed via `FREEBIES_LOG_LEVEL` (default
-  TXT, file only). Claim accounting and statistics activation are unchanged.
+  TXT, file only). On the phone, an unreadable bank digit gets up to three
+  additional binarizations with the same glyph confidence limits and digit
+  count. At least two must agree, with no conflicting reading. This handles
+  the faint right edge of 8 after 1440 to 864 px area scaling. Claims still
+  require the verified shop, row and green button. Only confirmed decreases
+  count toward statistics. An unverified row or unchanged bank is retried
+  on a later cycle and does not imply an empty bank.
   Both intervals are editable in the WebUI and require a process restart.
   Legacy `FREEBIES_CHECK_INTERVAL_S` migrates to FIRST, explicit new values win,
   and SLOW uses its default when absent. Migration does not modify files until
@@ -495,8 +501,30 @@ for formulas and limits. Obelisk and Black Hole models live in
 `web/static/js/obelisk.js`. World monument budgets and World 4 quests use `worlds.js` and
 `world-view.js`. The latter also draws the research budget from
 `vein-research.js` and links to the yield estimates in `resource-view.js`.
+Rock damage in `game-models.js` and `game-labs.js` uses exported attack
+stats and an optional measured fleet rate against a single rock.
+Miner skins in `progress-view.js` use the shared ordinary relic weights
+in `catalog.js`. Only the optional progress import fills the owned count.
+Fuel coverage in `game-models.js` and `resource-view.js` compares a
+stockpile for single refills with timed, on-demand crafting. Suit selection
+follows the export unless overridden. Experimental progress import can fill
+fuel, coal, generator progress, gems and the eleven loaded tank times.
+Dock allocation in `game-models.js` and `game-labs.js` optimizes the
+shared fishing drone pool for yield or the shopping list of a regular upgrade.
+The optional progress import fills fish stock. Natural fishing ticks use real
+time in all views. Fish tributes also shows minimum drones per legendary tier.
+Chest meters in `progression.js` and `progress-view.js` compare both
+meter thresholds using manual rates or fixed hits and the exported
+multiplier. Experimental progress import can fill both starting balances.
+Floor progress uses the exported current floor, world and clear requirement
+factor in `game-models.js`. Manual highest-floor and credited clear inputs in
+`progress-view.js` also accept the optional Experimental progress import.
 The statue calculator in `statues.js` and `catalog-view.js` estimates
 upgrade odds, prices and stock coverage from the three sets.
+Event budget in `training.js` and `planner.js` handles wave rewards,
+training coins, refinery bar budgets, Boons, pets and Snowfall. Only the Experimental
+training import reads event progress on explicit request. Turning it off
+restores the manual levels, budgets, reward counters and selections.
 These views accept manual scenarios. Optional
 save progress uses the Experimental progress switch and an explicit import.
 Disabling it restores the manual inputs and removes imported results.

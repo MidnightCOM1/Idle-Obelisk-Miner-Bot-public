@@ -39,7 +39,7 @@ const Farm = (() => {
     return {h,ore:h*.92,bars:h*.92*.92,stars:h*.85*(starLock?1:Math.min(5,Math.max(0,slots))/5),veins:h*.85,
       items:h*.3*(keeper?2:1),relics:h*.1*(keeper?2:1)};
   }
-  function train(nodes,budget){
+  function train(nodes,budget,price=(row,l)=>Math.round(row.base*row.growth**l)){
     // For independent eligible upgrades with increasing marginal cost,
     // the cheapest next level maximizes level count. No automatic fork choices.
     const picks=nodes.map(n=>({...n,buy:0,spent:0}));
@@ -48,7 +48,7 @@ const Farm = (() => {
       let next=null,best=Infinity;
       for(const row of picks){
         if(!row.enabled || row.level+row.buy>=row.max)continue;
-        const cost=Math.round(row.base*row.growth**(row.level+row.buy));
+        const cost=price(row,row.level+row.buy);
         if(cost>0 && cost<=left && cost<best){best=cost;next=row;}
       }
       if(!next)break;

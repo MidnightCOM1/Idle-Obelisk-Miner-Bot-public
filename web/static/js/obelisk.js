@@ -173,16 +173,22 @@ const Obelisks=(()=>{
     "9.8": "Charge Magnet",
     "9.9": "Chaos Totem",
     "9.11": "Eye Of Newt",
+    "9.12": "Skill Bit",
     "9.13": "Blue Cow",
+    "9.14": "Hamburger",
     "9.15": "Starfruit",
     "9.16": "Rainbow Lollipop",
     "9.17": "Sushi",
+    "9.18": "Lasagna",
     "9.19": "Ice Cream",
     "9.20": "Yummy Pizza",
     "9.22": "Lootbug Lantern",
     "9.23": "Frogspawn",
+    "9.24": "Forbidden Sushi",
     "9.25": "Gold Flake Steak",
     "9.26": "Cosmic Candy",
+    "9.27": "Buttery Lobster",
+    "9.28": "Frogurt",
     "12.0": "Relic Chests",
     "13.0": "Mythic Chests",
     "14.0": "Divine Chests",
@@ -201,6 +207,6 @@ const Obelisks=(()=>{
     "23.0": "Fuel",
     "24.0": "Lucky Tokens"
 };
-  return {bounds,effects,slots,cost,menus,claims,roadmap,rewards,unlocks};
+  return {bounds,effects,slots,cost,menus,claims,roadmap,rewards,unlocks,names};
 })();
 if(typeof module!=='undefined')module.exports=Obelisks;

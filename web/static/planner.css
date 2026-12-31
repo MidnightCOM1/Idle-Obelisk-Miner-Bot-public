@@ -14,6 +14,10 @@ input:invalid{border-color:#ef907e}summary{cursor:pointer}#plan{color:var(--mint
 .metric{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-bottom:1px solid var(--edge);font-size:14px}
 .metric b{color:#8fddcc;text-align:right}.bar{height:8px;background:#243550;overflow:hidden;border-radius:4px}
 .bar i{display:block;height:100%;background:var(--mint)}.bar.alt i{background:#75aafa}
+#nodes td small{display:block;white-space:normal;max-width:17rem;line-height:1.4;margin-top:3px}
+#nodes td:first-child{min-width:11rem}
+#nodes td:nth-child(3){min-width:9rem}
+#event-bars input[type=number]{width:90px}
 #nodes input[type=number]{width:76px}#nodes tr:has(:checked){background:#133331}td,th{font-size:13px}
 @media(max-width:620px){.tiles{grid-template-columns:1fr 1fr}.tiles article{margin-top:8px}.tiles{gap:6px}nav button{font-size:13px;padding:8px}.inputs{gap:7px}.inputs label{width:100%;justify-content:space-between}}
 .lab-results{align-items:start}
@@ -62,7 +66,7 @@ input:invalid{border-color:#ef907e}summary{cursor:pointer}#plan{color:var(--mint
   #asof{grid-column:1/-1;font-size:12px}
   .tiles strong{font-size:18px;overflow-wrap:anywhere}
 }
-.inputs label[hidden]{display:none}
+.inputs[hidden],.inputs label[hidden]{display:none}
 
 @media(max-width:620px){
   #scenario .line,#rewards>.inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end}

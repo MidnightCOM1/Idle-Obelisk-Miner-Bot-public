@@ -143,18 +143,161 @@ const Progression=(()=>{
     const value=base*multiplier;
     return roundAmount(value,obelisk);
   }
+  // objMenu7_Create_0, v2.2.66. Stored IDs differ from upgrade display order.
+  const gemUnlocks=[
+    ['Permanent Drone',250,'One additional drone'],
+    ['MEGABOMB',500,'Short cooldown and 25× damage'],
+    ['Transmuter',750,'Marks rocks for bar drops'],
+    ['Battery',1000,'Refills two random bombs and can increase capacity']
+  ];
+  const gemUpgrades=[
+    ['Pickaxe damage',200,10],['Chest meter',300,5],['Items per chest',650,5],
+    ['Ore sell price',850,2],['Bomb damage & capacity',225,10],['Banked freebies',250,2]
+  ];
+  const gemOrder=[0,4,5,1,2,3];
   function gemShop(s){
-    const costs=[200,300,650,850,225,250];
-    const caps=[10,s.worlds_unlocked<2?2:5,5,2,10,2];
-    const names=['Pickaxe damage','Chest meter','Items per chest','Ore sell price','Bomb damage & capacity','Banked freebies'];
-    return [0,4,5,1,2,3].map(id=>{
-      const level=s.gem_upgrades_array?.[id],cap=caps[id]+s.gem_upgrade_cap_increase;
-      const left=Math.max(0,cap-level),price=costs[id];
-      return {id,name:names[id],level,price,left,cap,cost:left*price};
+    return gemOrder.map(id=>{
+      const [name,price,base]=gemUpgrades[id];
+      const cap=(id===1&&s.worlds_unlocked<2?2:base)+s.gem_upgrade_cap_increase;
+      const level=s.gem_upgrades_array?.[id],left=Math.max(0,cap-level);
+      return {id,name,level,price,left,cap,cost:left*price};
     });
+  }
+  function gemPlan(s,balance,reserve,qty,status){
+    const count=x=>Number.isSafeInteger(x)&&x>=0;
+    if(![balance,reserve].every(count)||qty.length!==gemOrder.length||!qty.every(count)||
+       status.length!==gemUnlocks.length||!status.every(v=>['unknown','owned','missing','plan'].includes(v)))
+      return {error:'Use whole gem amounts and nonnegative whole levels.'};
+    const rows=gemShop(s);
+    if(!count(s.worlds_unlocked)||s.worlds_unlocked<1||!count(s.gem_upgrade_cap_increase)||
+       !rows.every(r=>count(r.level)&&count(r.cap)&&count(r.cost)))
+      return {error:'Load a complete game export with all six Gem Upgrades, unlocked worlds and cap increase.'};
+    const invalid=rows.findIndex((r,i)=>qty[i]>r.left);
+    if(invalid>=0)return {error:rows[invalid].name+' allows only '+rows[invalid].left+' more levels.'};
+    const spend=Math.max(0,balance-reserve);
+    const unlockCost=gemUnlocks.reduce((sum,[,price],i)=>sum+(status[i]==='plan'?price:0),0);
+    const upgradeCost=rows.reduce((sum,r,i)=>sum+r.price*qty[i],0);
+    const total=upgradeCost+unlockCost;
+    const all=rows.reduce((sum,r)=>sum+r.cost,0);
+    const remaining=Math.max(0,spend-total);
+    return {spend,unlockCost,upgradeCost,total,all,remaining,shortage:Math.max(0,reserve+total-balance),
+      balanceAfter:balance-total,rows:rows.map((r,i)=>({...r,add:qty[i],after:r.level+qty[i],
+        extra:Math.min(r.left-qty[i],Math.floor(remaining/r.price))}))};
+  }
+  function itemRequirement(earned){
+    return earned===0?200:375*1.12**earned+400*earned;
+  }
+  // Both meters receive the same increment. They reset separately, so a
+  // large hit can fill both but never pays for a second fill of either.
+  function chestMeters(s,itemCount,itemProgress,relicCount,relicProgress,gain,hours,damage,hits,target){
+    const multi=s.chest_meter_multi,chance=s.chest_double_chance;
+    if(![itemCount,relicCount,target].every(Number.isSafeInteger)||target<1||target>6000||
+       ![itemProgress,relicProgress,itemCount,relicCount,gain,hours,damage,hits,chance].every(v=>Number.isFinite(v)&&v>=0)||
+       Math.max(itemCount,relicCount)>6000||!(multi>0)||!Number.isFinite(multi))return null;
+    const perHit=damage*multi,rate=perHit?perHit*hits:gain;
+    const available=perHit?Math.floor(hits*hours):rate*hours;
+    if(!Number.isFinite(rate)||!Number.isFinite(available)||perHit&&!Number.isSafeInteger(available))return null;
+    const double=Math.min(1,chance/100);
+    function forecast(earned,progress,requirement){
+      let used=0,fills=0,waste=0,steps=0,cost=0,atGoal=null;
+      const next=requirement(earned),left=Math.max(0,next-progress);
+      const first=perHit?Math.ceil(left/perHit):left;
+      const seconds=units=>units===0?0:rate===0?Infinity:units/(perHit?hits:rate)*3600;
+      // Track the time goal and the forecast horizon independently.
+      while(true){
+        const req=requirement(earned+steps);
+        const need=steps?req:left;
+        const units=perHit?Math.ceil(need/perHit):need;
+        if(!Number.isFinite(req)||!Number.isFinite(units+cost))break;
+        cost+=units;
+        steps++;
+        if(steps===target)atGoal=seconds(cost);
+        if(cost<=available){
+          if(perHit)waste+=Math.max(0,units*perHit-need);
+          used=cost;
+          fills++;
+        }else if(steps>=target)break;
+      }
+      const balance=(fills?0:progress)+(available-used)*(perHit||1);
+      const following=requirement(earned+fills);
+      return {next,left,first,firstSeconds:seconds(first),atGoal,fills,
+        expected:fills*(1+double),waste,balance,following};
+    }
+    return {multi,rate,perHit,double,item:forecast(itemCount,itemProgress,itemRequirement),
+      relic:forecast(relicCount,relicProgress,relicRequirement)};
   }
   function relicRequirement(earned){
     return earned===0?1000:4000*1.12**earned+(1000+175*earned)*earned;
+  }
+  // objMenu3_Create_0, 0x2cad910..0x2cbe608. Order follows the four
+  // lvlArtifact arrays. [label, base PP, growth, base cap, step, unit].
+  const artifacts=[
+    [['Pickaxe damage',25,1.3,25,10,'%'],['Pickaxe cost',100,1.3,5,-3,' bars'],
+     ['Experience gain',50,1.3,20,10,'%'],['Free craft chance',50,1.3,10,2,'%'],
+     ['Triple craft chance',70,1.3,10,2,'%'],['Pickaxe radius',65,1.55,5,12,'%'],
+     ['Ore sell price',55,1.3,10,12,'%'],['Item duration',50,1.3,10,6,'%'],
+     ['Bomb damage',35,1.3,25,30,'%'],['Obelisk cooldown',50,1.3,10,-3,'%']],
+    [['Pickaxe damage',300,1.3,25,25,'%'],['Bomb damage',300,1.3,25,50,'%'],
+     ['Prestige point gain',650,1.35,10,5,'%'],['Pickaxe Super Crit chance',650,1.35,10,1,'%'],
+     ['Floor clear requirement',650,1.35,10,-5,'%']],
+    [['Pickaxe damage',10000,1.25,25,60,'%'],['Bomb damage',10000,1.25,25,80,'%'],
+     ['Bomb Super Crit chance',200000,1.35,10,2,'%'],['Obelisk armor',200000,1.35,10,-2,'%'],
+     ['Bomb capacity',200000,1.35,10,3,'']],
+    [['Pickaxe damage',1500000,1.3,25,10,'% per statue'],['Bomb damage',1500000,1.3,25,15,'% per statue'],
+     ['Pickaxe Omega Crit chance',7500000,1.35,10,1,'%'],['Bar output',7500000,1.35,10,.4,'%'],
+     ['Vein spawn rate',7500000,1.35,10,4,'%']]
+  ];
+  function artifactPlan(s,levels,balance,reserve){
+    const count=x=>Number.isSafeInteger(x)&&x>=0;
+    const bonus=s.artifact_cap_increase,extra=s.artifact_tier4_cap_increase,ob=s.obelisk_level;
+    if(![bonus,extra,ob].every(count))return {error:'Load a game export with both artifact cap bonuses and Obelisk level.'};
+    if(![balance,reserve].every(count)||levels.length!==25||levels.some(x=>!Number.isSafeInteger(x)||x< -1))
+      return {error:'Use whole PP amounts and whole levels. Use -1 for unknown levels.'};
+    const spend=Math.max(0,balance-reserve);
+    let offset=0;
+    const tiers=[];
+    for(const [tier,items] of artifacts.entries()){
+      const rows=[];
+      let owned=0,upgrade=0,unowned=0,unknown=0,raise=0;
+      for(const [name,base,growth,limit,step,unit] of items){
+        const level=levels[offset++],cap=limit+bonus+(tier===3?extra:0);
+        if(level>cap)return {error:'Tier '+(tier+1)+' · '+name+' exceeds level '+cap+'. Check the export and entered levels.'};
+        const price=l=>roundAmount(base*growth**(l-1),ob);
+        if(!count(price(cap-1)))return {error:'Check exported cap increases. Prices exceed the supported precision.'};
+        raise+=price(cap);
+        if(level>0)owned++;
+        if(level===-1)unknown++;
+        let cost=0,affordable=0;
+        if(level!==-1){
+          for(let l=Math.max(1,level);l<cap;l++){
+            cost+=price(l);
+            if(level>0&&cost<=spend)affordable++;
+          }
+          if(level)upgrade+=cost;
+          else unowned+=cost;
+        }
+        rows.push({name,level,cap,step,unit,cost:level<0?null:cost,affordable,
+          next:level>0&&level<cap?price(level):null});
+      }
+      const base=[10,2000,150000,7500000][tier];
+      const next=unknown||owned===items.length?null:base*2**owned;
+      const summons=unknown?null:base*(2**items.length-2**owned);
+      const total=unknown?null:summons+upgrade+unowned;
+      if(!count(upgrade)||total!==null&&!count(total))return {error:'Total PP exceeds the supported precision.'};
+      tiers.push({rows,owned,unknown,upgrade,next,summons,total,raise:Number.isSafeInteger(raise)?raise:null});
+    }
+    const total=tiers.some(t=>t.unknown)?null:tiers.reduce((sum,t)=>sum+t.total,0);
+    if(total!==null&&!count(total))return {error:'Total PP exceeds the supported precision.'};
+    const steps=[];
+    tiers.forEach((t,i)=>t.rows.forEach(r=>{
+      if(r.next!==null)steps.push({tier:i+1,name:r.name,cost:r.next});
+    }));
+    steps.sort((a,b)=>a.cost-b.cost);
+    const upgrade=tiers.reduce((sum,t)=>sum+t.upgrade,0);
+    const raise=tiers.every(t=>t.raise!==null)?tiers.reduce((sum,t)=>sum+t.raise,0):null;
+    const shortage=total===null?null:Math.max(0,total+(reserve-balance));
+    if(!count(upgrade)||!count(raise)||shortage!==null&&!count(shortage))return {error:'PP exceeds the supported precision.'};
+    return {tiers,steps,spend,upgrade,total,shortage,raise};
   }
   function artifactCost(levels){
     return 10+levels.reduce((total,x)=>total+Math.max(0,x-1),0);
@@ -162,19 +305,44 @@ const Progression=(()=>{
   function idolCost(crafts,rarity){
     return Math.min(999,(rarity===5?10:1)*Math.max(1.05,1.1-crafts/3250)**crafts);
   }
+  function idolBudget(prior,tier,stock,requested,room){
+    if(![prior,tier,requested,room].every(x=>Number.isSafeInteger(x)&&x>=0)||
+       tier>5||!Number.isFinite(stock)||stock<0||requested<1||requested>1000000||room>1000000)return null;
+    // At 163 crafts the base has reached its floor and both prices are capped.
+    function sum(count){
+      let total=0,i=0;
+      for(;i<count&&prior+i<163;i++)total+=idolCost(prior+i,tier);
+      return total+(count-i)*999;
+    }
+    let low=0,high=room;
+    while(low<high){
+      const mid=Math.ceil((low+high)/2);
+      if(sum(mid)<=stock)low=mid;
+      else high=mid-1;
+    }
+    const cost=sum(Math.min(requested,room));
+    return {cost,next:room?idolCost(prior,tier):null,affordable:low,left:stock-sum(low),
+      shortage:Math.max(0,cost-stock),possible:requested<=room};
+  }
   const cardCaps=[86,86,16,23,11,44,28,11,21,51];
   const categories=['Ore','Bar','Pet','Star','Drone','Fish','Arch','Legendary fish','Vein','Misc'];
   function gate(s,key,inventory){
-    const tribute=s.fishing_legendary_tribute_levels_array?.[7];
+    const levels=s.fishing_legendary_tribute_levels_array;
+    const tribute=levels?.[7];
+    const reached=(v,min)=>Number.isSafeInteger(v)&&v>=0?v>=min:null;
+    const idol=(index,active)=>s.idols_array?.[index]>=1?active:reached(s.idols_array?.[index],1);
     switch(key){
-      case 'Ore':case 'Bar':return [tribute>=2,'Laviathan tribute 2'];
-      case 'Fish':case 'Legendary fish':return [tribute>=3,'Laviathan tribute 3'];
-      case 'Drone':return [inventory?.coalGate==null?null:inventory.coalGate>=1,'coal upgrade 11'];
-      case 'Pet':return [s.pet_skin_set_a_array?.[14]>=1,'Butterfly skin A'];
-      case 'Vein':return [s.skill_tree_nodes_array?.[53]>=1,'skill index 53'];
-      case 'Star':return [s.skill_tree_nodes_array?.[54]>=1,'skill index 54'];
-      case 'Arch':return [s.idols_array?.[34]>=1?null:false,'active Hades'];
-      case 'Misc':return [s.idols_array?.[24]>=1?null:false,'active Hestia'];
+      case 'Ore':case 'Bar':return [reached(tribute,2),'Laviathan tribute 2'];
+      case 'Fish':case 'Legendary fish':return [reached(tribute,3),'Laviathan tribute 3'];
+      case 'Drone':return [reached(inventory?.coalGate,1),'coal upgrade 11'];
+      case 'Pet':return [reached(s.pet_skin_set_a_array?.[14],1),'Butterfly skin A'];
+      case 'Vein':return [reached(s.skill_tree_nodes_array?.[53],1),'skill index 53'];
+      case 'Star':return [reached(s.skill_tree_nodes_array?.[54],1),'skill index 54'];
+      case 'Arch':{
+        const a=reached(levels?.[9],3),b=reached(levels?.[10],3);
+        return [idol(34,a||b?true:a===false&&b===false?false:null),'Hades and both tributes for Gibbous or Basker'];
+      }
+      case 'Misc':return [idol(24,reached(inventory?.generator,30)),'Hestia and generator level 30'];
       default:return [false,'no Infernal tier'];
     }
   }
@@ -235,12 +403,16 @@ const Progression=(()=>{
         variance:series('stars','BH_VARIANCE_',3)},
       skinCount:skinTotal(series('event','eventSuit_',12),series('skins','is_new_skin_unlocked_',13),
         optional('valuepacks','valuePack_10')),
+      pp:optional('single_vars','pp'),
+      artifacts:['','2','3','4'].flatMap(t=>series('artifacts'+t,'artifact'+t+'_',t?5:10)),
+      gemUnlocks:series('gem_unlocks','gemUnlock_',4),
       bombUnlocks:[optional('gem_unlocks','gemUnlock_1'),optional('gem_unlocks','gemUnlock_2'),optional('single_vars','isFounder')],
       founderFrames:optional('single_vars','founder_counter'),
       cherryPool:optional('single_vars','bombCherryCount'),
       bombCharges:series('bomb_stuff','bombCharges_',13),
       petXP:series('pets','pets_quest_exp_',16),petRanks:series('pets','pets_quest_lvl_',16),
-      unlockedFloor:optional('single_vars','screensUnlocked'),questCount:optional('single_vars','quests_complete_w4'),
+      unlockedFloor:optional('single_vars','screensUnlocked'),floorProgress:optional('single_vars','screenProgressAm'),
+      questCount:optional('single_vars','quests_complete_w4'),
       questDone:optional('single_vars','is_current_w4_quest_complete'),
       goldenGifts:optional('single_vars','golden_gifts'),
       pp:optional('single_vars','pp'),fuelStock:optional('single_vars','fuel'),
@@ -272,7 +444,9 @@ const Progression=(()=>{
         claimed:optional('single_vars','new_obelisk_rewards_claimed')
       },
       legacy:optional('single_vars','isPlayer17ObOrHigher'),coalLevels:series('drone','coalUpgs_',16),
+      itemsUsed:optional('single_vars','itemsUsedEver'),
       generator:optional('single_vars','lvlGenerator'),coal:optional('single_vars','coal'),
+      coalElapsed:optional('single_vars','coalCounter'),
       cardLevels:cardData(false),shards:cardData(true),coalGate:optional('drone','coalUpgs_10'),
       pack35:optional('valuepacks','valuePack_35'),coalGrades:[6,11].map(i=>optional('drone','coalUpgs_'+i)),
       fuel:series('drone','droneFuelSecondsLeft_',11),droneXP:series('drone','droneExp_',11),
@@ -291,10 +465,11 @@ const Progression=(()=>{
       }
     }
     return {inventory,counts,level:number('single_vars','lvl'),xp:number('single_vars','xp'),gems:number('single_vars','gems'),
+      itemEarned:optional('chests','chestsEarnedThisRun'),itemMeter:optional('chests','chestDamageDoneTally'),
       earned:number('chests','relicsEarnedTotal'),meter:number('chests','relicChestDamageDone'),
       upgrades:artifactCost(levels)-10,
       crafts:Array.from({length:6},(_,i)=>number('arch','idol_crafts_of_this_rarity_'+i))};
   }
-  return {skinTotal,oreCost,upgradeCost,materials,upgradeList,categories,cardCaps,gate,infernal,xpThreshold,prestige,gemShop,relicRequirement,artifactCost,idolCost,readProgress};
+  return {skinTotal,oreCost,upgradeCost,materials,upgradeList,categories,cardCaps,gate,infernal,xpThreshold,prestige,gemShop,gemOrder,gemUpgrades,gemUnlocks,gemPlan,relicRequirement,itemRequirement,chestMeters,artifacts,artifactPlan,artifactCost,idolCost,idolBudget,readProgress};
 })();
 if(typeof module!=='undefined')module.exports=Progression;

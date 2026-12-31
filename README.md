@@ -36,6 +36,9 @@ a target probability to estimate the minimum number of stored chests.
 requirements, rarity odds and chest budgets for the selected probability.
 Enter Mythic and Divine chest counts for separate discovery chances and
 a combined forecast that counts guaranteed rarity drops.
+**Collection → Idol effects** compares summon eligibility with active
+bonuses. Expand the two input sections for fragment budgets and progress
+missing from the export. Unknown activation inputs default to −1.
 Save a reference in the Stats viewer, then use **Planning → Progress report**
 after a later export to compare gains and send your catch rate to **Farming → Lootfrogs**.
 Obelisk roadmap compares pickaxe damage against the next victories and lists

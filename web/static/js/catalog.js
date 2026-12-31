@@ -455,6 +455,30 @@ const Catalog=(()=>{
     const exact=exactSpecialHit(candidates,targets,count,rivals);
     return {chance:exact??-Math.expm1(logMiss),lower:exact===null};
   }
+  // objMenu12_Create_0, 0x299d688. The menu rounds Mythic odds.
+  const skinBonuses=[
+    'Mythic odds milestone (menu 1/98)','Prestige points +20%','Experience +25%',
+    'Floor clear requirement -8%','Ore sell price +30%','Lootbug price -1 gem',
+    'Mythic odds milestone (menu 1/93)','Bomb of Plenty multiplier +4x',
+    'Triple contract chance +3%','Game speed +3%','Triple Lootbug chance +5%',
+    'Pet level up chance +4%','Bomb capacity +10%','Freebie bank +2',
+    'Bomb of Plenty multiplier +6x','Drone grade XP x1.35','All floor multipliers x1.15',
+    'Game speed +5%','Gem Bomb gem chance +1%','Stonks multiplier +12%',
+    'Freebie and Lootbug banks +10%','Golden Chaos Totem unlocked'
+  ];
+  const skinWeight=count=>10*Math.min(7,count);
+  function skinPlan(owned,target,chests){
+    if(![owned,target,chests].every(x=>Number.isSafeInteger(x)&&x>=0))return null;
+    const goal=target||Math.min(owned+1,skinBonuses.length);
+    if(target&&target<owned)return null;
+    function roll(count){
+      const p=(1000+skinWeight(count))/100000;
+      return {p,expected:p*chests,any:-Math.expm1(chests*Math.log1p(-p))};
+    }
+    const rows=skinBonuses.map((effect,i)=>({effect,count:i+1,left:Math.max(0,i+1-owned)}));
+    return {rows,goal:Math.max(goal,owned),next:rows[owned],now:roll(owned),then:roll(goal),
+      gained:rows.filter(r=>r.left&&r.count<=goal),extra:(skinWeight(goal)-skinWeight(owned))*chests/100000};
+  }
   function relicDrops(s,completed,skins,chests,cthulhu,mythic=0,divine=0){
     const challenge=s.challenge_upgrades_array?.[35],levels=s.relics_array;
     if(![completed,skins,chests,cthulhu,mythic,divine,chests+mythic+divine,s.obelisk_level,challenge].every(x=>Number.isSafeInteger(x)&&x>=0)||
@@ -462,7 +486,7 @@ const Catalog=(()=>{
        (completed>=50&&!(Number.isSafeInteger(s.idols_array?.[16])&&s.idols_array[16]>=0)))return null;
     const divineExtra=cthulhu+(challenge>=1?2:0);
     // Normal roll in 1..100000. Only the Mythic / Legendary boundary moves.
-    const extra=10*Math.min(7,skins);
+    const extra=skinWeight(skins);
     const weights=[47996,30000,14000,7000-extra,1000+extra,4];
     const tiers=rarityNames.map((name,tier)=>{
       const entries=relics.filter(row=>row[4]===tier);
@@ -490,6 +514,167 @@ const Catalog=(()=>{
     });
     return {tiers,divineExtra,newChance:tiers.reduce((sum,row)=>sum+row.newChance,0)};
   }
-  return {relicDrops,relicCap,goals,skills,challenges,workshop,relics,idols,skillPlan,workshopPlan,challengePlan};
+  // funSetupIdols, export order. Rarity, Obelisk, copies of that rarity,
+  // Archaeology ascension and level within the required ascension.
+  const idolGates=[
+    [0,30,0],[0,30,10],[0,30,25],[0,30,50],[0,35,90],
+    [1,30,0],[1,0,10],[1,30,25],[1,30,50],[1,37,85],
+    [2,30,0],[2,30,15],[2,37,60],[3,30,0],[3,35,25],[3,35,70],
+    [4,30,0],[4,42,20],[4,42,40],[0,46,400],[1,48,250],
+    [2,50,250],[3,52,200],[4,54,100],
+    [0,66,20,1,10],[0,66,20,2,20],[1,66,20,1,30],[1,66,20,2,40],
+    [2,66,20,1,50],[2,66,20,2,60],[3,66,20,1,65],[3,66,20,2,65],
+    [4,66,20,1,75],[4,66,20,2,75],[5,66,0,1,85],[5,66,20,2,80],[5,66,777,2,90]
+  ];
+  // funSetupIdols (0x1fb96ac) sets arrayIdolBonusScaling. funGetIdolEffect
+  // (0x1fdc530) multiplies the selected slot by copies when activated.
+  // Percentages here are in display units, including chance percentage points.
+  const idolBonuses=[
+    [['Apple XP',1,'%'],['Primal Meat · Super Star spawn',.05,'%']],
+    [['Rock Cake · Bomb Super & Ultra Crit chance',.1,'%']],
+    [['Strawberry · Golden Vein multiplier',2,'%']],
+    [['Bread · Lootbug spawn rate',.4,'%']],
+    [['Contract upgrade cap',1]],
+    [['Transmuter Bomb multiplier',.2,'×']],
+    [['Eye of Newt · Golden Floor multiplier',.25,'%']],
+    [['Gem upgrade cap',1]],
+    [['Pet skin level-up chance',1,'%']],
+    [['Pike · Base fishing drone power',.25]],
+    [['Star Supernova multiplier',.5,'%']],
+    [['Banana Coffee · Game speed',.1,'%']],
+    [['Eligible coal upgrade & drone grade caps',1]],
+    [['Polychrome bar card bonus',.05,'×']],
+    [['Void Drone grade cap',1]],
+    [['Cancer & Aquarius caps',2]],
+    [['Legendary Vein & Star, Mythic Pet & Supernova relic caps',1]],
+    [['Orion & Hercules caps',1]],
+    [['Starfish & Dino caps',1]],
+    [['Star Supernova multiplier',.05,'%'],['Double fishing tick chance',.03,'%']],
+    [['Ice Cream · Vein income',.1,'%']],
+    [['Drone XP',.05,'%'],['Coal storage',50]],
+    [['Rainbow Lollipop effect bonus',.002,'×']],
+    [['Tier 2 dock power, drone power & Super Shiny multiplier',.05,'%']],
+    [['Fragment gain',.01,'%']],
+    [['10× contract chance',.005,'%']],
+    [['Fishing drone power',.01,'%']],
+    [['Lootbug loot multiplier',.01,'%']],
+    [['Drone Juice · Coal production',.015,'%']],
+    [['Prismatic Floor multiplier',.01,'%']],
+    [['Star Supergiant multiplier',.015,'%']],
+    [['Golden Void Portal multiplier',.01,'%']],
+    [['Rainbow Void Portal chance',.005,'%']],
+    [['Super Stonks multiplier',.01,'%']],
+    [['Infernal card multiplier',.0045,'%']],
+    [['All radiant star multipliers',.125,'%']],
+    [['Big Lootfrog multiplier',.02,'%'],['Galactic Floor chance',.003,'%'],['Ultra Stonks chance',.0002,'%']]
+  ];
+  const idolUnlocks=[
+    'Infernal Misc cards','Contract upgrade cap +1','Fishing drones +50','Lootbug bank +15',
+    'Fuel cost −10 coal','Prism Drone cap +5','Draco cap +10','Void Portal chance +10%',
+    'Rainbow Void Portal multiplier +20%','Ultra Stonks chance +1%','Infernal Archaeology cards',
+    'All radiant star chances +3%','Big Lootfrog chance +1%'
+  ];
+  function idolEffects(row,gate){
+    const {id,owned,cap}=row;
+    const remaining=Math.max(0,cap-owned);
+    const unlocked=owned===0?false:gate.met;
+    const unlock=idolUnlocks[id-24]??null;
+    const bonuses=idolBonuses[id].map(([label,unit,suffix=''])=>{
+      const scale=count=>Math.round(count*unit*10000)/10000;
+      return {label,unit,suffix,current:unlocked===null?null:unlocked?scale(owned):0,
+        potential:scale(owned),next:remaining?scale(owned+1):null,max:scale(cap)};
+    });
+    return {unlocked,unlock,remaining,bonuses};
+  }
+  // Reachable draws in one rarity. A later threshold can open only if
+  // earlier members can supply enough copies to reach it.
+  function idolRoom(members,exclude){
+    let room=0;
+    for(const row of [...members].sort((a,b)=>a.missing-b.missing)){
+      if(row!==exclude&&!row.gates.length&&row.missing<=room)room+=Math.max(0,row.cap-row.owned);
+    }
+    return room;
+  }
+  function idolTarget(tier,id){
+    const row=tier.members.find(r=>r.id===id);
+    if(!row||row.gates.length||row.owned>=row.cap)return null;
+    const others=idolRoom(tier.members,row);
+    if(row.missing>others)return null;
+    const first=row.missing+1,last=others+1;
+    const candidates=tier.members.filter(r=>!r.gates.length&&r.owned<r.cap);
+    // Keep every possible rival in the pool until the forced draw. If one
+    // caps earlier, the actual chance of hitting the target can only rise.
+    function chance(draws){
+      if(draws<first)return 0;
+      if(draws>=last)return 1;
+      const starts=[...new Set([row.missing,...candidates.map(r=>r.missing)
+        .filter(x=>x>row.missing&&x<draws)])].sort((a,b)=>a-b);
+      let miss=1;
+      for(const [i,start] of starts.entries()){
+        const size=candidates.filter(r=>r.missing<=start).length;
+        miss*=(1-1/size)**((starts[i+1]??draws)-start);
+      }
+      return Math.min(1-Number.EPSILON,1-miss);
+    }
+    return {first,last,chance};
+  }
+  function idolPools(s,ascension,level,exchange){
+    const rank=s.pet_quest_array?.[11],skin=s.pet_skin_set_b_array?.[11],ob=s.obelisk_level;
+    if(![ascension,level,exchange,ob,rank,skin].every(x=>Number.isSafeInteger(x)&&x>=0)||
+       !idols.every((_,i)=>Number.isSafeInteger(s.idols_array?.[i])&&s.idols_array[i]>=0))return null;
+    const dino=skin?rank+1:0;
+    const totals=rarityNames.map(()=>0);
+    idolGates.forEach(([tier],id)=>totals[tier]+=s.idols_array[id]);
+    const rows=idols.map(([name,effect,base],id)=>{
+      const [tier,required,quantity,asc=0,lvl=0]=idolGates[id];
+      const cap=base+([19,20].includes(id)?50:[22,23].includes(id)?30:0)*dino+(id===22?100*exchange:0);
+      const owned=s.idols_array[id],missing=Math.max(0,quantity-totals[tier]);
+      const gates=[];
+      if(ob<required)gates.push('Obelisk '+required);
+      if(ascension<asc||ascension===asc&&level<lvl)gates.push('Ascension '+asc+' · level '+lvl);
+      return {id,name,effect,cap,tier,owned,missing,gates,available:!gates.length&&!missing&&owned<cap};
+    });
+    const tiers=rarityNames.map((name,i)=>{
+      const members=rows.filter(row=>row.tier===i);
+      const pool=members.filter(r=>r.available);
+      const room=idolRoom(members);
+      return {name,members,pool,room,total:totals[i],weight:pool.length?[25,20,16,12,8,6][i]:0};
+    });
+    const sum=tiers.reduce((v,t)=>v+t.weight,0);
+    for(const tier of tiers)tier.chance=sum?tier.weight/sum:0;
+    return {tiers,rows};
+  }
+  // funArchIsActivated switch, 0x1fd8300. Tribute levels include the catch.
+  function idolActivation(s,manual){
+    const [challenges,items,generator,bar,orion,cetus,neon,frozen,voidCard]=manual;
+    const trib=s.fishing_legendary_tribute_levels_array;
+    const statues=Array.from({length:9},(_,i)=>s['statue_'+i+'_set3']);
+    const statueCount=statues.every(Number.isFinite)?statues.filter(v=>v>0).length:null;
+    const gates=[
+      ['Challenges',challenges,40],['Bomb capacity',s.bomb_capacity,1000],
+      ['Veins researched (Volcano)',s.vein_researched_array,11],['Aquarius level',s.stars_star_level_array?.[10],10],
+      ['Challenges',challenges,55],['Obelisk',s.obelisk_level,31],
+      ['Penguin level',s.pet_array?.[4],10],['Whale level',s.pet_array?.[6],8],
+      ['Leprechaun skin A',s.pet_skin_set_a_array?.[9],1],['Guppy card tier',s.fishing_regular_card_array?.[0],3],
+      ['Telescope level',s.stars_regular_upgrades_array?.[0],12],['Items used',items,100000],
+      ['Void Drone grade',s.void_fuel_grade,15],['Pinnaclite bar card tier',bar,3],
+      ['Generator level',generator,20],['World reached',s.worlds_unlocked,3],['Challenges',challenges,50],
+      ['Orion card tier',orion,3],['Challenges',challenges,75],['Cetus card tier',cetus,3],
+      ['Neon vein card tier',neon,3],['Generator level',generator,22],['Yummy Pizzas eaten',s.pizzas_eaten,50],
+      ['Rainbow Trout card tier',s.fishing_legendary_card_levels_array?.[0],2],['Generator level',generator,30],
+      ['FrozenAra card tier',frozen,4],['Blackened Basker caught',trib?.[10],1],
+      ['Melting Gibbous, both tributes',trib?.[9],3],['Generator level',generator,31],
+      ['Prism Drone grade',s.prism_fuel_grade,35],['Black Hole level',s.black_hole_level,18],
+      ['Void Drone grade',s.void_fuel_grade,100],['Void Drone card tier',voidCard,4],
+      ['Challenges',challenges,90],['Gibbous or Basker, both tributes',trib?.[9]>=3||trib?.[10]>=3?3:Math.max(trib?.[9],trib?.[10]),3],
+      ['Butterfly quest rank',s.pet_quest_array?.[14],7],['World 4 statues',statueCount,9]
+    ];
+    return gates.map(([label,value,goal],id)=>{
+      const known=Number.isFinite(value)&&value>=0;
+      const met=known?value>=goal:null;
+      return {label,value:known?value:null,goal,met,active:s.idols_array[id]>0?met:false};
+    });
+  }
+  return {idolTarget,idolEffects,idolActivation,idolPools,rarityNames,skinPlan,relicDrops,relicCap,goals,skills,challenges,workshop,relics,idols,skillPlan,workshopPlan,challengePlan};
 })();
 if(typeof module!=='undefined')module.exports=Catalog;

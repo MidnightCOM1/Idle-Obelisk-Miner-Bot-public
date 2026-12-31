@@ -241,8 +241,39 @@ compute expected outcomes. They do not predict the next random draw.
   quests 1, 4, 7, 12, 15 and 23. The export already includes this factor
   when active. Only this penalty changes in the projection.
 
+### Floor progress
+
+**Farming → Floor progress** estimates credited clears and real time to a
+target floor. A zero starting floor uses current_floor from the export.
+When farming below the highest unlock, enter that unlock manually. The
+optional Experimental progress import reads screensUnlocked and
+screenProgressAm. A zero target means the cap for worlds_unlocked.
+The rate is measured in credited clears per real hour, with boosts included.
+
+- funIncreaseScreenProgress (0x20c7fbc) checks that the current floor equals
+  the highest unlock and is below funWorldGetFloorCap (0x2212a60).
+  Caps for worlds 1 through 4 are 42, 72, 102 and 132.
+- funIncreaseScreenCap (0x20c8230) compares credited progress with
+  funReturnClearsToProgress (0x21481b0). Multiply the **starting** floor
+  of each step by 5 below 43, 15 from 43, 35 from 73 or 105 from 103,
+  then by floor_clear_requirement_multi. Round each requirement separately,
+  with ties to even through Obelisk 25. Tutorial mode uses 3 throughout.
+- Progress applies only to the first step. The estimate assumes immediate
+  descent on each unlock, constant throughput and no prestige. A later-world
+  goal stops at the current cap. Recalculate after unlocking another world.
+
 ### Combat and production
 
+- **Activities → Rock damage** compares individual hits against an
+  unarmored rock. The stats export multiplies drone damage by 100
+  (0x200c6f4). `funAttackWithDrone` calls `funClickRock` for contacts in
+  range (0x1f5e4cc). The drone branch multiplies pickaxe damage by the
+  drone factor and rolls triple damage (0x20bd918–0x20bd9b4) before
+  nested critical hits. The planner rounds each outcome, sums all
+  independent pairs for two-hit odds, and excludes zero-probability
+  hits from timing bounds. Raw DPS ignores overkill. Enter measured
+  fleet contacts per real second on one rock, including rapid fire
+  and travel. Only pickaxe speed needs game speed conversion.
 - Obelisk victory numbers run from 1 through 75. After L wins the next fight
   uses L in the damage formula and unlocks reward row L (zero-based).
   `objMenu8_Create_0` (0xf74664) supplies the actual claim bundles of
@@ -346,12 +377,18 @@ compute expected outcomes. They do not predict the next random draw.
   1,000 × generator level × capacity factor plus 50 per active Talos
   (generator level 22). `funDroneGetExpToLevel` (0x1f4f540) uses a suit
   coefficient times grade plus one. `funDroneFuelTick` (0x2014604) awards
-  XP per game second while fueled and below cap. The target calculation
-  assumes all fuel is bought at the current grade. The projected cap from
+  XP per game second while fueled and below cap. Drone grades compares
+  loading at the current grade with refilling as each tank expires. The
+  latter uses cumulative XP targets, preserves leftover tank time and
+  applies the new duration only to subsequent refills. Times approximate
+  continuous XP gain and ignore the phase of the one-second tick.
+  The projected cap from
   `funGetDroneGradeCap` (0x1f5f8cc) includes suit-specific modifiers, active
   idols, tribute and World 4 statue counts. Enter the card tier and extra
   levels for missing coal, generator, Arcana or quest contributions.
-  Progress import fills card, coal and generator values. Recheck the
+  World 4 quest 9 contributes 5 to Elixir based on exported quest progress.
+  Progress import fills card, coal, generator and Arcana exchange #33
+  values. Each level of the latter adds two grades to Midas. Recheck the
   additional levels after import to avoid counting the same bonus twice.
   The planner suppresses budgets above the projected cap.
 - `funClickRock` (0x20c2a0c–0x20c4244) computes Transmuter bars from
@@ -376,6 +413,23 @@ compute expected outcomes. They do not predict the next random draw.
   and Abyss tribute index 5. The catch count is partially rounded before
   the 9.99 cap. Super Shiny requires Shiny. Species projections assume the
   entered loadout on each dock separately and include species cards.
+- **Activities → Dock allocation** distributes the shared drone pool and
+  one optional fisher across open docks. The two boat upgrade levels plus
+  Lake determine the open count. Use a smaller count to restrict the search
+  to earlier docks. For every dock, the planner tests each possible assignment
+  and retains the best result for each exact number of drones and fishers
+  used so far. The income goal maximizes total fish per real hour, equally
+  weighting each unit. A regular upgrade goal subtracts stock from its
+  shopping list and minimizes the longest wait across missing species.
+  The latter assumes simultaneous fishing with fixed assignments, stable
+  bonuses and no purchases until all costs are covered. Actual completion
+  times vary. Enter stock manually or use the Experimental progress import.
+  Fishing upgrades links directly to the matching plan.
+- Natural fishing ticks advance by dt × 60 / statGameSpeed in
+  controllerFishing_Step_0 (0x25f8c3c–0x25f8c94). The scaled delta time
+  already includes game speed. Production, Fishing, Dock allocation, Fish
+  tributes and Upgrade impact use 60 frames per real second. These rates
+  exclude banked ticks, items and other external tick sources.
 - `funStarsRollForStarToAppear` (35358776) uses spawn rate divided by 50.
   `funStarsCreateStar` (35316548) checks Super before regular double and
   triple rolls. `funStarsCreateSuperStar` (35319384) rolls triple and tenfold.
@@ -399,8 +453,15 @@ compute expected outcomes. They do not predict the next random draw.
   12 × 1.084^(level − 10) × (1 + 0.05 × max(0, level − 200)) before
   applying the exported multiplier. Use the exported XP cap.
 - `objMenu7_Create_0` (0xf028b4–0xf072c4) sets six gem prices and caps.
-  The chest meter cap depends on unlocked worlds. Each budget row assumes
-  the entire spendable balance remains available.
+  The chest meter base cap rises from two to five in World 2. Gem shop
+  uses a shared budget for extra levels, one-time unlocks and a reserve.
+  Each row compares extra levels against the balance left over from the
+  entire plan. Time estimates use the entered net gems per real hour.
+  The same menu (0xf011a0–0xf01be4) prices Permanent Drone, MEGABOMB,
+  Transmuter and Battery at 250, 500, 750 and 1,000 gems. Their ownership
+  defaults to unknown. Set an unlock to Plan to budget its price. The
+  optional Experimental progress import reads gemUnlock_0 through _3
+  and removes owned unlocks from the plan. No purchase action is sent.
 - `objMenu1New_Create_0` and `add_upgrade` (0x2ba030c–0x2bba7bc) map
   92 regular upgrades to export indices 1 through 92. Rows 21 and 44 add
   extra levels to the remaining caps. The next price scales with current
@@ -409,11 +470,72 @@ compute expected outcomes. They do not predict the next random draw.
   discounts fixed. Unowned rows are excluded. Material names use the
   game's 86 entries in index order. World 4 magnitudes come from
   `funSetVariables2` at 0x218b794 and 0x218b814.
+- **Collection → Chest meters** tracks item fills this run and relic
+  fills over the lifetime of the save. funGetChestReq (0x1ffc2a4) starts
+  at 200, then requires 375 × 1.12^N + 400 × N. Both meters receive the
+  same eligible damage times chest_meter_multi (funClickRock, 0x20c043c
+  and 0x20c04b8). Enter pre-multiplier damage and identical hits per real
+  hour or leave damage at zero and enter measured meter gain per hour.
+  The latter assumes continuous credit with no waste. The active UI resets
+  each completed meter to zero (0x26eb024 and 0x26eb6e0). Fixed hits
+  therefore discard excess per meter. Double rewards increase expected
+  chests without advancing the threshold twice. Assume no freeze or prestige.
+  The optional progress import reads chestsEarnedThisRun, chestDamageDoneTally,
+  relicsEarnedTotal and relicChestDamageDone. Missing item values default to zero.
 - `funGetRelicChestReq` (0x1ffc6c4) gives 1,000 for the first chest and
   4,000 × 1.12^N + N × (1,000 + 175 × N) thereafter.
-  `funReturnArtifactLevelUpCost` (0x1e9830c) counts tier 1 levels above
-  the first. `funSetIdolPrices` (0x1fd71ac) sets rarity-specific prices
+- **Upgrades → Artifacts** uses the actual prestige menu price arrays.
+  `objMenu3_Create_0` (0x2cad910–0x2cbf1a4) defines 25 individual costs,
+  effects and caps. Each level L ≥ 1 costs base × growth^(L−1), rounded
+  separately with ties to even through Obelisk 25 and half up afterwards
+  (`non_bankers_rounding`, 0x17583b8). The purchase handler compares
+  and subtracts that row's price (tier 1 at 0xe01728 and 0xe01ef8).
+  The separate `funReturnArtifactLevelUpCost` tally is not the price
+  charged here. All tiers use the general cap increase and the fourth
+  adds its own bonus. The next-cap scenarios start from fully capped rows.
+  Tier 4 damage is shown per statue.
+  The four summon routines at 0x1e97210–0x1e9830c start at 10, 2,000,
+  150,000 and 7,500,000 PP and double per owned artifact in that tier.
+  Full budgets assume access to all tiers and one discovery per summon.
+  Use -1 for unknown levels and 0 for missing artifacts. The optional
+  Experimental progress import fills PP and the four ownership arrays.
+- `funSetIdolPrices` (0x1fd71ac) sets rarity-specific prices
   with a growth floor of 1.05 and a cost cap of 999.
+- **Collection → Idol effects** separates summoning from activation.
+  The 37 entries use funSetupIdols (0x1fb96ac), funTallyTotalIdolsPerRarity
+  (0x1fd4900) and funSetIdolObtainability (0x1fd4e40). Each rarity has its
+  own copy thresholds, including capped copies. A higher ascension clears
+  the earlier level check. Dino skin B and quest rank increase four caps.
+  Exchange upgrade 14 adds 100 to Aphrodite per level.
+  funArchIsActivated (0x1fd7f98) checks an independent objective for each
+  effect. Use −1 for unknown progress. Card tier 3 means Polychrome.
+- Fragment totals use each successive paid summon price without rounding
+  between draws. The forecast stops at available capacity including new
+  types reachable by further summons, holding other progress fixed.
+  funRollRarity (0x1fd30ec) uses the final weights 25, 20, 16, 12, 8, 6
+  from setup (0x1fb9c4c), skipping closed pools. funRollIdolIndex
+  (0x1fd385c) picks a random eligible member. Lucky Token odds describe
+  the next draw. For a selected idol, the fragment planner counts reachable
+  copies of other idols before the target becomes unavoidable. It computes
+  a conservative chance of at least one copy by including each rival as
+  soon as eligible and retaining it until the forced draw. Assumes uniform
+  eligible draws, fixed caps and no changes to external requirements.
+  The optional Experimental import fills fragment balances,
+  paid summons, Archaeology progress, Lucky Tokens, Exchange level and
+  activation inputs. Idol ownership still comes from the game export.
+- `funSetupIdols` (0x1fb96ac) sets the 37 scaling arrays.
+  `funGetIdolEffect` (0x1fdc530) applies the activation check and
+  multiplies each slot by the owned quantity. Idol effects shows bonuses
+  in display units, with one-time unlocks listed separately. The next-copy
+  and cap projections assume activation and include entered cap increases.
+  Chance bonuses use percentage points. Item effects require their items.
+  These contributions should not be added again to exported totals.
+- `funCardCanInfernal` (0x1b9c784) checks category requirements.
+  Card odds and Infernal cards share the same unlock checks. Archaeology
+  needs Hades and both tributes on either Gibbous or Basker. Misc needs
+  Hestia and generator level 30. Enter the generator level in Idol effects
+  and the drone unlock in Infernal cards. Unknown levels use -1 and do
+  not contribute to card counts. Nyx uses the same generator input at 20.
 - `infernalGetScaling` and `calculateInfernalBonus` (33415036–33425464)
   combine local and global level-four counts. Bomb cards are excluded.
   `funCardCanInfernal` and `funCardsRollForCard` supply unlock checks.
@@ -456,6 +578,29 @@ compute expected outcomes. They do not predict the next random draw.
   are excluded from affordability. The 100-step and level-200
   calculation limits are interface bounds. The equipped-suit estimate
   uses current grades with continuous refills and expected fuel saves.
+- **Activities → Fuel coverage** uses the actual equipped suits from the
+  export. Override individual suits up to the exported drone count. Enter
+  loaded time in game seconds or use Experimental progress import for
+  droneFuelSecondsLeft, lvlGenerator, coalCounter, fuel, coal and gems.
+  Missing stock and loaded times default to zero. A suit marked fueled
+  in the export has no remaining duration there. Enter its time manually.
+  No fuel is bought or loaded by the planner.
+- Single-refill cost is one unit (0xe5e264). The button checks inventory
+  before extending the tank (0xe76318–0xe76520), then rolls to save fuel
+  (0xe76624). The roll compares an integer from 1 to 1000 against ten
+  times the percentage (0x1e9645c). For N positive refills, the minimum
+  starting stock is one plus the number of paid uses among the first
+  N−1 trials. The selected coverage percentile uses a binomial tail with
+  independent rolls. Craftable stock respects both coal and the gem reserve.
+  Mean consumption instead uses all N trials. Multi-refill actions can
+  behave differently.
+- The separate no-save scenario spends stored fuel first and crafts one
+  unit at each later tank expiry. The generator starts at Obelisk 18
+  (0x26c275c), advances in game seconds, adds its level per completed
+  cycle and applies the storage cap (0x26c27d0–0x26c2904, 0x1f579a8).
+  At equal timestamps production is credited first. The simulation stops
+  at the first missed refill or the end of the forecast. Grades and speed
+  stay fixed and the forecast supports up to one million single refills.
 - The 16 coal upgrades (0xe5ec24–0xe69f00) use a starting price plus
   the current level times a step. Index 4 switches rules at level 2.
   Active Dionysus raises caps for indices 0 through 5. Generator level,
@@ -475,6 +620,10 @@ compute expected outcomes. They do not predict the next random draw.
   is whole hundreds of that percentage up to nine. `funFishGetLegoOdds`
   (31370956) applies the fueled Angler bonus to a denominator of 150,000.
   The projection takes eligible trials as input and assumes independence.
+  The drone table tests each integer loadout with and without the fisher
+  until each odds tier is reached. For catch probability p per eligible
+  fill and target q, the minimum count is ceil(log(1−q) / log(1−p)).
+  Times divide this count by the mean number of natural fills per hour.
 - `zzGetGemCost` (0x2a81e20) and `zzGetPPCost` (0x2a8221c)
   dispatch to category callbacks. `zzCanAffordToGild` (0x2a59b80)
   also checks 25 million gold. The 421 selectable prices cover the main
@@ -535,6 +684,13 @@ compute expected outcomes. They do not predict the next random draw.
   and two more if challenge upgrade 35 is owned (0x1e34150–0x1e342f0).
   For Infernal Cthulhu, check collection counts under Infernal cards.
   These pages show contributions already included in exported totals.
+- **Collection → Miner skins** groups the 22 menu milestones from
+  `objMenu12_Create_0` (0x299d688) by current count and target. Target 0
+  selects the next bonus. Enter the count manually or use the opt-in
+  progress import. The ordinary chest forecast uses the actual roll
+  below. Menu labels 1/98 and 1/93 differ from the draw probabilities
+  at one and seven skins. The comparison assumes independent ordinary
+  chests and leaves exported bonuses unchanged.
 - **Collection → Relic effects** uses the ordinary draw at 0x1a29174.
   On a 1–100,000 roll the upper thresholds from Divine down to Common
   are 4, 1,004 + 10 × min(skins, 7), 8,004, 22,004, 52,004 and 100,000.
@@ -689,9 +845,63 @@ Catches differ from spawn events in Contracts & chests.
   multipliers separately. Hit counts assume constant damage minus armor.
 - `training_get_stats` (0x1c23850) and `training_get_cost` (0x1d494bc)
   give 39 Christmas training rows and rounded base × growth^level costs.
-  Eight rows require Corrupted mode. Only normal caps are modeled. Select
-  already available nodes. The greedy plan maximizes level count among
-  eligible selections. Verify prerequisites, forks and seasonal caps in game.
+  Eight rows require Corrupted mode. The override in struct 540 raises
+  Vitality to 99. The parent arrays and training_is_connected (0x1d49b3c)
+  require at least one parent at the indicated level. The greedy plan
+  maximizes level count among eligible selections. Fork choices are manual.
+  Re-enter bought levels to open the next connected nodes. Costs use ties
+  to even through Obelisk 25 and half up afterwards. If the export is
+  absent the manual scenario assumes half up.
+  Each row lists its effects per level. Training bonuses compares the
+  current and planned totals across 55 effects. As in event_get_bonuses
+  (0x1c1c770), contributions to the same stat add. Combined gold uses
+  event_get_gold_mult (0x1c1af00) with separate factors for gold gain,
+  gold bonus and Golden Touch, each equal to 1 + percent / 100.
+  Ransom and other non-training sources are excluded. These figures
+  are contributions before combat caps. Invalid levels, mutually exclusive
+  paths and Corrupted levels in normal mode suspend the preview.
+- **Event budget → Refinery bars** uses upgrades_get_types (0x1c1fb54)
+  and upgrades_get_cost (0x1d175ec). Each of the six bar types has its
+  own balance. Normal mode offers 27 upgrades, Corrupted mode offers 39.
+  Select upgrades to maximize level count per material. The shortfall is
+  the extra stock needed to finish every selection in that group.
+  Gem Offering, Gem Vigor and Gem Fortune add 5, 100 and 100 bars per
+  owned level to their base price. Other repeatable costs grow by 1.4
+  per level and use the same rounding rule as training. Combined bonuses
+  add matching stats before multiplying gold factors. The combined view
+  includes Boons, event pets and Snowfall before combat caps. Auto Refine is a one-time
+  unlock. Gem bars are separate from regular game gems. The Experimental
+  training import also reads refinery.bars and upgrades from the event.
+  Missing rows keep the manual refinery scenario with a visible notice.
+- **Boons and event pets** uses boons_get_types (0x1c2b528) and
+  event_get_bonuses (0x1c1c770). The 20 Boons have 72 picks in total.
+  King's Ransom adds a fourth gold factor of 1.2. Corrupted mode adds
+  20 percentage points of auto mine chance and each Overflow grants
+  2 attack and 5 max HP. Gem Offering purchases leave random picks
+  unspecified. Enter owned picks explicitly. For unlocked pets below 20,
+  event_pets_get_level_up_chance (0x1cd99e4) gives one roll in
+  round(base × 1.3^(level − 1)), with base 400 per monster kill for
+  Jingle Bug and 100 per mined node for Coal Sprite. The estimate sums
+  expected rolls assuming independent trials through level 20.
+- **Snowfall** plans 12 normal or 16 Corrupted upgrades using a separate
+  snowflake balance. Select only upgrades currently available to you.
+  snowfall_get_upgrade_types (0x1cac534) and snowfall_get_upgrade_cost
+  (0x1cbc634) give Auto Catch prices 1, 3, 9, 18 and 34 before
+  switching to round(10 × 1.4^level). Flurry grows by 1.25. Only the
+  eight stat upgrades feed the combined bonus preview. Experimental event
+  import uses boonsPicked, boonsOverflow, pets.levels and snowfall with
+  missing entries treated as zero. Disabling import restores manual inputs.
+- **Planning → Event budget → Event wave rewards** uses the 15 normal and
+  9 Corrupted milestones from `event_get_wave_rewards` (0x1d570d8) and
+  `event_get_corrupted_rewards` (0x1d5f32c). Each row has six rewards,
+  with the last three opening in Worlds 2, 3 and 4. Select the track and
+  enter the highest wave on that track. A target of zero uses that wave.
+  Totals distinguish reached, future and world-locked slots. They assume
+  no claims until you enter the claimed slot counts or explicitly use the
+  Experimental training import. The import reads waveRewardsClaimed and
+  corruptedRewardsClaimed from the event record. Missing or incompatible
+  counters require manual entry. A skin slot represents the seasonal
+  unlock in the reward list and does not guarantee a new skin.
 - Collection counts positive entries, including any reserved slots. Sticker
   effects use the Android sticker rates and cap. Goals & rates accepts any two
   manual measurements or comparable numeric entries from a Stats viewer

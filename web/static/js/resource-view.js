@@ -1,13 +1,82 @@
 'use strict';
-const resourcePages={coalshop:'Coal upgrades',veins:'Vein zones',generator:'Fuel & generator',gild:'Gilding',tributes:'Fish tributes'};
+const resourcePages={refuels:'Fuel coverage',coalshop:'Coal upgrades',veins:'Vein zones',generator:'Fuel & generator',gild:'Gilding',tributes:'Fish tributes'};
 const resourceInputs={
+  refuels:[['Generator level',1,1],['Coal on hand',0],['Fuel on hand',0],['Gems on hand',0],['Gem reserve',0],
+    ['Cycle elapsed (game s)',0],['Coverage target (%)',95],
+    ...Models.suits.map(name=>[name+' loaded (game s)',0])],
   veins:[['Screens cleared / h',1000],['Target units',1000,1],['Legacy unlock (0 or 1)',0],['Base units per find',1],['Zone card multiplier',1,1]],
   generator:[['Generator level',1,1],['Levels to gain',1,1],['Fuel on hand',0],['Coal on hand',0],['Gems available',0],['Gem reserve',0]],
   gild:[['Gems available',0],['Prestige points',0],['Gold available',0],['Gem reserve',0]],
   coalshop:[['Generator level',1,1],['Coal on hand',0],['Current upgrade level',0]],
   tributes:[['Dock power',100],['Eligible rolls',1000],...Array.from({length:5},()=>['On hand',0])]
 };
+function initRefuels(controls){
+  const pane=controls.parentElement;
+  pane.querySelector('p').textContent='Use the equipped suits from the export or change the loadout below. Loaded time is in game seconds. Enter 0 for an empty tank.';
+  const group=add(pane,'details');
+  add(group,'summary','Suit selection and loaded fuel');
+  const grid=add(group,'div','','inputs');
+  for(const [i,label] of Array.from(controls.children).slice(7).entries()){
+    const name=Models.suits[i];
+    const field=add(grid,'label',name[0].toUpperCase()+name.slice(1)+' ');
+    const select=add(field,'select');
+    select.id='refuel-'+name;
+    for(const [id,title] of [['auto','Use export'],['yes','Include'],['no','Exclude']]){
+      select.add(new Option(title,id));
+    }
+    grid.append(label);
+  }
+  const reset=add(group,'button','Follow equipped suits');
+  reset.type='button';
+  reset.onclick=()=>{
+    for(const name of Models.suits)$('refuel-'+name).value='auto';
+    render();
+  };
+}
+function drawRefuels(s,values,h,{card,n,pct,eta}){
+  const [generator,coal,fuel,gems,reserve,elapsed,confidence,...bank]=values;
+  const unit=Resources.price(s,generator);
+  const active=Models.suits.map(name=>{
+    const choice=$('refuel-'+name).value;
+    return choice==='auto'?!!s['is_drone_'+name+'_equipped']:choice==='yes';
+  });
+  const selected=active.filter(Boolean).length;
+  if(s.obelisk_level<18)return card('Generator locked','Coal generation starts at Obelisk 18.',[]);
+  if(!selected||selected>s.drone_count)return card('Check suits','Choose one to '+s.drone_count+' suits in the loadout.',[['Selected',selected]]);
+  const r=Models.refuels(s,h,{generator,coal,fuel,gems,reserve,elapsed,confidence:confidence/100,unit,bank,active},Rolls.atLeast);
+  if(!r)return card('Check inputs','Use whole inventory counts, a positive generator level, confidence between 0 and 100% exclusive and elapsed seconds below '+n(s.coal_generation_seconds)+'. Check your export and keep the forecast within one million refills.',[]);
+  const time=t=>t<=0?'Now':eta(Math.ceil(t));
+  const speed=s.game_speed_multi;
+  const first=Math.min(...r.rows.map(row=>row.loaded/speed));
+  const run=card('Selected suits · '+n(h)+' h','Current fuel grades and speed stay fixed. Only equipped or explicitly included suits use fuel. Plan assumes single refills and continuous play.',[
+    ['Suits included',selected+' / '+s.drone_count],['Next tank empty',time(first)],
+    ['Refills needed',r.count],['Fuel save chance',pct(r.save)],
+    ['Mean fuel consumed',r.odds.expected],['Fuel if none saved',r.count]]);
+  add(run,'a','Check drone grades').href='#grades';
+  const chance=r.odds.coverage;
+  const available=card('Prepare before leaving','Each refill needs fuel on hand before the save roll. The probability assumes independent rolls and includes all fuel craftable now after the gem reserve.',[
+    ['Fuel on hand',fuel],['Craftable now',r.craftable],
+    ['Coverage chance',chance>0&&chance<.00005?'<0.01%':chance<1&&chance>.99995?'>99.99%':pct(chance)],
+    ['Fuel for '+n(confidence)+'% coverage',r.odds.target],['Craft for target',r.craft],
+    ['Coal required',inventoryCost(r.craft*unit,coal,n)],['Gems required',inventoryCost(r.craft*5,r.usable,n)],
+    ['Craft if none saved',r.short]]);
+  bar(available,chance);
+  const stop=r.stop;
+  const supply=card('Craft as needed · no saves','Separate scenario starting with current balances. Uses stored fuel first, then crafts on demand. Generator cycles are credited before simultaneous refills. Totals stop at the first missed refill.',[
+    ['First shortage',stop?stop.name+' · '+time(stop.at):'Covered'],
+    ...(stop?[['Coal missing then',stop.coal],['Gems missing then',stop.gems]]:[]),
+    ['Coal cap',r.cap],['Coal generated',r.produced],['Lost at cap',r.overflow],
+    ['Fuel crafted',r.crafted],['Coal remaining',r.balance],['Gems remaining',gems-5*r.crafted]]);
+  add(supply,'a','Plan generator upgrades').href='#generator';
+  for(const row of r.rows){
+    card(row.name[0].toUpperCase()+row.name.slice(1)+' · Grade '+s[row.name+'_fuel_grade'],
+      'Real time at selected speed, assuming every refill is available.',[
+        ['Loaded time',eta(row.loaded/speed)],['One refill',eta(row.duration/speed)],
+        ['Refills',row.refills],['Time left after forecast',eta(row.remaining/speed)]]);
+  }
+}
 function initResourcePlan(id,controls){
+  if(id==='refuels'){initRefuels(controls);return;}
   if(id==='coalshop'){
     const pick=add(add(controls,'label','Upgrade '),'select');pick.id='coalshop-pick';
     Resources.upgrades.forEach((row,i)=>pick.add(new Option(row.name,i)));
@@ -31,6 +100,7 @@ function initResourcePlan(id,controls){
   }
 }
 function drawResourcePlan(id,values,s,h,{card,n,pct,eta}){
+  if(id==='refuels')return drawRefuels(s,values,h,{card,n,pct,eta});
   const inv=progressInventory;
   if(id==='veins'){
     const [rate,target,legacy,base,cardMulti]=values,i=Number($('veins-pick').value);
@@ -88,9 +158,11 @@ function drawResourcePlan(id,values,s,h,{card,n,pct,eta}){
     add(panel,'a','Compare coal upgrades').href='#coalshop';
     add(panel,'span',' · ');
     add(panel,'a','Plan suit XP').href='#grades';
+    add(panel,'span',' · ');
+    add(panel,'a','Check fuel coverage').href='#refuels';
     card('Upgrade steps','Coverage is cumulative after the gem reserve.',
       r.rows.map(row=>['Level '+row.level+' · '+n(row.cost)+' fuel','Craft '+n(row.crafts)+' · '+(row.covered?'Covered':'Short')]));
-    const fraction=1-Models.prob(s.coal_fuel_save_chance);
+    const fraction=1-Models.fuelSave(s);
     const suits=Models.suits.filter(name=>s['is_drone_'+name+'_equipped']);
     const rows=suits.map(name=>[name,3600*h* fraction/Models.suitSeconds(s,name)]);
     const use=rows.reduce((sum,row)=>sum+row[1],0);
@@ -149,8 +221,22 @@ function drawResourcePlan(id,values,s,h,{card,n,pct,eta}){
   const panel=card(Cards.legendary[i][0]+' · '+['Not caught','Caught','First tribute','Both tributes'][level],
     'Enter total dock power and eligible rolls. Requires all four species at Polychrome or better and rounded power of at least 100%.',
     [['Dock',Tackle.docks[i]],['Polychrome or better',r.ready+' / 4'],['Fourth species rating',rating],
-     ['Power coverage',r.percent+'%'],['Chance per roll',pct(r.p)],['At least one catch',pct(-Math.expm1(rolls*Math.log1p(-r.p)))]]);
+     ['Power coverage',r.percent+'%'],['Chance per roll',r.p>0?'1 in '+n(1/r.p):'0%'],['At least one catch',pct(-Math.expm1(rolls*Math.log1p(-r.p)))]]);
   add(panel,'a','Check assigned power').href='#docks';
+  const steps=Resources.legendSteps(s,i,rating,Models);
+  if(steps){
+    const costs=card('Drones for each odds tier','Minimum assigned drones at current export power. A dash means the drone pool cannot reach this tier. Four Polychrome cards are still required.',
+      steps.map(row=>[row.tier+' / '+n(r.d),'Fisher '+(row.with??'—')+' · Drones only '+(row.without??'—')]));
+    add(costs,'a','Plan shared drones').href='#fleet';
+  }
+  if(r.p>0){
+    const perHour=Models.fishingTicks(s,3600).ticks/Models.dockTicks(s,i);
+    card('Legendary catch targets','Independent rolls at the entered power. Times use average natural fills on this dock while eligible. No banked or item ticks.',
+      [.5,.9,.95,.99].map(q=>{
+        const trials=Resources.legendTrials(r.p,q);
+        return [pct(q)+' chance',n(trials)+' fills · '+n(trials/perHour)+' h'];
+      }));
+  }
   const prices=Resources.tributes[i],next=prices.find(t=>t.level>level);
   for(const t of prices){
     const rows=t.costs.map(({currency,id,amount},j)=>{

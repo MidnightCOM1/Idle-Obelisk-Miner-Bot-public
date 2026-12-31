@@ -4,7 +4,10 @@ const catalogInputs={
   telescope:[['Levels to buy',1,1]],
   starlevels:[['Levels to buy',1,1],['Stars collected',0],['Other cap bonus',0],['Orion card level',0]],
   fishboard:[['Tier 1 tokens',0],['Tier 2 tokens',0],['Arcana cap bonus',0]],
-  tackle:[['Levels to buy',1,1]],contracts:[['Unspent contract points',0]],statues:[['Miner skins owned',0],['Builds to plan',1,1],['Gems available',0],['Gems to reserve',0],['Legacy unlock (0 or 1)',0]],skills:[['Available points',0]],workshop:[],challenges:[['Objective progress',0]],relicbook:[['Completed challenges',0],['Miner skins owned',0],['Ordinary relic chests',100],['Target chance (%)',90],['Mythic chests',0],['Divine chests',0]],idolbook:[]};
+  tackle:[['Levels to buy',1,1]],contracts:[['Unspent contract points',0]],statues:[['Miner skins owned',0],['Builds to plan',1,1],['Gems available',0],['Gems to reserve',0],['Legacy unlock (0 or 1)',0]],skills:[['Available points',0]],workshop:[],challenges:[['Objective progress',0]],relicbook:[['Completed challenges',0],['Miner skins owned',0],['Ordinary relic chests',100],['Target chance (%)',90],['Mythic chests',0],['Divine chests',0]],idolbook:[
+    ['Arch ascension',0],['Arch level',1],['Aphrodite cap upgrade',0],['Summons per rarity',5,1],['Lucky Tokens',0],
+    ...Catalog.rarityNames.flatMap(name=>[[name+' paid summons',0],[name+' fragments',0]]),
+    ...['Completed challenges','Items used','Generator level','Pinnaclite bar','Orion','Cetus','Neon vein','FrozenAra','Void Drone'].map((name,i)=>[name+(i>=3?' card tier':''),-1,-1])]};
 const catalogNotes={
   petquests:'Enter current XP and a measured XP rate for your selected pet. Buns is Misc card 47. Use tier 0 if missing, 1 for Regular, 2 for Gilded, 3 for Polychrome or 4 for Infernal.',
   research:'Use the two export counters as the starting point. Enter your inventory under Veins and bars in stock. Opening this budget from a monument copies its gem and vein inputs.',
@@ -21,7 +24,7 @@ const catalogNotes={
   workshop:'Prices use current caps and bonuses. Select an upgrade for its bar requirements.',
   challenges:'Current values use the export where possible. Enter progress for cumulative goals. The game decides completion.',
   relicbook:'Base bonuses from copies owned. Zeus applies after 50 completed challenges. Cthulhu and Divine challenge upgrades raise Divine caps. Do not add these bonuses to your exported totals again.',
-  idolbook:'Owned copies and base caps. Effects describe what each idol modifies, including unlocks.'
+  idolbook:'Enter Archaeology progress and prior summons. Dino skin B and quest rank come from the export. No items are consumed.'
 };
 const statueItems=new Map();
 function statueMaterial({kind,id}){
@@ -104,9 +107,21 @@ function drawStatuePlan(s,set,i,values,tiers,card,n){
 }
 function initCatalog(id,controls){
   if(id==='statues')initStatueStock(controls);
+  if(id==='idolbook'){
+    const details=add(controls.parentElement,'details');
+    add(details,'summary','Edit previous summons and fragment stock');
+    const inputs=add(details,'div','','inputs');
+    const extra=add(controls.parentElement,'details');
+    add(extra,'summary','Activation inputs outside the export');
+    add(extra,'p','Leave unknown values at −1. Card tiers range from 0 (missing) to 4 (Infernal).');
+    const manual=add(extra,'div','','inputs');
+    const labels=[...controls.children];
+    labels.slice(5,17).forEach(label=>inputs.append(label));
+    labels.slice(17).forEach(label=>manual.append(label));
+  }
   const tackle=[...Tackle.regular.map(r=>['Regular · '+r.name]),...Tackle.enhance.map(r=>['Enhance · '+r.name])];
   const telescope=Telescope.upgrades.map(row=>[(row.veinIds?'Regular':'Super')+' · '+row.name]);
-  const options={telescope,starlevels:Milestones.stars,fishboard:Milestones.notices,tackle,contracts:Contracts.upgrades,statues:Statues.names.flatMap((names,i)=>names.map(name=>['Set '+(i+1)+' · '+name])),skills:Catalog.skills,workshop:Catalog.workshop,challenges:Catalog.goals}[id];
+  const options={idolbook:Catalog.idols,telescope,starlevels:Milestones.stars,fishboard:Milestones.notices,tackle,contracts:Contracts.upgrades,statues:Statues.names.flatMap((names,i)=>names.map(name=>['Set '+(i+1)+' · '+name])),skills:Catalog.skills,workshop:Catalog.workshop,challenges:Catalog.goals}[id];
   if(!options)return;
   const label=add(controls,'label',id==='challenges'?'Challenge ':'Target ');
   const select=add(label,'select');select.id=id+'-pick';
@@ -141,9 +156,18 @@ function drawCatalog(id,values,s,{card,n}){
     const row=(isRegular?Tackle.regular:Tackle.enhance)[index];
     const level=(isRegular?regular:enhance)[index];
     const {next,costs,end}=Tackle.plan(row,level,amount);
-    card(row.name,row.uncapped?'Each level costs up to 99,999 gems.':'The preview stops at the upgrade cap.',[
+    const targetPanel=card(row.name,row.uncapped?'Each level costs up to 99,999 gems.':'The preview stops at the upgrade cap.',[
       ['Required dock',Tackle.docks[row.dock]],['Current level',level],['Target level',end],
       ['Next purchase',next?n(next[1])+' '+next[0]:'Maxed']]);
+    if(isRegular&&next){
+      const button=add(targetPanel,'button','Plan dock allocation');
+      button.type='button';
+      button.onclick=()=>{
+        $('fleet-pick').value=String(index);
+        progressFields('fleet')[3].value=amount;
+        location.hash='fleet';
+      };
+    }
     card('Shopping list','Total for the selected levels, including the first purchase.',
       costs.size?[...costs].map(([key,v])=>[key,inventoryCost(v,isRegular?
         progressInventory?.fish[Tackle.species.indexOf(key)]:progressInventory?.gems,n)]):[['Remaining levels',0]]);
@@ -344,7 +368,83 @@ function drawCatalog(id,values,s,{card,n}){
       }));
     }
   }else{
-    for(let i=0;i<37;i+=7)card('Idols '+(i+1)+'–'+Math.min(37,i+7),'Copies / base cap.',
-      Catalog.idols.slice(i,i+7).map(([name,effect,cap],j)=>[name+' · '+effect,levels[i+j]+' / '+cap]));
+    const [asc,lvl,exchange,requested,tokens,...resources]=values;
+    const model=Catalog.idolPools(s,asc,lvl,exchange);
+    if(!model||!Number.isSafeInteger(tokens))return card('Check inputs','Use whole counts and an export with Dino quest, skin B and Obelisk levels.',[]);
+    const manual=resources.slice(12);
+    if(manual.some((x,i)=>!Number.isSafeInteger(x)||x< -1||(i>=3&&x>4)))return card('Check inputs','Check activation inputs. Use −1 for unknown values and 0 to 4 for card tiers.',[]);
+    const activation=Catalog.idolActivation(s,manual);
+    const odds=p=>(100*p).toLocaleString('en-US',{maximumFractionDigits:3})+'%';
+    const budgets=model.tiers.map((t,i)=>Progression.idolBudget(resources[2*i],i,resources[2*i+1],requested,t.room));
+    if(budgets.some(b=>!b))return card('Check inputs','Enter whole past summons, nonnegative fragments and 1 to 1,000,000 planned summons.',[]);
+    const selected=model.rows[pick],tier=model.tiers[selected.tier],b=budgets[selected.tier];
+    const reason=row=>{
+      if(row.owned>=row.cap)return 'Max';
+      const gates=[...row.gates];
+      if(row.missing)gates.push(n(row.missing)+' more '+model.tiers[row.tier].name+' copies');
+      return gates.join(' · ')||'Available';
+    };
+    const gate=activation[pick];
+    const state=g=>g.active===null?'Unknown':g.active?'Active':'Inactive';
+    const progress=g=>g.label+' · '+(g.value===null?'?':n(g.value))+' / '+n(g.goal);
+    const summary=card(selected.name+' / '+tier.name,selected.effect+'. Eligibility to summon is separate from activating an idol effect.',[
+      ['Effect',state(gate)],['Activation',progress(gate)],
+      ['Owned / cap',n(selected.owned)+' / '+n(selected.cap)],['Summon status',reason(selected)],
+      ['With '+tier.name+' fragments',odds(selected.available?1/tier.pool.length:0)],
+      ['With a Lucky Token',odds(selected.available?tier.chance/tier.pool.length:0)],
+      ['Available types',tier.pool.length],['Copies in rarity',tier.total]]);
+    bar(summary,selected.owned/selected.cap);
+    const effect=Catalog.idolEffects(selected,gate);
+    const bonusRows=[['Copies to cap',n(effect.remaining)]];
+    if(effect.unlock)bonusRows.push(['One-time bonus',state(gate)+' · '+effect.unlock]);
+    for(const {label,unit,suffix,current,potential,next,max} of effect.bonuses){
+      const fmt=x=>x===null?'Unknown':'+'+x.toLocaleString('en-US',{maximumFractionDigits:4})+suffix;
+      bonusRows.push([label+' · now',fmt(current)],[label+' · per copy',fmt(unit)]);
+      if(!effect.unlocked&&selected.owned)bonusRows.push(['If activated',fmt(potential)]);
+      bonusRows.push(['With one more copy',next===null?'At cap':fmt(next)],['At '+n(selected.cap)+' copies',fmt(max)]);
+    }
+    card('Bonuses / '+selected.name,'Next and maximum values assume activation. Item bonuses apply while using the item. These are individual contributions, already included where applicable in exported stats.',bonusRows);
+    const target=Catalog.idolTarget(tier,pick);
+    if(target){
+      const costAt=count=>Progression.idolBudget(resources[2*selected.tier],selected.tier,
+        resources[2*selected.tier+1],count,tier.room);
+      const first=costAt(target.first),last=costAt(target.last);
+      const bound=count=>{
+        const p=target.chance(count);
+        if(p===1)return 'Guaranteed';
+        if(!p)return 'Out of reach';
+        return 'At least '+(Math.floor(p*10000)/100).toFixed(2)+'%';
+      };
+      const planned=Math.min(requested,tier.room);
+      card('Next '+selected.name+' / '+tier.name,'Fragment summons only, assuming unchanged requirements and caps. The lower bound includes newly eligible rivals and ignores any that may reach their cap early.',[
+        ['First possible draw',n(target.first)],['Fragments to first chance',price(first.cost)],
+        ['With '+n(planned)+' planned draws',bound(planned)],
+        ['With '+n(b.affordable)+' affordable draws',bound(b.affordable)],
+        ['Guaranteed by draw',n(target.last)],['Fragments to guarantee',price(last.cost)],
+        ['Still needed for guarantee',price(last.shortage)]]);
+    }else if(selected.owned<selected.cap){
+      card('Next '+selected.name,'No sequence of fragment summons can reach this idol under the current requirements.',
+        [['Requirement',reason(selected)]]);
+    }
+    const cost=card(tier.name+' fragments','Prices use prior paid summons in this rarity. The total stops when the eligible pool runs out. Costs shown to six decimal places.',[
+      ['Next summon',b.next===null?'Unavailable':price(b.next)],
+      ['Cost for '+n(Math.min(requested,tier.room)),price(b.cost)],
+      ['Missing fragments',price(b.shortage)],['Affordable now',b.affordable],
+      ['Left after affordable summons',price(b.left)],['Summons before pool runs out',tier.room]]);
+    if(!b.possible)add(cost,'p','The current gates prevent the full batch. Check the locked idols below.');
+    add(cost,'a','Plan dig upgrades').href='#digshop';
+    function price(x){return x.toLocaleString('en-US',{maximumFractionDigits:6});}
+    card('Fragment budgets','Next price · total for planned or possible summons · affordable with entered stock. Each rarity uses its own fragments.',model.tiers.map((t,i)=>{
+      const r=budgets[i];
+      return [t.name,t.room?price(r.next)+' · '+price(r.cost)+' · '+n(r.affordable):'No eligible idol'];
+    }));
+    card('Lucky Tokens / '+n(tokens)+' held','Next token only. Rarities without eligible idols are skipped. The roll selects among the remaining types within the rarity.',model.tiers.map(t=>[t.name,odds(t.chance)+' · '+t.pool.length+' eligible']));
+    const waiting=model.rows.filter(r=>r.owned&&!activation[r.id].active);
+    card('Owned idols / '+activation.filter(g=>g.active).length+' active','Owned idols with unmet or unknown requirements. A question mark means the current value is missing.',waiting.length?
+      waiting.map(r=>[r.name,progress(activation[r.id])]):[['Pending effects','None']]);
+    for(const t of model.tiers){
+      card(t.name+' / '+n(t.total)+' copies','Owned / cap and next summon requirements.',t.members.map(row=>[
+        row.name+' · '+row.effect+(row.owned?' · '+state(activation[row.id]):''),n(row.owned)+' / '+n(row.cap)+' · '+reason(row)]));
+    }
   }
 }

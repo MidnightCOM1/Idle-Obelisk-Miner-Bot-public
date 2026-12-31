@@ -49,15 +49,16 @@ const Cards=(()=>{
     switch(i){
       case 0:if(s.black_hole_level>=9)add('Black hole',10);break;
       case 1:add('Skill tree',5*skill[62]);add('Pet skin',2*quest(7));add('Pet',3*s.pet_array?.[15]);break;
-      case 2:add('Fishing notice',25*notice[19]);if(s.statue_4_set2===3)add('Set 2 statue',25);break;
+      case 2:add('Arcana exchange #33',2*inventory?.arcana?.exchange?.[32]);add('Fishing notice',25*notice[19]);if(s.statue_4_set2===3)add('Set 2 statue',25);break;
       case 3:add('Skill tree',2*skill[59]);break;
       case 4:add('Fishing notice',notice[16]);add('Workshop',s.workshop_array?.[31]);break;
-      case 5:add('Coal upgrade',inventory?.coalGrades[0]);break;
+      case 5:add('Coal upgrade',inventory?.coalGrades?.[0]);break;
+      case 6:if(s.world_4_quest_progress>=9)add('World 4 quest 9',5);break;
       case 7:
         if(inventory?.generator>=20)add('Nyx',idol[14]);
         if(tribute[2]>=3)add('Glacial Shellstealer tribute',15);
         if(skill[64]>=1)add('Portal Schmortal',20);
-        add('Call Of The Void',4*skill[57]);add('Coal upgrade',inventory?.coalGrades[1]);break;
+        add('Call Of The Void',4*skill[57]);add('Coal upgrade',inventory?.coalGrades?.[1]);break;
       case 8:add('Pet skin',quest(12));break;
       case 9:
         if(s.prism_fuel_grade>=35&&idol[29]>0)add('Idol',5);
@@ -75,7 +76,7 @@ if(typeof module!=='undefined')module.exports=Cards;
 
 function cardScenario(s){
   const [pack,tier]=progressFields('cardbook').map(e=>e.valueAsNumber);
-  const counts=progressFields('infernal').map(e=>e.valueAsNumber);
+  const counts=progressFields('infernal').slice(0,Progression.categories.length).map(e=>e.valueAsNumber);
   if(![0,1].includes(pack)||!Number.isInteger(tier)||tier<0||tier>4||!Number.isFinite(s.infernal_card_multi)||
      counts.some((v,i)=>!Number.isInteger(v)||v<0||v>Progression.cardCaps[i]))return null;
   const scales=Object.fromEntries(Progression.infernal(s,counts).map(r=>[r.name,r.value]));

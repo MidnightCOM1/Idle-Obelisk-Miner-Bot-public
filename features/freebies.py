@@ -198,6 +198,7 @@ def _phone_collect_all(generation):
     import random
     row = _phone_row()
     collected = 0
+    last_confirmed = None
     while row and row[0] and collected < 40 and _cycle_active(generation):
         target, y, count = row
         if not count:
@@ -219,6 +220,7 @@ def _phone_collect_all(generation):
                 continue
             row = check
             collected += delta
+            last_confirmed = check[2]
             if _thread_started:
                 from features.reward_history import track
                 track(packs=delta)
@@ -232,7 +234,12 @@ def _phone_collect_all(generation):
         if row[0] and row[2] != 0:
             if not _cycle_wait(random.uniform(.5, 1.) - (time.monotonic()-started), generation):
                 return collected
-    _log(f"[FREEBIES] Batch complete: {collected} confirmed packs.")
+    if collected:
+        _log(f"[FREEBIES] Confirmed {collected} packs. Last confirmed bank: {last_confirmed}.")
+    elif row is None:
+        _log("[FREEBIES] No confirmed change. Pack count or shop row unverified. Retrying next cycle.")
+    else:
+        _log(f"[FREEBIES] Banked: {row[2]}. No verified claim available. Retrying next cycle.")
     return collected
 
 

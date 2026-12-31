@@ -100,13 +100,13 @@
 <p>Scenario model using base skill caps. Ranks expected damage per hit, optionally weighted by XP or fragment bonus. Assumes 2× base crit damage, flat penetration before percent penetration and minimum hit 1. No stamina, equipment, mods or abilities in the score. This is not a stage or XP/hour prediction.</p>
 </article></section>
 <section id="event" class="page" hidden><article><h2>Christmas training · coin budget</h2>
-<p>v2.2.66 · Select only nodes already available in your tree. The plan maximizes the number of levels within your budget. It does not choose between forks or predict wave wins.</p>
+<p>v2.2.66 · Enter current levels to check prerequisites. Select available nodes to maximize the number of levels within your budget. Fork choices remain manual.</p>
 <div class="inputs"><label>Coins <input id="coins" type="number" min="0" max="1e15" value="10000"></label><label>Highest wave <input id="wave" type="number" min="1" max="100000" value="1"></label>
 <label><input id="corrupted" type="checkbox"> Corrupted event</label>
 <button id="from-save" hidden>Read training from Z:</button></div>
 <p id="event-note">Manual scenario. The in-game stats export does not include event coins, wave or training levels.</p><div id="plan" role="status"></div>
 <div class="scroll"><table><thead><tr><th>Available</th><th>Wave</th><th>Level</th><th>Next</th><th>Buy</th><th>Cost</th></tr></thead><tbody id="nodes"></tbody></table></div>
-<p>The eight nodes at waves 26 and 30 require Corrupted mode. Normal training caps. Higher or corrupted levels are shown as already capped. Next price = base × growth raised to the current level, rounded to the nearest coin. Verify prices in the current season.</p>
+<p>The eight nodes at waves 26 and 30 require Corrupted mode. Corrupted mode raises the Vitality cap to 99. Enter bought levels before planning newly connected nodes. Next price = base × growth raised to the current level, rounded to the nearest coin. Verify prices in the current season.</p>
 </article></section>
 <footer>Based on Android v2.2.66. Check model assumptions before comparing results. Input scenarios and averages are estimates.<br>Local calculations · No purchases or game inputs · Check active buffs and version before planning.</footer>
 </main></body></html>

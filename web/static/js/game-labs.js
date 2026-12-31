@@ -1,6 +1,6 @@
 'use strict';
 const labs={...arcanaPages,...worldPages,...obeliskPages,...digPages,...resourcePages,...progressPages,...catalogPages,
-  stickers:'Sticker packs',gifts:'Gift rewards',golden:'Golden Gifts',rolls:'Card odds',cardbook:'Card effects',transmute:'Transmuter',grades:'Drone grades',combat:'Combat',mining:'Mining',docks:'Fishing',power:'Drones',sky:'Stars',
+  stickers:'Sticker packs',gifts:'Gift rewards',golden:'Golden Gifts',rolls:'Card odds',cardbook:'Card effects',transmute:'Transmuter',grades:'Drone grades',combat:'Combat',rockhits:'Rock damage',fleet:'Dock allocation',mining:'Mining',docks:'Fishing',power:'Drones',sky:'Stars',
   chests:'Item chests',vip:'Founder Lounge',recharge:'Bomb banks',items:'Item timers',report:'Progress report',frogs:'Lootfrogs',economy:'Contracts & chests',collection:'Collection',pets:'Pets',petquests:'Pet quests',targets:'Goals & rates',supplies:'Buffs & supplies',impact:'Upgrade impact'
 };
 const fields={...arcanaInputs,...worldInputs,...obeliskInputs,...digInputs,...resourceInputs,...progressInputs,...catalogInputs,
@@ -26,8 +26,11 @@ const fields={...arcanaInputs,...worldInputs,...obeliskInputs,...digInputs,...re
   pets:[['Eligible actions',1000],['Level cap',10,1]],
   supplies:[['Item rolls',1000],['Banked packs',0],['Banked Lootbugs',0],['Relic chance % / roll',0],['Skill Bit chance % / roll',0]],
   impact:[['Upgrade increase %',10]],
+  rockhits:[['Rock HP',1e20,1],['Pickaxe boost %',0],['Fleet hits / real second',0]],
   combat:[['Target HP',1e20,1],['Base armor',0],['Bomb stock',100],['Obelisks defeated',0],['Pickaxe boost %',0]],
   mining:[['Screens cleared / h',1000],['Base vein chance %',1],['Base ore / rock',1],['Base sell price',1]],
+  fleet:[['Docks to include (0 = all open)',0],['Drones to reserve',0],['Use fisher (0 or 1)',1],['Levels to buy',1,1],
+    ...Tackle.species.map(name=>[name,0])],
   docks:[['Dock power',100],['Fish rating',100,1],['Ticks per cycle',5,1],['Fish goal',1000],['Drones assigned',0],['Fisher assigned (0 or 1)',1]],
   power:[['Generator level',1],['Fueled drones',1],['Coal / refill',50],['Base duration (s)',60,1],['Coal on hand',0]],
   sky:[['Eligible clears / h',1000],['Star goal',100],['Minutes remaining on floor',30]],
@@ -132,6 +135,7 @@ function initLabs(){
       select.value='13';
       controls.prepend(label);
     }
+    if(id==='fleet')initFleet(controls);
     if(id==='petquests')initPetQuests(controls);
     if(id==='research')initResearch(controls);
     if(Object.hasOwn(arcanaPages,id))initArcana(id,controls);
@@ -149,6 +153,8 @@ function initLabs(){
       controls.prepend(label);
       add(pane,'p','Assumes uninterrupted fuel use below your grade cap. Check your in-game cap and coal price before budgeting.');
     }
+    if(id==='gemshop')initGemPlan(controls);
+    if(id==='artifacts')initArtifacts(controls);
     if(id==='smithing'){
       const label=add(controls,'label','Material ');
       const select=add(label,'select');select.id='bar-material';
@@ -222,13 +228,90 @@ function populateTargets(data){
     select.add(new Option((end>start?'↑ ':end<start?'↓ ':'')+name,JSON.stringify([start,end,hours])));
   }
 }
+function initFleet(controls){
+  const pane=controls.parentElement;
+  pane.querySelector('p').textContent='Allocate one shared drone pool and up to one fisher. Natural ticks use real time. Recommendations are calculations only.';
+  const label=add(controls,'label','Goal ');
+  const pick=add(label,'select');pick.id='fleet-pick';
+  pick.add(new Option('Most fish across all docks','all'));
+  Tackle.regular.forEach((row,i)=>pick.add(new Option(row.name+' · '+Tackle.docks[row.dock],i)));
+  controls.prepend(label);
+  const stock=add(pane,'details');stock.id='fleet-stock';
+  add(stock,'summary','Fish already owned');
+  const group=add(stock,'div','','inputs');
+  group.append(...Array.from(controls.children).slice(5));
+  const link=add(pane,'a','Check upgrade costs');link.href='#tackle';
+}
+function drawFleet(s,values,h,{card,n,eta}){
+  const [limit,reserved,fisher,steps,...stock]=values;
+  const pick=$('fleet-pick').value,upgrade=Tackle.regular[Number(pick)];
+  const levels=s.fishing_upgrades_array;
+  const unlocked=1+levels?.[2]+levels?.[12],count=limit||unlocked;
+  const capacity=s.fishing_drone_capacity-reserved;
+  const inputs=progressFields('fleet');
+  inputs[3].parentElement.hidden=!upgrade;
+  $('fleet-stock').hidden=!upgrade;
+  if(!Number.isInteger(unlocked)||unlocked<1||unlocked>11||!Number.isInteger(count)||count>unlocked||
+      !Number.isInteger(reserved)||capacity<0||![0,1].includes(fisher)||
+      (upgrade&&(!Number.isInteger(steps)||steps<1||steps>10000))){
+    return card('Check inputs','Use whole counts, up to '+unlocked+' open docks, up to '+s.fishing_drone_capacity+' reserved drones, and 0 or 1 fisher.',[]);
+  }
+  const model=cardScenario(s);
+  if(!model)return card('Check card settings','Review Card effects and Infernal cards.',[]);
+  const cards=s.fishing_regular_card_array?.map(t=>Cards.effect(t,model.poly.Fish,model.scales.Fish));
+  let needs=null,goal='';
+  if(upgrade){
+    const level=levels[Number(pick)];
+    if(!Number.isInteger(level)||level<0)return card('Check fishing levels','Refresh your export.',[]);
+    const {end,costs}=Tackle.plan(upgrade,level,steps);
+    goal=upgrade.name+' · '+level+' → '+end;
+    const rows=[];
+    needs=Tackle.species.map((name,i)=>{
+      const cost=costs.get(name)??0;
+      inputs[4+i].parentElement.hidden=!cost;
+      const missing=Math.max(0,cost-stock[i]);
+      if(cost)rows.push([name,n(cost)+' · '+n(missing)+' short']);
+      return missing;
+    });
+    if(needs.some(x=>!Number.isFinite(x)))return card('Check stock','Enter a nonnegative amount for each required species.',[]);
+    if(!costs.size)return card(goal,'Upgrade already at its cap.',[]);
+    card(goal,'Total shopping list. Enter current stock under Fish already owned. Prices assume no intermediate purchases.',rows);
+    if(upgrade.dock>=unlocked)return card('Upgrade locked','Reach '+Tackle.docks[upgrade.dock]+' first.',[]);
+    if(!needs.some(Boolean))return card('Stock covers this plan','No further fishing needed for these levels.',[]);
+  }
+  const result=Models.fleet(s,count,capacity,fisher,cards,needs);
+  if(!result)return card('Check fishing data','Refresh the fishing export and verify available drones, card levels and ticks.',[]);
+  if(result.locked.length)return card('More docks required','Include these docks or supply the missing stock first.',
+    result.locked.map(i=>[Tackle.species[i],Tackle.docks[Math.floor(i/4)]]));
+  if(!Number.isFinite(result.hours))return card('No simultaneous allocation','Use more drones, include the fisher or farm the remaining species in separate batches.',[]);
+  const time=hours=>hours>=1e6?n(hours)+' h':eta(Math.ceil(hours*3600));
+  const summary=card(upgrade?'Fastest fixed allocation':'Highest combined yield',
+    'Uses average rates, shiny bonuses and species cards. Assumes steady natural ticks, fixed power and no extra ticks from items or offline banks. Actual catches vary.',[
+      ['Open docks used for search',count+' / '+unlocked],['Drones assigned',result.used+' / '+capacity],
+      ['Fisher',Tackle.docks[result.rows.find(r=>r.rod)?.dock]??'Unused'],
+      ['Expected ticks / h',result.ticks],['Fish / h',result.total],['Fish in '+n(h)+' h',result.total*h],
+      ...(upgrade?[['Time to cover deficits',time(result.hours)]]:[])]);
+  add(summary,'a','Compare a single dock').href='#docks';
+  for(const row of result.rows){
+    if(!row.rod&&!row.drones)continue;
+    card(Tackle.docks[row.dock]+' · '+row.drones+' drones'+(row.rod?' + fisher':''),
+      'Power '+n(row.power)+' · '+n(row.total)+' fish per hour',
+      row.species.map(({index,rate,need,wait})=>[Tackle.species[index],n(rate)+'/h'+(need?' · '+time(wait):'')]));
+  }
+}
 function drawLab(id,s,h){
   const out=clear(id+'-results');
   const values=Array.from($(id).querySelectorAll('input'),e=>e.validity.valid?e.valueAsNumber:NaN);
   if(id==='supplies'&&(values[3]>100||values[4]>100)){
     add(out,'p','Enter chances between zero and 100%.');return;
   }
-  const shared=id==='items'?1:id==='recharge'?3:values.length;
+  if(id==='meters'){
+    const inputs=progressFields(id),fixed=values[6]>0;
+    inputs[4].parentElement.hidden=fixed;
+    inputs[7].parentElement.hidden=!fixed;
+    values[fixed?4:7]=0;
+  }
+  const shared=id==='fleet'?3:id==='items'?1:id==='recharge'?3:values.length;
   if(!values.slice(0,shared).every(Number.isFinite)||!Number.isFinite(h)||!Number.isFinite(s.game_speed_multi)){
     add(out,'p','Enter valid scenario values.');return;
   }
@@ -254,6 +337,7 @@ function drawLab(id,s,h){
       ['Rolls per chest',per],['Total rolls',plan.rolls],['Per roll',pct(plan.p)],
       ['Expected copies',plan.mean],['Chance to meet target',need>plan.rolls?'0%':odds(plan.hit)]]);
     bar(selected,plan.hit);
+    add(selected,'a','Forecast chest meter fills').href='#meters';
     const goal=card('Chest budget / '+n(confidence)+'%','Minimum whole chests at the selected probability. Assumes independent rolls from the complete Tier 1 pool.',[
       ['Chests needed',plan.required],['Additional chests',plan.missing],
       ['One chest fewer',odds(plan.previous)],['At budget',odds(plan.achieved)],
@@ -339,6 +423,29 @@ function drawLab(id,s,h){
       [...rows.map(r=>[r.name,r.count]),['Mean multiplier',n(rows.at(-1).average)+'×']]);
     return rows.at(-1).average;
   }
+  if(id==='rockhits'){
+    const [hp,boost,contacts]=values,plan=Models.rockHits(s,hp,boost,contacts);
+    if(!plan)return card('Check rock inputs','Use a full export and finite, nonnegative inputs with at least 1 HP.',[]);
+    const odds=p=>p>.99995&&p<1-1e-12?'>99.99%':p>0&&p<.00005?'<0.01%':pct(p);
+    const count=x=>Number.isFinite(x)?n(x):'No finite bound';
+    const panel=card('Single rock', 'Enter actual hits on this rock by all drones per real second. Include rapid fire and travel time in that measurement. Raw DPS assumes continuous contact and ignores overkill.',[
+      ['Target HP',hp],['Drone damage factor',n(s.drone_damage_percent/100)+'x'],
+      ['Triple chance',pct(prob(s.drone_triple_damage_chance))],
+      ['Fleet hits/s to match pickaxe',plan.drone.mean?plan.match:'No damage'],
+      ['Pickaxe + fleet DPS',contacts?plan.mixed:'Enter fleet rate']]);
+    add(panel,'a','Check drone loadout').href='#power';
+    for(const [name,row] of [['Pickaxe',plan.pick],['Drone',plan.drone]]){
+      card(name+' hits','Independent hits against a fresh unarmored rock. Timing assumes evenly spaced hits starting after one interval.',[
+        ['Minimum damage',row.low],['Mean damage',row.mean],['Maximum damage',row.high],
+        ['Break in one hit',odds(row.one)],['Break within two',odds(row.two)],
+        ['Fewest hits',count(row.fastest)],['Most hits',count(row.slowest)],
+        ['Mean excess on first hit',row.waste],
+        ...(row.rate?[['Hits / real second',row.rate],['Raw DPS',row.dps],
+          ['Fastest at steady rate',Number.isFinite(row.fastest)?n(row.fastest/row.rate)+' s':'No damage'],
+          ['Slowest at steady rate',Number.isFinite(row.slowest)?n(row.slowest/row.rate)+' s':'No finite bound']]:[])]);
+    }
+    return;
+  }
   if(id==='combat'){
     const [hp,armor,stock,level,boost]=values;
     s.pickaxe_damage*=1+boost/100;
@@ -387,6 +494,8 @@ function drawLab(id,s,h){
     const total=rocks*ore*s.ore_income_multi*o*f*factor(s.multi_rock_chance,3);
     const mining=card('Yield scenario','Assumes independent floor and rock bonuses. Portal and vein yields shown separately, before zone adjustments.',
       [['Base rocks',rocks],['Triple-size rocks',rocks*prob(s.multi_rock_chance)],['Ore including floor tiers',total],['Gross sale value',total*price*s.ore_sell_price_multi],['Gleaming veins',veins*prob(s.gleaming_vein_chance)],['Vein units',veins*v*s.vein_income_multi*factor(s.gleaming_vein_chance,s.gleaming_vein_multi)],['Portal units',portals*portal*s.void_portal_base_multi]]);
+    add(mining,'a','Plan floor unlocks').href='#descent';
+    add(mining,'br');
     add(mining,'a','Find vein chances by zone').href='#veins';
   }
   if(id==='petquests')return drawPetQuests(s,values,{card,n,pct,eta});
@@ -412,6 +521,7 @@ function drawLab(id,s,h){
       petLink(panel,i);
     });
   }
+  if(id==='fleet')return drawFleet(s,values,h,{card,n,eta});
   if(id==='docks'){
     const [power,rating,required,goal,drones,fisher]=values;
     if(![0,1].includes(fisher)||!Number.isInteger(drones)||drones>s.fishing_drone_capacity){
@@ -419,13 +529,15 @@ function drawLab(id,s,h){
     }
     const tier1=Models.dockPower(s,0,fisher,drones),tier2=Models.dockPower(s,6,fisher,drones);
     const assignment=card('Assigned power','The species list uses this loadout on each dock separately. The custom calculation uses the manual power above.',[['Tier 1',tier1],['Tier 2',tier2]]);
+    add(assignment,'a','Allocate across docks').href='#fleet';
+    add(assignment,'span',' · ');
     add(assignment,'a','Plan fishing upgrades').href='#tackle';
     add(assignment,'span',' · ');
     add(assignment,'a','Fishing notices').href='#fishboard';
     add(assignment,'span',' · ');
     add(assignment,'a','Legendary fish tributes').href='#tributes';
-    const r=Models.fish(s,seconds,required,power,rating);
-    card('Custom fish','Uses 60 frames per game second, separate tick bonuses and average cycles. Each rolled catch count is capped at 9.99. Enter total dock power including drones.',
+    const r=Models.fish(s,h*3600,required,power,rating);
+    card('Custom fish','Uses 60 frames per real second, separate tick bonuses and average cycles. Each rolled catch count is capped at 9.99. Enter total dock power including drones.',
       [['Ticks',r.ticks],['Meter fills',r.cycles],['Catch chance',pct(r.catchRate)],['Guaranteed per fill',Math.floor(r.catchRate)],['Chance of one extra',pct(r.extra)],['Expected catches',r.catches],['Time to catch goal',eta(timeTo(goal,r.catches/(h*3600)))],['Income units',r.catches*s.fishing_income_multi]]);
     const shiny=1+prob(s.fishing_shiny_chance)*(s.fishing_shiny_multi*factor(s.fishing_super_shiny_chance,s.fishing_super_shiny_multi)-1);
     const model=cardScenario(s);
@@ -436,7 +548,7 @@ function drawLab(id,s,h){
       Tackle.docks.flatMap((dock,d)=>
         Array.from({length:4},(_,j)=>{
           const powerNeeded=Models.rating(d,j,s.obelisk_level);
-          const f=Models.fish(s,seconds,Models.dockTicks(s,d),d>=6?tier2:tier1,powerNeeded);
+          const f=Models.fish(s,h*3600,Models.dockTicks(s,d),d>=6?tier2:tier1,powerNeeded);
           const tier=s.fishing_regular_card_array?.[d*4+j];
           const multi=Cards.effect(tier,model.poly.Fish,model.scales.Fish);
           return [dock+' · '+Tackle.species[d*4+j]+' · '+n(powerNeeded),multi?n(f.catches*s.fishing_income_multi*shiny*multi):'Unknown card'];
@@ -480,10 +592,10 @@ function drawLab(id,s,h){
     const statues=Statues.read(s,2);
     const w4=statues?Statues.compare(statues,2,0,0).before:null;
     const project=i=>Cards.gradeCap(s,i,i===index?tier:progressInventory?.cardLevels.Drone[i]??0,
-      i===index?extra:0,w4,progressInventory);
+      i===index?extra:0,w4,{...progressInventory,...cardUnlockInputs()});
     const {rows,cap}=project(index);
-    const missing=['','','Arcana exchange 32 (+2 per level)','','',progressInventory?'':'Coal upgrade 6',
-      'World 4 quest 9 (+5)',progressInventory?'':'Coal upgrade 11 and Nyx at generator level 20'][index];
+    const missing=['','',progressInventory?.arcana?.exchange?.[32]==null?'Arcana exchange #33 (+2 per level)':'','','',progressInventory?'':'Starburst Drone Grade Cap',
+      s.world_4_quest_progress==null?'World 4 quest 9 (+5)':'',[progressInventory?'':'Void Drone Grade Cap',cardUnlockInputs().generator>=0?'':'Nyx (enter generator level in Idol effects)'].filter(Boolean).join(', ')][index];
     card('Grade cap · '+cap,'Projection with known bonuses. '+(missing?'Add manually if active — '+missing+'. ':'')+
       (grade>cap?'Exported grade exceeds the projection. Check missing bonuses.':''),
       [...rows,['Available levels',Math.max(0,cap-grade)],['Target',grade+steps>cap?'Needs +'+(grade+steps-cap)+' cap':'Within cap']]);
@@ -507,6 +619,15 @@ function drawLab(id,s,h){
     card('Refill budget','Buying all the fuel now at the current grade. The expected cost includes fuel saving rolls.',
       [['Time per refill',eta(Models.suitSeconds(s,key))],['Stored runtime',eta(stock/s.game_speed_multi)],
        ['Refills to target',result.refills],['Expected coal cost',result.expectedCoal],['Coal without savings',result.worstCoal]]);
+    const expected=result.later*(1-Models.fuelSave(s));
+    const later=card('Refill when empty','Refill duration increases with the grade reached when loading. Crafting costs assume no spare fuel in inventory and constant XP gain.',[
+      ['Refills to target',result.later],['Fewer refills than loading now',result.refills-result.later],
+      ['Mean fuel used',expected],['Expected coal cost',expected*cost],['Expected gem cost',expected*5],
+      ['Coal without savings',result.later*cost],['Gems without savings',result.later*5]]);
+    add(later,'a','Check shared fuel coverage').href='#refuels';
+    const timeline=add(later,'details');
+    add(timeline,'summary','Grade milestones · cumulative time and refills');
+    for(const row of result.milestones)metric(timeline,'Grade '+row.grade,eta(Math.ceil(row.seconds))+' · '+n(row.refills)+' refills');
     return;
   }
   if(id==='power'){
@@ -521,6 +642,8 @@ function drawLab(id,s,h){
     add(coalPanel,'a','Fuel crafting and generator levels').href='#generator';
     add(coalPanel,'span',' · ');
     add(coalPanel,'a','Plan drone grades').href='#grades';
+    add(coalPanel,'span',' · ');
+    add(coalPanel,'a','Check fuel coverage').href='#refuels';
     card('Drone loadout','Fuel grades from the export.',Object.keys(s).filter(k=>k.endsWith('_fuel_grade')).map(k=>{
       const name=k.slice(0,-11);return [name+' · '+s[k],s['is_drone_'+name+'_equipped_and_fueled']?'Fueled':s['is_drone_'+name+'_equipped']?'Equipped':'Idle'];
     }));
@@ -528,7 +651,8 @@ function drawLab(id,s,h){
       const name=k.slice(0,-11);
       return [name,duration(Models.suitSeconds(s,name))];
     }));
-    card('Drone bonuses','', [['Active slots',s.drone_count],['Suit cap',s.drone_suit_cap],['Attack speed',pct(s.drone_attack_speed_percent/100)],['Damage',pct(s.drone_damage_percent/100)],['Triple damage chance',pct(s.drone_triple_damage_chance/100)],['Rapid fire chance',pct(s.drone_rapid_fire_chance/100)],['Fuel save chance',pct(s.coal_fuel_save_chance/100)]]);
+    const bonuses=card('Drone bonuses','', [['Active slots',s.drone_count],['Suit cap',s.drone_suit_cap],['Attack speed',pct(s.drone_attack_speed_percent/100)],['Damage',pct(s.drone_damage_percent/100)],['Triple damage chance',pct(s.drone_triple_damage_chance/100)],['Rapid fire chance',pct(s.drone_rapid_fire_chance/100)],['Fuel save per refill',pct(Models.fuelSave(s))]]);
+    add(bonuses,'a','Compare damage against rocks').href='#rockhits';
   }
   if(id==='sky'){
     const [rate,goal,minutes]=values;
@@ -755,7 +879,7 @@ function drawLab(id,s,h){
         'Pickaxe DPS':Models.attack(x,'pickaxe').hit*x.pickaxe_attack_speed_per_second*x.game_speed_multi,
         'Damage / paid bomb':attempts(Models.attack(x,'bomb').hit,x.bomb_free_chance),
         'Gem bomb charges / h':3600*x.game_speed_multi*x.bomb_recharge_speed/315,
-        'Fish ticks / h':Models.fish(x,3600*x.game_speed_multi,1,1,1).ticks,
+        'Fish ticks / h':Models.fishingTicks(x,3600).ticks,
         'Bars / paid craft':attempts(Farm.craft(x),x.free_craft_chance),
         'Coal cycles / h':3600*x.game_speed_multi/x.coal_generation_seconds,
         'Ore sale factor':x.ore_income_multi*x.ore_sell_price_multi,
@@ -774,7 +898,7 @@ function drawLab(id,s,h){
       'Pickaxe DPS':['game_speed_multi','pickaxe_damage','pickaxe_attack_speed_per_second','pickaxe_crit_chance','pickaxe_super_crit_chance','pickaxe_ultra_crit_chance','pickaxe_omega_crit_chance'],
       'Damage / paid bomb':['bomb_damage','bomb_free_chance','bomb_crit_chance','bomb_super_crit_chance','bomb_ultra_crit_chance'],
       'Bars / paid craft':['bar_output_multi','free_craft_chance','double_craft_chance','triple_craft_chance','craft_5x_chance','craft_10x_chance','craft_20x_chance','craft_100x_chance'],
-      'Fish ticks / h':['game_speed_multi','fishing_double_tick_chance','fishing_triple_tick_chance','fishing_5x_tick_chance'],
+      'Fish ticks / h':['fishing_double_tick_chance','fishing_triple_tick_chance','fishing_5x_tick_chance'],
       'Lootbugs / h':['game_speed_multi','lootbug_spawn_rate','lootbug_triple_chance']
     })){
       const rows=keys.map(k=>{

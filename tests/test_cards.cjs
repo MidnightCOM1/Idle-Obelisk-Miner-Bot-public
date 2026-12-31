@@ -41,7 +41,7 @@ test('rare events retain precision and guarantees allow zero rolls',()=>{
 });
 
 test('Infernal eligibility distinguishes tribute, active idols and unavailable coal',()=>{
-  const s={fishing_legendary_tribute_levels_array:{7:2},idols_array:{24:1}};
+  const s={fishing_legendary_tribute_levels_array:{7:2},idols_array:{24:1,34:0}};
   assert.equal(P.gate(s,'Ore')[0],true);
   assert.equal(P.gate(s,'Fish')[0],false);
   assert.equal(P.gate(s,'Arch')[0],false);
@@ -92,4 +92,29 @@ test('shard projection handles both tails, guaranteed hits and scarce rolls',()=
   assert.ok(R.atLeast(10,1e-20,100)>0);
   assert.equal(R.atLeast(10,.5,10000),1);
   assert.ok(Math.abs(R.atLeast(1,1e-10,1e10)-R.estimate(1e10,1,1e10).hit)<1e-14);
+});
+
+test('Infernal gates use owned active idols and distinguish missing levels from zero',()=>{
+  const idols_array=Array(37).fill(0);
+  const levels=[],s={idols_array,fishing_legendary_tribute_levels_array:levels};
+  const gate=(key,v)=>P.gate(s,key,v)[0];
+  assert.equal(gate('Misc',{generator:30}),false);
+  assert.equal(gate('Arch'),false);
+  idols_array[24]=idols_array[34]=1;
+  assert.equal(gate('Misc',{generator:-1}),null);
+  assert.equal(gate('Misc',{generator:29}),false);
+  assert.equal(gate('Misc',{generator:30}),true);
+  assert.equal(gate('Arch'),null);
+  levels[9]=3;
+  assert.equal(gate('Arch'),true);
+  levels[9]=2;
+  assert.equal(gate('Arch'),null);
+  levels[10]=2;
+  assert.equal(gate('Arch'),false);
+  levels[10]=3;
+  assert.equal(gate('Arch'),true);
+  assert.equal(gate('Drone',{coalGate:-1}),null);
+  assert.equal(gate('Drone',{coalGate:0}),false);
+  assert.equal(gate('Star'),null);
+  assert.equal(P.gate({},'Arch')[0],null);
 });

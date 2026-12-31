@@ -36,14 +36,14 @@ function selectPage(){
     $('group-'+ids[0]).hidden=!selected;
   }
   $('scenario').hidden=Object.hasOwn(worldPages,active)||Object.hasOwn(obeliskPages,active)||Object.hasOwn(arcanaPages,active)||Object.hasOwn(catalogPages,active)||Object.hasOwn(progressPages,active)||['chests','arch','event','transmute','collection','stickers','gifts','golden','economy','frogs','report','impact','pets','petquests','cardbook','rolls','gild','tributes','coalshop','digskills','digshop','blocks'].includes(active);
-  $('speed').parentElement.hidden=['offline','mining','veins','sky','targets','vip'].includes(active);
+  $('speed').parentElement.hidden=['offline','mining','veins','sky','docks','fleet','targets','vip'].includes(active);
   render();
 }
 const groups={
-  'Farming':['rewards','rates','recharge','smithing','transmute','mining','veins','economy','frogs','supplies','items','offline'],
-  'Upgrades':['regular','gemshop','workshop','contracts','skills','coalshop','prestige','impact'],
-  'Collection':['collection','chests','stickers','gifts','golden','cardbook','rolls','gild','statues','relicplan','relicbook','idolbook','infernal'],
-  'Activities':['combat',...Object.keys(worldPages),...Object.keys(obeliskPages),'docks','tributes','tackle','power','generator','grades','sky','pets','petquests'],
+  'Farming':['rewards','rates','recharge','smithing','transmute','mining','descent','veins','economy','frogs','supplies','items','offline'],
+  'Upgrades':['regular','gemshop','workshop','contracts','skills','coalshop','prestige','artifacts','impact'],
+  'Collection':['collection','chests','meters','skins','stickers','gifts','golden','cardbook','rolls','gild','statues','relicplan','relicbook','idolbook','infernal'],
+  'Activities':['combat','rockhits',...Object.keys(worldPages),...Object.keys(obeliskPages),'docks','fleet','tributes','tackle','power','refuels','generator','grades','sky','pets','petquests'],
   'Arcanist':Object.keys(arcanaPages),
   'Archaeology':['arch','digskills','digshop','blocks'],
   'Planning':['report','vip','challenges','telescope','starlevels','fishboard','targets','event']
@@ -75,35 +75,353 @@ for(const [k,name] of Object.entries(offLabels)){
 function readNumber(input,limit){
   return Math.max(0,Math.min(limit,Math.trunc(input.valueAsNumber||0)));
 }
-const eventRows=training.map(([key,title,base,growth,max,wave])=>{
+function initWaveRewards(){
+  const trainingTable=$('nodes').closest('.scroll');
+  const panel=add(trainingTable.parentElement,'details','','panel');
+  trainingTable.before(panel);
+  const title=add(panel,'summary','Event wave rewards');
+  const controls=add(panel,'div','','inputs');
+  const track=add(add(controls,'label','Reward track '),'select');
+  track.id='reward-track';
+  track.add(new Option('Normal','0'));track.add(new Option('Corrupted','1'));
+  const target=add(add(controls,'label','Target wave '),'input');
+  Object.assign(target,{id:'reward-target',type:'number',min:0,max:100000,value:0,step:1});
+  const message=add(panel,'p');
+  const details=add(panel,'details');
+  add(details,'summary','Reward slots already claimed');
+  add(details,'p','Enter the number of rewards taken at each wave, from left to right. Manual scenarios start with no claims. Select a track independently of the training mode.');
+  const fields=EventRewards.tracks.map((rows,i)=>{
+    const group=add(details,'div','','inputs');
+    const inputs=rows.map(([wave])=>{
+      const input=add(add(group,'label','Wave '+wave),'input');
+      Object.assign(input,{type:'number',min:0,max:6,value:0,step:1});
+      return input;
+    });
+    const mark=add(group,'button','Mark available slots claimed');
+    mark.type='button';
+    mark.onclick=()=>{
+      const world=stats.worlds_unlocked,highest=val('wave');
+      if(!Number.isInteger(world)||world<1||!Number.isInteger(highest))return;
+      inputs.forEach((input,j)=>{
+        if(rows[j][0]<=highest)input.value=Math.max(input.valueAsNumber||0,Math.min(world+2,6));
+      });
+      render();
+    };
+    return {group,inputs};
+  });
+  const result=add(panel,'div','','pair lab-results');result.id='wave-results';
+  const display=add(panel,'details');
+  add(display,'summary','All milestones and world requirements');
+  const list=add(display,'div','','pair lab-results');
+  function draw(){
+    const t=Number(track.value),world=stats.worlds_unlocked,highest=val('wave');
+    fields.forEach(({group},i)=>group.hidden=i!==t);
+    result.replaceChildren();list.replaceChildren();
+    const claims=fields[t].inputs.map(el=>el.validity.valid?el.valueAsNumber:NaN);
+    const goal=val('reward-target');
+    const data=EventRewards.project(t,world,highest,goal===0?highest:goal,claims);
+    title.textContent='Event wave rewards';
+    if(!data){
+      message.textContent='Load a game export and check the highest wave, target and claimed slots. Target must be 0 (current) or at least the highest wave.';
+      return;
+    }
+    const {rows,totals,next}=data;
+    title.textContent='Event wave rewards · World '+world;
+    message.textContent='Highest wave '+highest+' from the training budget above. Target 0 uses this wave. '+
+      (next?'Next milestone at wave '+next+' ('+(next-highest)+' to go).':'Final milestone reached.')+
+      (t&&!$('corrupted').checked?' Preview only. Corrupted mode is off.':'');
+    const descriptions={ready:'Reached · unclaimed',future:'Additional through wave '+(goal||highest),locked:'Higher worlds through wave '+(goal||highest)};
+    for(const key of ['ready','future','locked']){
+      const box=add(result,'article','','panel');
+      add(box,'h2',descriptions[key]);
+      if(!totals[key].size)add(box,'p','None');
+      for(const [name,count] of totals[key])metric(box,name,fmt(count));
+    }
+    for(const {wave,slots} of rows){
+      const box=add(list,'article','','panel');
+      add(box,'h2','Wave '+wave);
+      const state={claimed:'Taken',later:'Later',locked:'World locked',ready:'Reached',future:'Target'};
+      for(const slot of slots)metric(box,'W'+slot.world+' · '+slot.name,fmt(slot.amount)+' · '+state[slot.state]);
+    }
+  }
+  return {draw,read:()=>fields.map(f=>f.inputs.map(e=>e.value)),
+    fill:counts=>fields.forEach((f,i)=>f.inputs.forEach((e,j)=>e.value=counts[i][j]??''))};
+}
+const waveRewards=initWaveRewards();
+const trainingNote=$('nodes').closest('.scroll').nextElementSibling;
+const bonusNames={
+  hpMax:'Max HP',hpMaxMult:'Max HP bonus',hpRegen:'HP regen',critMult:'Critical damage',
+  enemyCritMult:'Enemy critical damage',critChance:'Critical chance',goldenMultPercent:'Golden bonus',
+  attackMult:'Attack bonus',tapDamageMult:'Tap damage bonus',goldFactor:'Combined gold',
+  goldMultRansom:"King's Ransom",goldMult:'Gold bonus',goldMultSeparate:'Golden Touch'
+};
+function bonusText(key,value){
+  const name=bonusNames[key]||key[0].toUpperCase()+key.slice(1).replace(/[A-Z]/g,c=>' '+c.toLowerCase());
+  const unit=key.endsWith('Delay')?' s':key==='hpRegen'?'/s':
+    ['goldFactor','critMult','enemyCritMult'].includes(key)?'×':
+    ['hpMax','attack','enemyAttack','armor','enemyArmor','tapDamage','maxResources'].includes(key)?'':'%';
+  return [name,(value>0&&key!=='goldFactor'?'+':'')+fmt(value)+unit];
+}
+const bonusPanel=add($('event'),'details','','panel');
+$('nodes').closest('.scroll').before(bonusPanel);
+add(bonusPanel,'summary','Training bonuses · current and planned');
+add(bonusPanel,'p','Training contributions only, before combat caps and other upgrades. Combined gold multiplies the three training gold bonuses.');
+const bonusResult=add(bonusPanel,'div','','pair lab-results');
+bonusResult.id='training-bonuses';
+function initEventSnow(panel){
+  const area=add(panel,'details');
+  area.id='event-snow';
+  const heading=add(area,'summary','Snowfall');
+  const budget=add(add(add(area,'div','','inputs'),'label','Snowflakes '),'input');
+  Object.assign(budget,{type:'number',min:0,max:1e15,value:0});
+  const message=add(area,'p');
+  const table=add(add(area,'div','','scroll'),'table');
+  const header=add(add(table,'thead'),'tr');
+  for(const name of ['Plan','Per level','Owned','Next','Buy','Cost'])add(header,'th',name);
+  const body=add(table,'tbody');
+  const controls=EventSnow.catalog(true).map(({title,key,description,stat,amount})=>{
+    const row=add(body,'tr'),label=add(add(row,'td'),'label');
+    const box=add(label,'input');box.type='checkbox';label.append(title);
+    add(row,'td',description||bonusText(stat,amount).join(' '));
+    const cell=add(row,'td'),input=add(cell,'input');
+    Object.assign(input,{type:'number',min:0,value:0});
+    input.setAttribute('aria-label',title+' level');
+    return {key,row,input,box,cap:add(cell,'small'),cells:[add(row,'td'),add(row,'td'),add(row,'td')]};
+  });
+  function draw(corrupt){
+    const levels={},selected=new Set();
+    const types=EventSnow.catalog(corrupt);
+    for(const [i,c] of controls.entries()){
+      const {max}=types[i];
+      c.row.hidden=!max;
+      c.input.max=max;
+      c.cap.textContent=' / '+max;
+      levels[c.key]=c.input.valueAsNumber;
+      c.box.disabled=levels[c.key]>=max;
+      if(c.box.checked&&!c.box.disabled)selected.add(c.key);
+      for(const cell of c.cells)cell.textContent='—';
+    }
+    const result=EventSnow.project(corrupt,budget.validity.valid?budget.valueAsNumber:NaN,levels,selected,stats.obelisk_level,Farm.train);
+    heading.textContent='Snowfall · '+(result?result.count+' levels · '+fmt(result.left)+' flakes left':'Check levels and balance');
+    message.textContent=result?'Max selected · '+fmt(result.toMax)+' flakes needed · '+fmt(result.shortfall)+' short. Select available abilities and upgrades only.':'Check snowflake balance and level caps.';
+    for(const r of result?.picks||[]){
+      const [next,buy,cost]=controls.find(c=>c.key===r.key).cells;
+      next.textContent=r.next===null?'Max':fmt(r.next);
+      buy.textContent=r.buy?'+'+r.buy:'—';
+      cost.textContent=r.buy?fmt(r.spent):'—';
+    }
+    return result;
+  }
+  function read(){
+    return {amount:budget.value,rows:controls.map(c=>[c.input.value,c.box.checked])};
+  }
+  function fill({amount,rows}){
+    budget.value=amount;
+    controls.forEach((c,i)=>{c.input.value=rows[i][0];c.box.checked=rows[i][1];});
+  }
+  function importData(event){
+    fill({amount:event['snowfall.amount']??0,rows:controls.map(c=>[event['snowfall.levels.'+c.key]??0,false])});
+  }
+  return {draw,read,fill,importData};
+}
+function initEventExtras(panel){
+  const area=add(panel,'details');
+  area.id='event-extras';
+  const heading=add(area,'summary','Boons and event pets');
+  add(area,'p','Enter picks and pet levels already owned. Corrupted mode adds 20% auto mine chance and enables Overflow. Pet averages assume independent rolls at the current level odds.');
+  const table=add(add(area,'div','','scroll'),'table');
+  const header=add(add(table,'thead'),'tr');
+  for(const name of ['Boon or pet','Owned','Per pick or level'])add(header,'th',name);
+  const body=add(table,'tbody');
+  const fields=EventExtras.entries.map(([key,name,max,effects])=>{
+    const row=add(body,'tr');
+    add(row,'td',name);
+    const cell=add(row,'td'),input=add(cell,'input');
+    Object.assign(input,{type:'number',min:0,max,value:0});
+    input.setAttribute('aria-label',name+' owned');
+    if(key!=='boonsOverflow')add(cell,'small',' / '+max);
+    add(row,'td',Object.entries(effects).map(([k,v])=>bonusText(k,v).join(' ')).join(' · '));
+    return {key,row,input};
+  });
+  const result=add(area,'div');
+  function draw(corrupt){
+    const values={};
+    for(const {row,input,key} of fields){
+      row.hidden=!corrupt&&key==='boonsOverflow';
+      values[key]=input.valueAsNumber;
+    }
+    const data=EventExtras.project(values,stats.obelisk_level,corrupt);
+    result.replaceChildren();
+    heading.textContent='Boons and event pets · '+(data?data.picks+' picks · '+data.remaining+' remaining':'Check levels');
+    if(data)for(const pet of data.pets){
+      const detail=pet.level===0?'Locked':pet.level===20?'Max level':
+        'Next level · 1 in '+fmt(pet.odds)+' · Average to level 20 · '+fmt(pet.expected)+' '+pet.trigger;
+      add(result,'p',pet.name+' · '+detail);
+    }
+    return data;
+  }
+  function fill(values){
+    for(const {key,input} of fields)input.value=values[key]??0;
+  }
+  function read(){
+    return Object.fromEntries(fields.map(({key,input})=>[key,input.value]));
+  }
+  return {draw,fill,read};
+}
+function initEventBars(){
+  const panel=add($('event'),'details','','panel');
+  bonusPanel.after(panel);
+  panel.id='event-bars';
+  add(panel,'summary','Refinery bars · Boons · event pets · Snowfall');
+  add(panel,'p','Enter available bars and owned levels. Each material funds the cheapest selected levels first. Gem bars are an event material. Auto Refine unlocks and random Boons add no fixed stats.');
+  const groups=EventBars.names.map(name=>{
+    const group=add(panel,'details');
+    const title=add(group,'summary',name);
+    const input=add(add(add(group,'div','','inputs'),'label',name+' bars '),'input');
+    Object.assign(input,{type:'number',min:0,max:1e15,value:0});
+    const message=add(group,'p');
+    const table=add(add(group,'div','','scroll'),'table');
+    const header=add(add(table,'thead'),'tr');
+    for(const text of ['Plan','Effect per level','Owned','Next','Buy','Cost'])add(header,'th',text);
+    return {group,title,input,message,body:add(table,'tbody')};
+  });
+  const controls=new Map();
+  for(const {bar,key,title} of EventBars.catalog(true)){
+    const row=add(groups[bar].body,'tr');
+    const label=add(add(row,'td'),'label');
+    const box=add(label,'input');box.type='checkbox';label.append(title);
+    const effect=add(row,'td'),cell=add(row,'td'),input=add(cell,'input');
+    Object.assign(input,{type:'number',min:0,value:0});
+    input.setAttribute('aria-label',EventBars.names[bar]+' · '+title+' level');
+    controls.set(key,{row,box,input,effect,cap:add(cell,'small'),cells:[add(row,'td'),add(row,'td'),add(row,'td')]});
+  }
+  const message=add(panel,'p');
+  const extras=initEventExtras(panel),snow=initEventSnow(panel);
+  const output=add(panel,'div','','pair lab-results');
+  output.before(message);
+  output.id='combined-bonuses';
+  function draw(corrupt,levels,buys){
+    const types=EventBars.catalog(corrupt),owned={},selected=new Set();
+    for(const c of controls.values()){
+      c.row.hidden=true;
+      for(const cell of c.cells)cell.textContent='—';
+    }
+    for(const {key,max,stat,amount} of types){
+      const c=controls.get(key);
+      c.row.hidden=false;
+      c.input.max=max;
+      c.cap.textContent=' / '+max;
+      c.effect.textContent=stat?bonusText(stat,amount).join(' '):key==='boon_offering'?'One Boon':'Unlock auto refining';
+      owned[key]=c.input.valueAsNumber;
+      c.box.disabled=owned[key]>=max;
+      if(c.box.checked&&!c.box.disabled)selected.add(key);
+    }
+    const result=EventBars.project(corrupt,groups.map(g=>g.input.validity.valid?g.input.valueAsNumber:NaN),owned,selected,stats.obelisk_level,Farm.train);
+    groups.forEach(({group,title,message},i)=>{
+      group.hidden=i===5&&!corrupt;
+      const data=result?.groups[i];
+      title.textContent=EventBars.names[i]+(data?' · '+data.count+' levels · '+fmt(data.left)+' bars left':'');
+      message.textContent=data?'Max selected · '+fmt(data.toMax)+' bars needed · '+fmt(data.shortfall)+' short':'Check bar counts and owned levels in all groups.';
+      for(const row of data?.picks||[]){
+        const [next,buy,cost]=controls.get(row.key).cells;
+        next.textContent=row.next===null?'Max':fmt(row.next);
+        buy.textContent=row.buy?'+'+row.buy:'—';
+        cost.textContent=row.buy?fmt(row.spent):'—';
+      }
+    });
+    const extra=extras.draw(corrupt);
+    const snowfall=snow.draw(corrupt);
+    const combined=result&&extra&&snowfall&&EventTraining.bonuses(levels,buys,corrupt,result,extra,snowfall);
+    message.textContent=combined?'Training, refinery, Boons, pets and Snowfall · before caps.':'Check all balances and levels to see combined bonuses.';
+    drawBonuses(combined,output);
+  }
+  function read(){
+    return {snow:snow.read(),extras:extras.read(),bars:groups.map(g=>g.input.value),rows:Array.from(controls,([key,c])=>[key,c.input.value,c.box.checked])};
+  }
+  function fill({bars,rows,extras:values,snow:flakes}){
+    if(flakes)snow.fill(flakes);
+    extras.fill(values);
+    groups.forEach((g,i)=>g.input.value=bars[i]);
+    for(const [key,value,checked] of rows){
+      const c=controls.get(key);
+      c.input.value=value;c.box.checked=checked;
+    }
+  }
+  function importData(event){
+    const available=EventBars.catalog(!!event.isCorrupted);
+    const bars=groups.map((_,i)=>event['refinery.bars['+i+']']??0);
+    if(groups.some((_,i)=>(i<5||event.isCorrupted)&&!Number.isSafeInteger(event['refinery.bars['+i+']']))||
+       bars.some(n=>n<0)||available.some(({key,max})=>{
+         const n=event['upgrades.'+key];
+         return !Number.isInteger(n)||n<0||n>max;
+       }))return false;
+    snow.importData(event);
+    fill({extras:event,bars,rows:Array.from(controls.keys(),key=>[key,event['upgrades.'+key]??0,false])});
+    return true;
+  }
+  return {draw,read,fill,importData};
+}
+const eventBars=initEventBars();
+function drawBonuses(data,output=bonusResult){
+  output.replaceChildren();
+  if(!data)return;
+  for(const [name,values] of [['Current',data.before],['After planned levels',data.after]]){
+    const box=add(output,'article','','panel');
+    add(box,'h2',name);
+    for(const key of Object.keys(data.after)){
+      if(data.after[key])metric(box,...bonusText(key,values[key]));
+    }
+  }
+}
+const eventRows=training.map(([key,title,base,growth,max,wave],i)=>{
   const row=add($('nodes'),'tr'),label=add(add(row,'td'),'label');
   const box=add(label,'input');box.type='checkbox';label.append(title);add(row,'td',wave);
+  const perLevel=Object.entries(EventTraining.effects[i]).map(([k,v])=>bonusText(k,v).join(' '));
+  add(label.parentElement,'small',perLevel.join(' · ')+' per level');
   const input=add(add(row,'td'),'input');
   Object.assign(input,{type:'number',min:0,max:10000,value:0});
   input.setAttribute('aria-label',title+' current level');
+  add(input.parentElement,'small');
   return {key,base,growth,max,wave,box,input,next:add(row,'td'),buyCell:add(row,'td'),costCell:add(row,'td')};
 });
-const rivals={juggernaut:'golden_touch',golden_touch:'juggernaut',berserker:'executioner',executioner:'berserker'};
 function eventPlan(){
-  const nodes=eventRows.map(row=>({...row,level:readNumber(row.input,10000)}));
-  for(const n of nodes){
-    const rival=nodes.find(x=>x.key===rivals[n.key]);
-    const capped=n.level>=n.max;
-    n.box.disabled=(n.wave>=26&&!$('corrupted').checked)||capped||!Number.isFinite(val('wave'))||n.wave>val('wave')||!!(rival&&(rival.level||rival.box.checked));
-    if(n.box.disabled)n.box.checked=false;
-    n.enabled=n.box.checked;
-    n.next.textContent=capped?'Max':fmt(Math.round(n.base*n.growth**n.level));
+  waveRewards.draw();
+  trainingNote.textContent=($('corrupted').checked?'Corrupted · Vitality cap 99.':'Normal · Vitality cap 30. Waves 26 and 30 require Corrupted mode.')+
+    ' Enter purchased levels to recalculate connections. '+(stats.obelisk_level==null?'No export. Assuming half-up rounding.':stats.obelisk_level<=25?'Half coins round to even.':'Half coins round up.');
+  const levels=eventRows.map(row=>readNumber(row.input,10000));
+  const selected=eventRows.map(row=>row.box.checked);
+  const price=(row,l)=>EventTraining.price(row,l,stats.obelisk_level);
+  const nodes=eventRows.map((row,i)=>{
+    const {max,unmet}=EventTraining.gate(i,levels,val('wave'),$('corrupted').checked,selected);
+    const level=levels[i],capped=level>=max;
+    row.box.disabled=capped||unmet.length>0;
+    if(row.box.disabled)row.box.checked=false;
+    const hint=row.input.parentElement.querySelector('small');
+    hint.textContent=' / '+max+(capped?'':unmet.length?' · Needs '+unmet.join(' · '):'');
+    row.next.textContent=capped?'Max':fmt(price(row,level));
+    return {...row,max,level,enabled:row.box.checked};
+  });
+  const coins=readNumber($('coins'),1e15),result=Farm.train(nodes,coins,price);
+  const current=nodes.map(n=>n.input.valueAsNumber),planned=result.picks.map(n=>n.buy);
+  const bonuses=EventTraining.bonuses(current,planned,$('corrupted').checked);
+  eventBars.draw($('corrupted').checked,current,planned);
+  drawBonuses(bonuses);
+  if(!bonuses){
+    for(const n of nodes)n.buyCell.textContent=n.costCell.textContent='—';
+    $('plan').textContent='Check levels, caps, exclusive paths and Corrupted mode before planning.';
+    return;
   }
-  const coins=readNumber($('coins'),1e15),result=Farm.train(nodes,coins);
   for(const n of result.picks){
     n.buyCell.textContent=n.buy?'+'+n.buy:'—';n.costCell.textContent=n.buy?fmt(n.spent):'—';
   }
   $('plan').textContent=result.count+' levels · '+fmt(coins-result.left)+' coins used · '+fmt(result.left)+' remaining';
 }
 const manualNote=$('event-note').textContent;
-let manualTraining=null;
+let manualTraining=null,trainingRequest=null;
 new MutationObserver(()=>{
   if(!$('from-save').hidden)return;
+  trainingRequest?.abort();
+  trainingRequest=null;
   $('event-note').textContent=manualNote;
   if(!manualTraining)return;
   $('corrupted').checked=manualTraining.corrupted;
@@ -113,28 +431,36 @@ new MutationObserver(()=>{
     row.input.value=manualTraining.rows[i][0];
     row.box.checked=manualTraining.rows[i][1];
   });
+  eventBars.fill(manualTraining.bars);
+  waveRewards.fill(manualTraining.claims);
   manualTraining=null;
   eventPlan();
 }).observe($('from-save'),{attributes:true,attributeFilter:['hidden']});
 $('from-save').onclick=async()=>{
   if($('from-save').hidden)return;
   try{
-    const reply=await fetch('/api/save?source=phone');
+    trainingRequest?.abort();
+    const request=trainingRequest=new AbortController();
+    const reply=await fetch('/api/save?source=phone',{signal:request.signal,cache:'no-store'});
     if(!reply.ok)throw Error();
     const data=await reply.json();
-    if($('from-save').hidden)return;
+    if($('from-save').hidden||request.signal.aborted)return;
     const event=Object.fromEntries(data.rows.filter(r=>r[0]==='event_new.data').map(([,k,v])=>[k,Number(v)]));
     if(!Number.isFinite(event.gold)||!Number.isFinite(event.highestWave)||
        !eventRows.every(r=>Number.isInteger(event['training.'+r.key])))throw Error();
-    manualTraining??={corrupted:$('corrupted').checked,coins:$('coins').value,wave:$('wave').value,
+    manualTraining??={bars:eventBars.read(),claims:waveRewards.read(),corrupted:$('corrupted').checked,coins:$('coins').value,wave:$('wave').value,
       rows:eventRows.map(row=>[row.input.value,row.box.checked])};
     for(const n of eventRows){n.input.value=event['training.'+n.key];n.box.checked=false;}
+    const importedBars=eventBars.importData(event);
+    if(!importedBars)eventBars.fill(manualTraining.bars);
+    waveRewards.fill(EventRewards.counters(event));
     $('corrupted').checked=!!event.isCorrupted;
     $('coins').value=event.gold;$('wave').value=event.highestWave;
     $('event-note').textContent='Mounted save · '+new Date(data.modified*1000).toLocaleString()+
-      (event.isCorrupted?' · Corrupted event. Only normal caps are modeled.':'');
+      (event.isCorrupted?' · Corrupted event.':'')+
+      (importedBars?' · Refinery, Boons, pets and Snowfall imported. Missing Boon, pet and snow values count as zero.':' · Refinery data incomplete. Using manual refinery, Boon, pet and Snowfall values.');
     eventPlan();
-  }catch{if(!$('from-save').hidden)$('event-note').textContent='No compatible Christmas training save on Z:. Manual values kept.';}
+  }catch(error){if(error.name!=='AbortError'&&!$('from-save').hidden)$('event-note').textContent='No compatible Christmas training save on Z:. Manual values kept.';}
 };
 function render(){
   const h=$('scenario').hidden?1:val('hours');
@@ -190,7 +516,7 @@ function render(){
       link.href='#recharge';link.id='recharge-link';
     }
     const fish=clear('fishing'),stars=val('floors')*h*Math.min(1,s.star_spawn_rate/50);
-    metric(fish,'Base fishing ticks',fmt(h*3600*s.game_speed_multi*60/s.fishing_tick_speed));
+    metric(fish,'Base fishing ticks',fmt(Models.fishingTicks(s,h*3600).base));
     metric(fish,'Star spawns',fmt(stars));metric(fish,'Super Star spawns',fmt(stars*Math.min(1,s.super_star_spawn_multi/100)));
     const craft=clear('craft'),avg=Farm.craft(s)*val('card-mult'),paid=Math.floor(val('ore')/val('cost'));
     metric(craft,'Expected bars per craft',fmt(avg));metric(craft,'Paid crafts',fmt(paid));

@@ -1,21 +1,102 @@
 'use strict';
-const progressPages={smithing:'Bar crafting',prestige:'Prestige',regular:'Upgrades',gemshop:'Gem shop',relicplan:'Relics & idols',infernal:'Infernal cards'};
+const progressPages={skins:'Miner skins',meters:'Chest meters',descent:'Floor progress',smithing:'Bar crafting',prestige:'Prestige',artifacts:'Artifacts',regular:'Upgrades',gemshop:'Gem shop',relicplan:'Relics & idols',infernal:'Infernal cards'};
 const progressInputs={
+  skins:[['Miner skins owned',0],['Target total (0 = next bonus)',0],['Ordinary relic chests',100]],
+  meters:[['Item fills this run',0],['Item meter',0],['Lifetime relic fills',0],['Relic meter',0],
+    ['Measured meter gain / hour',0],['Forecast hours',1],['Eligible damage / hit (0 = measured)',0],
+    ['Hits per real hour',3600],['Target fills per meter',5,1]],
+  descent:[['Highest floor (0 = current)',0],['Target floor (0 = world cap)',0],['Clears credited',0],
+    ['Clears per real hour',1000],['Time budget (h)',1],['Tutorial active (0 or 1)',0]],
   smithing:[['Ore available',10000],['Bars owned',0],['Target bars',100000],['Card multiplier',1,1],['Ore per hour',0]],
+  artifacts:[['Prestige points',0],['Keep in reserve',0],
+    ...Progression.artifacts.flatMap(t=>t.map(([name])=>[name,-1,-1]))],
   regular:[['Mining level',1,1],['World reached',1,1]],
   prestige:[['Mining level',1,1],['XP since prestige',0],['Target level',20,1],['Measured XP / hour',0]],
-  gemshop:[['Gems available',0],['Keep in reserve',0]],
-  relicplan:[['Relic chests earned',0],['Meter progress',0],['Meter gain / hour',0],['Tier 1 levels above first',0],
+  gemshop:[['Gems available',0],['Keep in reserve',0],['Net gems / hour',0],
+    ...Progression.gemOrder.map(i=>[Progression.gemUpgrades[i][0]+' (+levels)',0])],
+  relicplan:[['Relic chests earned',0],['Meter progress',0],['Meter gain / hour',0],
     ...['Common','Rare','Epic','Legendary','Mythic','Divine'].map(name=>[name+' crafts',0])],
-  infernal:Progression.categories.map(name=>[name,0])
+  infernal:[...Progression.categories.map(name=>[name,0]),['Unlock Drone Infernal Cards (0 / 1, -1 unknown)',-1,-1]]
 };
-const importPages=new Set(['chests','vip','recharge','items','petquests','statues',...Object.keys(worldPages),...Object.keys(obeliskPages),'stickers','gifts','golden','arch',...Object.keys(arcanaPages),...Object.keys(digPages),...Object.keys(resourcePages),...Object.keys(progressPages),'cardbook','rolls','docks','power','grades','relicbook','challenges','starlevels','fishboard','telescope','tackle','skills','contracts','workshop']);
+function initArtifacts(controls){
+  const pane=controls.parentElement;
+  pane.querySelector('p').textContent='Enter current levels in any tier. Use 0 for missing and -1 for unknown. Caps come from the game export. No points are spent.';
+  const labels=Array.from(controls.children).slice(2);
+  for(const [i,tier] of Progression.artifacts.entries()){
+    const section=add(pane,'details');
+    section.open=i===0;
+    add(section,'summary','Tier '+(i+1)+' · '+tier.length+' artifacts');
+    const group=add(section,'div','','inputs');
+    group.append(...labels.splice(0,tier.length));
+    const zero=add(section,'button','Set unknown levels to 0');
+    zero.type='button';
+    zero.onclick=()=>{
+      for(const field of group.querySelectorAll('input')){
+        if(field.valueAsNumber===-1)field.value=0;
+      }
+      render();
+    };
+  }
+}
+function drawArtifacts(values,s,{card,n}){
+  const [balance,reserve,...levels]=values;
+  const plan=Progression.artifactPlan(s,levels,balance,reserve);
+  if(plan.error)return card('Check artifacts',plan.error,[]);
+  const pp=x=>x===null?'Incomplete':x.toLocaleString('en-US')+' PP';
+  const unknown=plan.tiers.reduce((sum,t)=>sum+t.unknown,0);
+  const overview=card('Prestige point budget','Full cost assumes access to each tier, one new artifact per summon and unchanged caps. Enter every level to calculate a complete budget.',[
+    ['Spendable',pp(plan.spend)],['Known artifacts',n(25-unknown)+' / 25'],
+    ['Max known owned artifacts',pp(plan.upgrade)],['Summon and max all tiers',pp(plan.total)],
+    ['Needed including reserve',pp(plan.shortage)]]);
+  add(overview,'a','Estimate your next prestige').href='#prestige';
+  const future=card('Budget for the next cap increase','Extra PP after reaching all current caps. A general +1 raises 25 caps. A Tier 4-only +1 raises five. These are separate scenarios.',[
+    ['Current general bonus','+'+s.artifact_cap_increase],['Current Tier 4 bonus','+'+s.artifact_tier4_cap_increase],
+    ...plan.tiers.map((t,i)=>['Tier '+(i+1)+' · one more level each',pp(t.raise)]),
+    ['General +1 · all tiers',pp(plan.raise)],['Tier 4-only +1',pp(plan.tiers[3].raise)]]);
+  add(future,'a','Check statue progress').href='#statues';
+  if(plan.steps.length)card('Cheapest next levels','One next level per owned artifact. Each price is compared with the same spendable balance.',plan.steps.slice(0,6).map(r=>[
+    'T'+r.tier+' · '+r.name,pp(r.cost)+(r.cost>plan.spend?' · Short '+pp(r.cost-plan.spend):' · Covered')]));
+  for(const [i,t] of plan.tiers.entries()){
+    card('Tier '+(i+1)+' · '+t.owned+' owned'+(t.unknown?' · '+t.unknown+' unknown':''),
+      'Each discovery doubles the next summon price in this tier. Upgrade prices depend on the artifact level. The shown bonus is the individual contribution.',[
+        ['Next summon',t.unknown?'Incomplete':t.next===null?'All owned':pp(t.next)],
+        ['Remaining summons',pp(t.summons)],['Max known owned',pp(t.upgrade)],['Full tier',pp(t.total)],
+        ...t.rows.map(r=>{
+          const effect=l=>(r.step>0?'+':'')+n(l*r.step)+r.unit;
+          const name=r.name+' · '+(r.level<0?'?':r.level)+' / '+r.cap;
+          if(r.level===-1)return [name,'Per level '+effect(1)];
+          if(!r.level)return [name,'Summon first · '+effect(1)];
+          if(r.level===r.cap)return [name,effect(r.level)+' · Max'];
+          return [name,effect(r.level)+' → '+effect(r.level+1)+' · Next '+pp(r.next)+' · To cap '+pp(r.cost)+' · Can buy '+r.affordable];
+        })
+      ]);
+  }
+}
+const gemSelects=Progression.gemUnlocks.map((_,i)=>'gem-unlock-'+i);
+function initGemPlan(controls){
+  const pane=controls.parentElement;
+  pane.querySelector('p').textContent='Enter additional levels for one shared budget. Net income is optional. No purchases are made.';
+  const group=add(pane,'details');
+  add(group,'summary','One-time unlocks · ownership and planned purchases');
+  add(group,'p','The game export omits ownership. Choose Plan to include a missing unlock in the budget.');
+  const fields=add(group,'div','','inputs');
+  Progression.gemUnlocks.forEach(([name,price],i)=>{
+    const select=add(add(fields,'label',name+' · '+price+' gems '),'select');
+    select.id=gemSelects[i];
+    for(const choice of ['Unknown','Owned','Missing','Plan'])select.add(new Option(choice,choice.toLowerCase()));
+  });
+}
+const importPages=new Set(['idolbook','chests','vip','recharge','items','petquests','statues',...Object.keys(worldPages),...Object.keys(obeliskPages),'stickers','gifts','golden','arch',...Object.keys(arcanaPages),...Object.keys(digPages),...Object.keys(resourcePages),...Object.keys(progressPages),'cardbook','rolls','docks','fleet','power','grades','relicbook','challenges','starlevels','fishboard','telescope','tackle','skills','contracts','workshop']);
 function inventoryCost(total,stock,n){
   if(stock==null)return n(total);
   return n(total)+(stock>=total?' · Covered':' · Short '+n(total-stock));
 }
 const progressFields=id=>Array.from(document.querySelectorAll('#'+id+' input'));
 let loadedFish=false,progressInventory=null;
+function cardUnlockInputs(){
+  return {generator:progressFields('idolbook')[19].valueAsNumber,
+    coalGate:progressFields('infernal')[Progression.categories.length].valueAsNumber};
+}
 function loadProgressDefaults(stats){
   if(loadedFish)return;
   loadedFish=true;
@@ -34,7 +115,7 @@ function connectProgress(){
   const button=$('progress-import'),status=$('progress-status');
   let saved=null,controller=null;
   const all=()=>[...importPages].flatMap(progressFields);
-  const picks=['chest-item','petquests-pick','statues-pick','research-zone','research-double','research-world','bh-slot-0','bh-slot-1','bh-slot-2','stickers-pick',...Object.keys(arcanaPages).map(id=>id+'-pick'),'digshop-pick','veins-pick','tributes-pick','coalshop-pick','gild-card','roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
+  const picks=[...gemSelects,'fleet-pick','chest-item','petquests-pick','statues-pick','research-zone','research-double','research-world','bh-slot-0','bh-slot-1','bh-slot-2','stickers-pick',...Object.keys(arcanaPages).map(id=>id+'-pick'),'digshop-pick','veins-pick','tributes-pick','coalshop-pick','gild-card','roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
   function fillGrade(){
     const i=Number($('grade-suit').value),inputs=progressFields('grades');
     inputs[4].value=progressInventory?.cardLevels.Drone[i]??0;
@@ -129,14 +210,21 @@ function connectProgress(){
         skins.length?Number(skins.includes(0)):null,skins.length?Number(skins.includes(1)):null]);
       fill('golden',[v.inventory.goldenGifts]);
       fill('generator',[v.inventory.generator,null,v.inventory.fuelStock,v.inventory.coal,v.gems]);
+      fill('refuels',[v.inventory.generator??1,v.inventory.coal??0,v.inventory.fuelStock??0,v.gems,null,
+        v.inventory.coalElapsed??0,null,...v.inventory.fuel.map(t=>t??0)]);
       fill('coalshop',[v.inventory.generator,v.inventory.coal,v.inventory.coalLevels[Number($('coalshop-pick').value)]]);
       setTributeFields(true);
       function fill(id,items){
         const inputs=progressFields(id);
         items.forEach((value,i)=>{if(value!=null)inputs[i].value=value;});
       }
+      fill('descent',[v.inventory.unlockedFloor??0,null,v.inventory.floorProgress??0]);
       fill('prestige',[v.level,v.xp,Math.min(stats.xp_level_cap??v.level+1,v.level+1)]);
       fill('gemshop',[v.gems]);
+      v.inventory.gemUnlocks.forEach((value,i)=>{
+        const select=$(gemSelects[i]);
+        select.value=value===1?'owned':value===0?(select.value==='plan'?'plan':'missing'):'unknown';
+      });
       fill('skills',[v.inventory.skills]);
       fill('relicbook',[v.inventory.challenge,v.inventory.skinCount,v.inventory.arcana.chests[0],null,
         v.inventory.arcana.chests[1],v.inventory.arcana.chests[2]]);
@@ -146,10 +234,18 @@ function connectProgress(){
       }
       fill('contracts',[v.inventory.contracts]);
       fill('fishboard',v.inventory.tokens);
+      fill('fleet',[null,null,null,null,...v.inventory.fish.map(n=>n??0)]);
       fill('regular',[v.level]);
-      fill('relicplan',[v.earned,v.meter,null,v.upgrades,...v.crafts]);
+      fill('idolbook',[arch.ascension,arch.level,v.inventory.arcana.exchange[14],null,v.inventory.arcana.lucky,
+        ...v.crafts.flatMap((crafts,i)=>[crafts,arch.fragments[i]]),
+        v.inventory.challenge,v.inventory.itemsUsed,v.inventory.generator,
+        ...[['Bar',45],['Star',13],['Star',16],['Vein',15],['Misc',21],['Drone',7]].map(([key,i])=>v.inventory.cardLevels[key][i])]);
+      fill('artifacts',[v.inventory.pp,null,...v.inventory.artifacts.map(level=>level??-1)]);
+      fill('skins',[v.inventory.skinCount]);
+      fill('meters',[v.itemEarned??0,v.itemMeter??0,v.earned,v.meter]);
+      fill('relicplan',[v.earned,v.meter,null,...v.crafts]);
       fill('cardbook',[v.inventory.pack35,v.inventory.cardLevels.Bar[45]]);
-      fill('infernal',v.counts);
+      fill('infernal',[...v.counts,v.inventory.coalGate??-1]);
       status.textContent='Imported '+new Date(data.modified*1000).toLocaleString()+' · Rates and reserves remain manual.';
       render();
     }catch{
@@ -159,6 +255,89 @@ function connectProgress(){
 }
 function drawProgress(id,values,s,{card,n,pct,eta}){
   const P=Progression;
+  if(id==='skins'){
+    const [owned,target,chests]=values;
+    const plan=Catalog.skinPlan(owned,target,chests);
+    if(!plan)return card('Check skin totals','Use whole counts and a target at least as high as your current total, or 0 for the next bonus.',[]);
+    const {rows,goal,next,now,then,gained,extra}=plan;
+    const overview=card(next?'Next bonus at '+next.count+' skins':'All skin bonuses reached',
+      'The export omits the miner skin count. Enter the total from the skin menu. Existing bonuses are already included in exported stats.',[
+        ['Active milestones',Math.min(owned,rows.length)+' / '+rows.length],
+        ['Next bonus',next?.effect??'None'],['Skins to target',goal-owned],['New bonuses',gained.length]]);
+    add(overview,'a','Check Gem Bomb yield').href='#recharge';
+    const odds=x=>x===1||x>.99995?'>99.99%':(x*100).toFixed(2)+'%';
+    const relic=card('Mythic rolls in '+n(chests)+' chests',
+      'Each of the first seven skins moves 0.01 percentage points from Legendary to Mythic. Uses ordinary roll weights even where menu odds differ.',[
+        ['Chance per chest',odds(now.p)+' to '+odds(then.p)],
+        ['At least one',odds(now.any)+' to '+odds(then.any)],
+        ['Expected Mythics now',now.expected],['At target',then.expected],['Extra expected',extra]]);
+    add(relic,'a','Inspect the relic pool').href='#relicbook';
+    for(const [name,list] of [['New at target',gained],['Beyond target',rows.filter(r=>r.count>goal)],
+      ['Already reached',rows.filter(r=>!r.left)]]){
+      if(list.length)card(name,'',list.map(r=>[r.count+(r.left?' (+'+r.left+')':''),r.effect]));
+    }
+    return;
+  }
+  if(id==='meters'){
+    const plan=P.chestMeters(s,...values);
+    if(!plan)return card('Check chest inputs','Use whole counts up to 6,000, nonnegative readings and a valid chest meter multiplier.',[]);
+    const time=t=>t===null?'Outside numeric range':t===Infinity?'Enter a rate':
+      t>=3600*1e6?n(t/3600)+' h':eta(Math.ceil(t));
+    const [itemCount,itemProgress,relicCount,relicProgress,,hours,,,target]=values;
+    const mode=plan.perHit?'Fixed damage per hit':'Measured meter gain';
+    const shared=card(mode,plan.perHit?'Uses eligible damage before the meter multiplier. Each hit can fill each meter once. Assumes identical hits and immediate collection.':'Enter a measured gain per hour including boosts. Smooth flow ignores overfill, so this is an optimistic estimate.',[
+      ['Exported meter multiplier',n(plan.multi)+'×'],['Meter per real hour',plan.rate],
+      ['Double reward chance',pct(plan.double)],['Forecast duration',n(hours)+' h']]);
+    if(plan.perHit)metric(shared,'Meter per hit',n(plan.perHit));
+    add(shared,'p','Assumes active meters with no freeze or prestige. A double reward counts as one fill.');
+    for(const [name,row,earned,progress,link] of [
+      ['Item',plan.item,itemCount,itemProgress,'chests'],['Relic',plan.relic,relicCount,relicProgress,'relicbook']
+    ]){
+      const panel=card(name+' chest meter',name==='Item'?'Count fills this run.':'Count lifetime fills.',[
+        ['Prior fills',earned],['Next threshold',row.next],['Current progress',pct(progress/row.next)],
+        ['Meter missing',row.left],['Eligible damage missing',row.left/plan.multi],
+        ...(plan.perHit?[['Hits needed',row.first]]:[]),
+        ['Next fill',time(row.firstSeconds)],['Time for '+n(target)+' fills',time(row.atGoal)],
+        ['Fills in forecast',row.fills],['Expected chests',row.expected],
+        ...(plan.perHit?[['Meter lost to overfill',row.waste]]:[]),
+        ['End progress',pct(row.balance/row.following)]]);
+      bar(panel,Math.min(1,row.balance/row.following));
+      add(panel,'a','Check '+name.toLowerCase()+' chest rewards').href='#'+link;
+    }
+    return;
+  }
+  if(id==='descent'){
+    const [highest,target,progress,,hours,tutorial]=values;
+    const plan=Models.descent(s,...values);
+    if(!plan)return card('Check floor progress','Use whole floors within the unlocked world, a target from the start through 132, whole progress and tutorial mode 0 or 1. Check the floor multiplier and world in your export.',[]);
+    const {start,goal,cap,blocked,steps,total,reached,seconds,needed}=plan;
+    const finish=t=>t===Infinity?'No clears':eta(Math.ceil(t));
+    const startNote=highest?'The entered highest floor determines each requirement.':'Assumes the current export floor is the highest unlocked. Change it if you are farming earlier floors.';
+    const overview=card('Floor '+start+' → '+goal,startNote,[
+      ['Current in export',s.current_floor??'Unknown'],['World '+s.worlds_unlocked+' cap',cap],
+      ['Requirement factor',pct(s.floor_clear_requirement_multi)],
+      ['Clears to goal',total],['Time at entered rate',finish(seconds)],
+      ['Floor after '+n(hours)+' h',reached],['Clears / h needed by then',needed===Infinity?'No time available':n(needed)]]);
+    if(blocked)add(overview,'p','Target '+target+' requires a later world. Estimates stop at '+cap+'.');
+    if(start===cap)add(overview,'p',cap===132?'Final floor reached.':'Unlock the next world to continue.');
+    else if(s.current_floor!==start)add(overview,'p','Only clears on the highest unlocked floor advance it. The estimate assumes you move there and follow each unlock.');
+    if(!steps.length)return;
+    const next=steps[0];
+    const panel=card('Next unlock · '+(start+1),'Uses credited clears per real hour, including any speed boosts. Excess progress does not carry over.',[
+      ['Clears required',next.required],['Already credited',progress],['Still needed',next.left],['Time remaining',finish(next.seconds)]]);
+    bar(panel,next.required?Math.min(1,progress/next.required):1);
+    if(next.credited>=next.required)add(panel,'p','Threshold met. Check that the progress belongs to this floor.');
+    if(tutorial)add(panel,'p','Tutorial requirement applied throughout this scenario. Recalculate after finishing the tutorial.');
+    const table=add(add($(id+'-results'),'div','','scroll'),'table');
+    const header=add(add(table,'thead'),'tr');
+    for(const title of ['Unlock','Base','Clears left','Total','Time from start'])add(header,'th',title);
+    const body=add(table,'tbody');
+    for(const step of steps){
+      const row=add(body,'tr');
+      for(const value of [step.floor+1,step.base,n(step.left),n(step.total),finish(step.seconds)])add(row,'td',value);
+    }
+    return;
+  }
   if(id==='smithing'){
     const [ore,bars,target,mult,rate]=values;
     const index=Number($('bar-material').value),name=P.materials[index];
@@ -184,6 +363,7 @@ function drawProgress(id,values,s,{card,n,pct,eta}){
     }
     return;
   }
+  if(id==='artifacts')return drawArtifacts(values,s,{card,n});
   if(id==='prestige'){
     const [level,xp,goal,rate]=values,cap=s.xp_level_cap;
     if(!Number.isInteger(level)||!Number.isInteger(goal)||level>cap||goal<level||goal>cap||goal>1000){
@@ -195,8 +375,9 @@ function drawProgress(id,values,s,{card,n,pct,eta}){
     const mismatch=xp<threshold(level)||(level<cap&&xp>=threshold(level+1));
     card('Mining XP',mismatch?'XP does not match the entered level. Use total XP for this prestige.':'XP thresholds accumulate rounded level costs.',
       [['Level cap',cap],['XP at current level',threshold(level)],['Next threshold',level===cap?'Cap reached':threshold(level+1)],['Target threshold',threshold(goal)],['XP remaining',delta],['Time to target',rate>0?eta(delta/rate*3600):'Enter XP / hour']]);
-    card('Prestige now or later','Requires level 20. Each level above 200 adds another 5% to the base multiplier.',
+    const prestigePanel=card('Prestige now or later','Requires level 20. Each level above 200 adds another 5% to the base multiplier.',
       [['Now',pp(level)],['At target',pp(goal)],['Additional points',pp(goal)-pp(level)],['Extra points / h of waiting',rate>0&&delta>0?(pp(goal)-pp(level))*rate/delta:'—']]);
+    add(prestigePanel,'a','Plan artifact costs').href='#artifacts';
     const milestones=[level+1,level+5,level+10,20,100,200,201,goal,cap];
     card('Milestones','Total XP required · prestige points at current multiplier',
       [...new Set(milestones)].filter(x=>x>=level&&x<=cap).sort((a,b)=>a-b).map(x=>['Level '+x,n(threshold(x))+' · '+n(pp(x))+' PP']));
@@ -244,34 +425,56 @@ function drawProgress(id,values,s,{card,n,pct,eta}){
     }
   }
   if(id==='gemshop'){
-    const [balance,reserve]=values,spend=Math.max(0,balance-reserve);
-    const shop=P.gemShop(s);
-    const total=shop.reduce((v,row)=>v+row.cost,0);
-    card('Gem budget','Each row below uses the same budget independently. No purchases are made.',
-      [['Spendable',spend],['All remaining levels',total],['Missing after reserve',Math.max(0,total-spend)],['Balance after maxing',balance>=total?balance-total:'Insufficient gems']]);
-    for(const {id,name,level,price,left,cap,cost} of shop){
-      const qty=Math.min(left,Math.floor(spend/price)),after=level+qty;
+    const [balance,reserve,rate,...qty]=values;
+    const status=gemSelects.map(id=>$(id).value);
+    const plan=P.gemPlan(s,balance,reserve,qty,status);
+    if(plan.error)return card('Check Gem shop',plan.error,[]);
+    const {spend,upgradeCost,unlockCost,total,all,remaining,shortage,balanceAfter,rows}=plan;
+    const wait=missing=>!missing?'Ready':rate>0?eta(Math.ceil(missing/rate*3600)):'Enter net income';
+    const gap=Math.max(0,all+unlockCost+reserve-balance);
+    card('Shared budget · '+(shortage?'Short '+n(shortage):'Covered'),'Includes all requested levels, selected unlocks and your reserve. Time assumes constant net gem income.',[
+      ['Spendable now',spend],['Planned upgrades',upgradeCost],['Planned unlocks',unlockCost],
+      ['Total purchases',total],['Balance after purchases',balanceAfter<0?'Insufficient gems':balanceAfter],
+      ['Reserve',reserve],['Still needed',shortage],['Time to afford plan',wait(shortage)],['Unallocated after reserve',remaining]]);
+    card('Max all six upgrades','Includes selected one-time unlocks only. The chest meter base cap rises from 2 to 5 in World 2.',[
+      ['Exported cap increase',s.gem_upgrade_cap_increase],['All remaining upgrade levels',all],
+      ['Total with selected unlocks',all+unlockCost],['Missing including reserve',gap],['Time to afford all',wait(gap)]]);
+    const labels={unknown:'Unknown',owned:'Owned',missing:'Missing',plan:'Planned'};
+    const unlocks=card('One-time unlocks','Use the ownership menu above to include an unlock. Only entries marked Planned count toward costs.',
+      P.gemUnlocks.map(([name,price,effect],i)=>[name+' · '+effect,labels[status[i]]+' · '+n(price)+' gems']));
+    add(unlocks,'a','Compare bomb refills').href='#recharge';
+    for(const {id,name,level,price,left,cost,cap,add:count,after,extra} of rows){
       const effect=l=>[n(1+l*.2)+'×',n(5**l)+'×',n(l+1)+' rolls',n(1+l)+'×',n(1+l*.2)+'× / +'+n(l*10)+' capacity','+'+l+' slots'][id];
-      card(name+' · '+level+' / '+cap,left?'Isolated upgrade effect, before other bonuses.':'At cap.',
-        [['Gems / level',price],['To max',cost],['Affordable levels',qty],['Current effect',effect(level)],['After purchase',effect(after)]]);
+      card(name+' · '+level+' / '+cap,left?'Isolated upgrade effect. Extra levels use the unallocated budget independently.':'At cap.',
+        [['Gems / level',price],['To max from now',cost],['Planned levels',count],['Planned cost',price*count],
+         ['Current effect',effect(level)],['At level '+after,effect(after)],['Extra levels affordable',extra]]);
     }
   }
   if(id==='relicplan'){
-    const [earned,meter,rate,upgrades,...crafts]=values;
-    if(![earned,upgrades,...crafts].every(Number.isSafeInteger)||earned>6000){
+    const [earned,meter,rate,...crafts]=values;
+    if(![earned,...crafts].every(Number.isSafeInteger)||earned>6000){
       card('Check inputs','Use whole counts and at most 6,000 earned chests.',[]);return;
     }
     const req=P.relicRequirement(earned),left=Math.max(0,req-meter);
     const meterPanel=card('Relic chest meter','Use your measured meter gain per real hour, including current multipliers.',
       [['Required',req],['Filled',pct(meter/req)],['Remaining',left],['Time to next',rate>0?eta(left/rate*3600):'Enter meter rate'],['Following threshold',P.relicRequirement(earned+1)]]);
+    add(add(meterPanel,'p'),'a','Forecast both chest meters').href='#meters';
     add(meterPanel,'a','Check relic odds and unlocks').href='#relicbook';
-    card('Tier 1 artifacts','Sum each owned artifact’s levels beyond its first level. This cost grows by one with each further upgrade.',
-      [['Next level',10+upgrades],['Next 5 levels',5*(10+upgrades)+10],['Next 10 levels',10*(10+upgrades)+45]]);
-    card('Idol summons','Enter prior crafts per rarity. These are raw price factors before any UI rounding. Each is capped at 999.',
-      crafts.map((count,i)=>[progressInputs.relicplan[i+4][0].replace(' crafts',''),n(P.idolCost(count,i))]));
+    add(add(meterPanel,'p'),'a','Plan artifact upgrades').href='#artifacts';
+    const idolPanel=card('Idol summons','Enter prior paid summons per rarity. Each price is capped at 999 fragments.',
+      crafts.map((count,i)=>[progressInputs.relicplan[i+3][0].replace(' crafts',''),n(P.idolCost(count,i))]));
+    const plan=add(idolPanel,'button','Use these counts in Idol effects');
+    plan.onclick=()=>{
+      const inputs=progressFields('idolbook');
+      crafts.forEach((value,i)=>inputs[5+i*2].value=value);
+      location.hash='idolbook';
+    };
   }
   if(id==='infernal'){
     const caps=P.cardCaps;
+    const inputs=cardUnlockInputs();
+    values=values.slice(0,caps.length);
+    if(![-1,0,1].includes(inputs.coalGate)){card('Coal upgrade 11','Use 0 for locked, 1 for unlocked or -1 if unknown.',[]);return;}
     if(values.some((v,i)=>v>caps[i])){
       card('Check counts','Entered counts exceed the available cards.',caps.map((cap,i)=>[P.categories[i],cap]));return;
     }
@@ -282,10 +485,13 @@ function drawProgress(id,values,s,{card,n,pct,eta}){
       ['Polychrome',s.skill_tree_nodes_array?.[39]>=1?'Unlocked':'Locked'],
       ['Infernal count',values.reduce((sum,c)=>sum+c,0)+' / '+caps.reduce((sum,c)=>sum+c,0)]]);
 
-    const available=P.categories.map(key=>P.gate(s,key,progressInventory)[0]);
+    const gates=P.categories.map(key=>P.gate(s,key,inputs));
+    const available=gates.map(([ok])=>ok);
+    card('Category requirements','Enter generator level under Idol effects. Use -1 for unknown levels. The coal upgrade level is separate from the Drone card count.',
+      gates.map(([ok,rule],i)=>[P.categories[i],(ok===null?'Unknown':ok?'Met':'Locked')+' · '+rule]));
     card('Infernal scaling · '+values.reduce((a,b)=>a+b,0)+' cards','Enter card counts at level 4 or higher. Fish and legendary fish start from the export. Remaining counts default to zero.',
       factors.map(({name,value},i)=>[name,n(value)+'×'+(available[i]?'':available[i]===null?' · Check unlock':' · Locked')]));
-    card('One more card','Relative scaling gain in the same category, assuming it is unlocked. Check coal upgrade 11 for drones and active idols for archaeology and misc.',
-      factors.map(({name,gain},i)=>[name,values[i]>=caps[i]?'Max':pct(gain)]));
+    card('One more card','Relative scaling gain in the same category, assuming it is unlocked. General card gates also apply.',
+      factors.map(({name,gain},i)=>[name,values[i]>=caps[i]?'Max':available[i]===null?'Check unlock':!available[i]?'Locked':pct(gain)]));
   }
 }

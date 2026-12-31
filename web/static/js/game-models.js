@@ -16,6 +16,34 @@ const Models = (() => {
     if(level<=25)return x-floor===.5?floor+(floor%2):Math.round(x);
     return Math.floor(x+.5);
   }
+  // funReturnClearsToProgress uses screensUnlocked for both the tier
+  // and the level argument. funIncreaseScreenCap resets excess progress.
+  function descent(s,highest,target,progress,rate,hours,tutorial){
+    const world=s.worlds_unlocked,multi=s.floor_clear_requirement_multi;
+    const cap=[0,42,72,102,132][world];
+    if(!Number.isInteger(world)||!cap||!(multi>0)||!Number.isFinite(multi)||
+        !Number.isInteger(s.obelisk_level)||s.obelisk_level<0||
+        ![highest,target,progress].every(Number.isSafeInteger)||
+        ![0,1].includes(tutorial)||![rate,hours].every(v=>Number.isFinite(v)&&v>=0)||
+        !Number.isSafeInteger(Math.floor(rate*hours))||progress<0)return null;
+    const start=highest||s.current_floor,end=target||cap;
+    if(!Number.isInteger(start)||start<1||start>cap||end<start||end>132)return null;
+    const goal=Math.min(end,cap),steps=[];
+    let total=0,reached=start;
+    for(let floor=start;floor<goal;floor++){
+      const base=tutorial?3:floor>=103?105:floor>=73?35:floor>=43?15:5;
+      const required=gameRound(floor*base*multi,s.obelisk_level);
+      if(!Number.isSafeInteger(required)||required<0)return null;
+      const credited=floor===start?progress:0;
+      const left=Math.max(0,required-credited);
+      total+=left;
+      if(!Number.isSafeInteger(total))return null;
+      if(total<=Math.floor(rate*hours))reached=floor+1;
+      steps.push({floor,base,required,credited,left,total,seconds:timeTo(total,rate)*3600});
+    }
+    return {start,goal,cap,blocked:end>cap,total,steps,reached,
+      seconds:timeTo(total,rate)*3600,needed:timeTo(total,hours)};
+  }
   function floors(s,count){
     const rows=variants(s,'floor',count,['rainbow','galactic','prismatic']);
     return {gold:count*prob(s.golden_floor_chance),rows,
@@ -44,6 +72,44 @@ const Models = (() => {
       damage*=value(tier+'crit_damage');
     }
     return {hit:hit+remaining*gameRound(damage,s.obelisk_level),chain,omega:remaining};
+  }
+  // funClickRock rolls triple drone damage before the pickaxe crit chain.
+  // A contact is a successful hit on one rock, not an attack animation.
+  function rockHits(s,hp,boost,contacts){
+    const tiers=['','super_','ultra_','omega_'];
+    if(![hp,boost,contacts,s.pickaxe_damage,s.drone_damage_percent,s.drone_triple_damage_chance,
+      s.pickaxe_attack_speed_per_second,s.game_speed_multi,s.obelisk_level,
+      ...tiers.flatMap(t=>['chance','damage'].map(k=>s['pickaxe_'+t+'crit_'+k]))]
+      .every(x=>Number.isFinite(x)&&x>=0)||hp<1)return null;
+    const base=s.pickaxe_damage*(1+boost/100),triple=prob(s.drone_triple_damage_chance);
+    function profile(start,branches,rate){
+      const rolls=[];
+      function record(damage,p){
+        if(p>0)rolls.push({damage:gameRound(damage,s.obelisk_level),p});
+      }
+      for(const [mult,weight] of branches){
+        let damage=start*mult,left=weight;
+        for(const t of tiers){
+          const chance=prob(s['pickaxe_'+t+'crit_chance']);
+          record(damage,left*(1-chance));
+          left*=chance;
+          damage*=s['pickaxe_'+t+'crit_damage'];
+        }
+        record(damage,left);
+      }
+      const sum=f=>rolls.reduce((total,row)=>total+row.p*f(row.damage),0);
+      const mean=sum(d=>d),waste=sum(d=>Math.max(0,d-hp));
+      const one=sum(d=>Number(d>=hp));
+      const two=sum(d=>d>=hp?1:sum(e=>Number(d+e>=hp)));
+      const low=Math.min(...rolls.map(r=>r.damage)),high=Math.max(...rolls.map(r=>r.damage));
+      return {mean,waste,one:Math.min(1,one),two:Math.min(1,two),low,high,rate,dps:rate*mean,
+        fastest:high?Math.ceil(hp/high):Infinity,slowest:low?Math.ceil(hp/low):Infinity};
+    }
+    const pick=profile(base,[[1,1]],s.pickaxe_attack_speed_per_second*s.game_speed_multi);
+    const drone=profile(base*s.drone_damage_percent/100,[[1,1-triple],[3,triple]],contacts);
+    const mixed=pick.dps+drone.dps;
+    if(![mixed,pick.high,drone.high].every(Number.isFinite))return null;
+    return {pick,drone,mixed,match:drone.mean?pick.dps/drone.mean:Infinity};
   }
   function requiredDamage(s,boss){
     const hits=Math.floor(boss.timer*s.pickaxe_attack_speed_per_second);
@@ -91,12 +157,77 @@ const Models = (() => {
     const denominator=Math.max(1,Math.round(base*Math.max(1,level)/(Math.max(1,boost)*(1+skin/100))));
     return {denominator,median:denominator===1?1:Math.ceil(Math.log(.5)/Math.log1p(-1/denominator))};
   }
-  function fish(s,t,required,power,rating){
-    const ticks=t*60/s.fishing_tick_speed*factor(s.fishing_double_tick_chance,2)*
-      factor(s.fishing_triple_tick_chance,3)*factor(s.fishing_5x_tick_chance,5);
-    const ratio=power/rating,whole=Math.floor(ratio);
+  // controllerFishing_Step_0 divides scaled dt by statGameSpeed.
+  // Natural fishing ticks are based on real elapsed time.
+  function fishingTicks(s,seconds){
+    const base=seconds*60/s.fishing_tick_speed;
+    return {base,ticks:base*factor(s.fishing_double_tick_chance,2)*
+      factor(s.fishing_triple_tick_chance,3)*factor(s.fishing_5x_tick_chance,5)};
+  }
+  function fleet(s,count,capacity,fisher,cards,needs=null){
+    if(!Number.isInteger(count)||count<1||count>11||![0,1].includes(fisher)||
+       !Number.isInteger(capacity)||capacity<0||capacity>500||!Number.isInteger(s.fishing_drone_capacity)||
+       capacity>s.fishing_drone_capacity||!Number.isInteger(s.obelisk_level)||
+       ![s.fishing_rod_power,s.fishing_drone_power,s.fishing_drone_multiplier,
+         s.fishing_tier2_dock_multi,s.fishing_income_multi,s.fishing_shiny_chance,s.fishing_shiny_multi,
+         s.fishing_super_shiny_chance,s.fishing_super_shiny_multi].every(x=>Number.isFinite(x)&&x>=0)||
+       !Array.isArray(cards)||cards.length<count*4||
+       !cards.slice(0,count*4).every(x=>Number.isFinite(x)&&x>0)||
+       (needs&&(!Array.isArray(needs)||needs.length!==44||!needs.every(x=>Number.isFinite(x)&&x>=0))))return null;
+    const {ticks}=fishingTicks(s,3600);
+    if(!(ticks>0&&Number.isFinite(ticks)))return null;
+    const shiny=1+prob(s.fishing_shiny_chance)*(s.fishing_shiny_multi*
+      factor(s.fishing_super_shiny_chance,s.fishing_super_shiny_multi)-1);
+    if(!Number.isFinite(shiny)||!Number.isFinite(s.fishing_income_multi*shiny*ticks))return null;
+    const rates=Array.from({length:count},(_,dock)=>{
+      const fills=ticks/dockTicks(s,dock);
+      const ratings=Array.from({length:4},(_,j)=>rating(dock,j,s.obelisk_level));
+      return Array.from({length:fisher+1},(_,rod)=>Array.from({length:capacity+1},(_,drones)=>{
+        const power=dockPower(s,dock,rod,drones);
+        let total=0,hours=0;
+        const species=ratings.map((r,j)=>{
+          const index=dock*4+j,need=needs?.[index]??0;
+          const rate=catchAverage(power/r).catchRate*fills*shiny*s.fishing_income_multi*cards[index];
+          const wait=timeTo(need,rate);
+          total+=rate;hours=Math.max(hours,wait);
+          return {index,rate,need,wait};
+        });
+        return {dock,rod,drones,power,total,hours,species};
+      }));
+    });
+    if(rates.some(options=>options.some(rows=>rows.some(row=>!Number.isFinite(row.total)))))return null;
+    // For each exact drone and fisher count keep the best prefix. Additional
+    // docks add income or take the maximum of the parallel completion times.
+    let states=[{used:0,rod:0,total:0,hours:0,rows:[]}];
+    const better=(a,b)=>!b||(needs?a.hours<b.hours:a.total>b.total);
+    for(const options of rates){
+      const next=[];
+      for(const prev of states){
+        for(let r=0;r<=fisher-prev.rod;r++){
+          for(let d=0;d<=capacity-prev.used;d++){
+            const row=options[r][d],used=prev.used+d,rod=prev.rod+r;
+            const key=rod*(capacity+1)+used;
+            const total=prev.total+row.total,hours=Math.max(prev.hours,row.hours);
+            if(better({total,hours},next[key]))next[key]={used,rod,total,hours,rows:[...prev.rows,row]};
+          }
+        }
+      }
+      states=next.filter(Boolean);
+    }
+    const best=states.reduce((a,b)=>better(b,a)?b:a);
+    const locked=needs?needs.flatMap((v,i)=>i>=count*4&&v>0?[i]:[]):[];
+    if(locked.length)best.hours=Infinity;
+    return {...best,locked,ticks};
+  }
+  function catchAverage(ratio){
+    const whole=Math.floor(ratio);
     const extra=whole>=10?0:ratio-whole;
     const catchRate=Math.min(9.99,whole)+extra*(Math.min(9.99,whole+1)-Math.min(9.99,whole));
+    return {catchRate,extra};
+  }
+  function fish(s,t,required,power,rating){
+    const {ticks}=fishingTicks(s,t);
+    const {catchRate,extra}=catchAverage(power/rating);
     return {ticks,catchRate,extra,cycles:ticks/required,catches:ticks/required*catchRate};
   }
   function chestRolls(s){
@@ -114,28 +245,119 @@ const Models = (() => {
   function gradePlan(s,index,steps,earned,stored,coal){
     const name=suits[index],level=s[name+'_fuel_grade'];
     const rate=s.coal_drone_exp_multi;
-    let xp=0;
-    for(let i=level;i<level+steps;i++)xp+=gradeXP(index,i);
+    let xp=0,covered=stored,later=0;
+    const milestones=[];
+    for(let i=level;i<level+steps;i++){
+      xp+=gradeXP(index,i);
+      // XP above the threshold carries over. Fuel already loaded never
+      // changes duration, even when it spans several grade increases.
+      const until=Math.max(0,xp-earned)/rate;
+      const duration=suitSeconds(s,name,i)*s.game_speed_multi;
+      const fills=Math.max(0,Math.ceil((until-covered)/duration-1e-10));
+      covered+=fills*duration;
+      later+=fills;
+      milestones.push({grade:i+1,seconds:until/s.game_speed_multi,fills,refills:later});
+    }
     const needed=Math.max(0,xp-earned),seconds=needed/rate;
-    // Fuel already banked keeps its original duration. A purchase now uses today's grade.
     const extra=Math.max(0,seconds-stored);
-    const refills=Math.ceil(extra/(suitSeconds(s,name)*s.game_speed_multi));
-    return {level,needed,next:gradeXP(index,level),seconds:seconds/s.game_speed_multi,refills,
-      expectedCoal:refills*coal*(1-prob(s.coal_fuel_save_chance)),worstCoal:refills*coal};
+    const refills=Math.max(0,Math.ceil(extra/(suitSeconds(s,name)*s.game_speed_multi)-1e-10));
+    return {level,needed,next:gradeXP(index,level),seconds:seconds/s.game_speed_multi,refills,later,milestones,
+      expectedCoal:refills*coal*(1-fuelSave(s)),worstCoal:refills*coal};
   }
   function coalCapacity(s,level){
     return Math.floor(1000*level*s.coal_capacity_multi+50*(level>=22?s.idols_array?.[21]??0:0));
   }
-  function suitSeconds(s,name){
+  // chance(savePercent * 10, 1000) compares a whole roll from 1 to 1000.
+  function fuelSave(s){
+    return Math.max(0,Math.min(1000,Math.floor(s.coal_fuel_save_chance*10+1e-10)))/1000;
+  }
+  function suitSeconds(s,name,grade=s[name+'_fuel_grade']){
     const base={bear:240,chain:220,midas:200,frogger:180,veinseeker:160,starburst:140,elixir:210,void:180,angler:120,prism:70,minotaur:65};
-    return base[name]*(1+.05*s[name+'_fuel_grade'])*s.coal_fuel_duration_multi/s.game_speed_multi;
+    return base[name]*(1+.05*grade)*s.coal_fuel_duration_multi/s.game_speed_multi;
   }
   function fuel(s,seconds,level,drones,perFill,baseSeconds){
     const cycles=Math.floor(seconds/s.coal_generation_seconds);
     const duration=baseSeconds*s.coal_fuel_duration_multi;
-    const hourly=drones*perFill*(1-prob(s.coal_fuel_save_chance))*3600/duration;
+    const hourly=drones*perFill*(1-fuelSave(s))*3600/duration;
     return {cycles,produced:cycles*level,used:seconds*hourly/3600,
       breakEven:Math.ceil(hourly*s.coal_generation_seconds/3600)};
+  }
+  // A single refill checks stock first, then rolls whether to keep that
+  // fuel. Covering N refills requires one plus paid uses among the first N-1.
+  function refillStock(count,save,confidence,stock,atLeast){
+    if(!count)return {target:0,expected:0,coverage:1};
+    const coverage=available=>available<1?0:available>=count?1:
+      atLeast(count-available,save,count-1);
+    let lo=0,hi=count;
+    while(hi-lo>1){
+      const mid=Math.floor((hi+lo)/2);
+      if(coverage(mid)>=confidence)hi=mid;
+      else lo=mid;
+    }
+    return {target:hi,expected:count*(1-save),coverage:coverage(stock)};
+  }
+  function refuels(s,h,settings,atLeast){
+    const {generator,coal,fuel,gems,reserve,elapsed,confidence,unit,bank,active}=settings;
+    const speed=s.game_speed_multi,period=s.coal_generation_seconds;
+    const horizon=h*3600*speed,cap=coalCapacity(s,generator);
+    if(![generator,coal,fuel,gems,reserve,unit,cap,s.drone_count].every(v=>Number.isSafeInteger(v)&&v>=0)||
+       generator<1||unit<1||!(s.obelisk_level>=18)||!(speed>0&&period>0&&horizon>0)||
+       !Number.isFinite(period+horizon+s.coal_fuel_save_chance)||!(confidence>0&&confidence<1)||
+       !(elapsed>=0&&elapsed<period)||active.length!==suits.length||bank.length!==suits.length||
+       active.filter(Boolean).length>s.drone_count)return null;
+    const save=fuelSave(s);
+    const rows=[];
+    let count=0;
+    for(const [i,name] of suits.entries()){
+      if(!active[i])continue;
+      const duration=suitSeconds(s,name)*speed;
+      const loaded=bank[i];
+      if(!(duration>0&&loaded>=0&&Number.isFinite(duration+loaded)))return null;
+      const missing=Math.max(0,horizon-loaded);
+      const refills=Math.ceil(missing/duration-1e-10)||0;
+      count+=refills;
+      rows.push({name,loaded,duration,refills,remaining:Math.max(0,loaded+duration*refills-horizon)});
+    }
+    if(!Number.isSafeInteger(count)||count>1000000||!Number.isSafeInteger(Math.floor((horizon+elapsed)/period)))return null;
+    const usable=Math.max(0,gems-reserve);
+    const craftable=Math.min(Math.floor(coal/unit),Math.floor(usable/5));
+    const odds=refillStock(count,save,confidence,fuel+craftable,atLeast);
+    const craft=Math.max(0,odds.target-fuel);
+    const short=Math.max(0,count-fuel);
+    // Spend stored fuel first. In the no-save scenario craft one unit
+    // exactly when needed. Apply completed generation cycles before each use.
+    let cycles=0,balance=coal,overflow=0,crafted=0,stop=null;
+    function generate(until){
+      const done=Math.floor((until+elapsed)/period+1e-11);
+      if(done>cycles){
+        balance+=(done-cycles)*generator;
+        overflow+=Math.max(0,balance-cap);
+        balance=Math.min(balance,cap);
+        cycles=done;
+      }
+    }
+    const used=rows.map(()=>0);
+    for(let k=0;k<count;k++){
+      let i=-1,when=Infinity;
+      for(let j=0;j<rows.length;j++){
+        const r=rows[j];
+        const due=r.loaded+used[j]*r.duration;
+        if(used[j]<r.refills&&due<when){when=due;i=j;}
+      }
+      used[i]++;
+      if(k<fuel)continue;
+      generate(when);
+      if(balance<unit||usable<(crafted+1)*5){
+        stop={at:when/speed,name:rows[i].name,coal:Math.max(0,unit-balance),
+          gems:Math.max(0,(crafted+1)*5-usable)};
+        break;
+      }
+      balance-=unit;
+      crafted++;
+    }
+    if(!stop)generate(horizon);
+    return {rows,cap,count,save,craftable,odds,craft,short,usable,unit,stop,crafted,
+      balance,cycles,overflow,produced:cycles*generator};
   }
   function trend(start,end,hours,target){
     const rate=(end-start)/hours;
@@ -497,6 +719,6 @@ const Models = (() => {
     advance(end,false);
     return {runs,rows,cherry,produced,capGain,increases,batteryPool,d20Pool,allocated};
   }
-  return {founderLoot,founderPlan,founderPoints,gemBomb,refillWeights,batteryCapacity,rotation,phoneInterval,bombBank,bombNames,bombSeconds,itemCoverage,timedItems,progressReport,frogDrops,starYield,transmute,timedBoosts,boostRuntime,elixir,suits,gradeXP,gradePlan,coalCapacity,lootfrogs,requiredDamage,digXP,gameRound,floors,obelisk,suitSeconds,dockPower,dockTicks,rating,petOdds,chestRolls,prob,factor,attempts,chanceOf,timeTo,attack,variants,fish,sticker,fuel,trend};
+  return {rockHits,fuelSave,refillStock,refuels,fishingTicks,fleet,descent,founderLoot,founderPlan,founderPoints,gemBomb,refillWeights,batteryCapacity,rotation,phoneInterval,bombBank,bombNames,bombSeconds,itemCoverage,timedItems,progressReport,frogDrops,starYield,transmute,timedBoosts,boostRuntime,elixir,suits,gradeXP,gradePlan,coalCapacity,lootfrogs,requiredDamage,digXP,gameRound,floors,obelisk,suitSeconds,dockPower,dockTicks,rating,petOdds,chestRolls,prob,factor,attempts,chanceOf,timeTo,attack,variants,fish,sticker,fuel,trend};
 })();
 if(typeof module!=='undefined')module.exports=Models;

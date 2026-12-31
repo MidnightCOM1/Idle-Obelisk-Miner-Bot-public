@@ -60,3 +60,30 @@ test('Zeus raises only the four affected relic limits',()=>{
   assert.equal(c.relicCap(s,21,500),500);
   assert.equal(c.relicCap({},24,50),50);
 });
+
+test('miner skin milestones separate current, planned and remaining effects',()=>{
+  const plan=c.skinPlan(6,19,100);
+  assert.equal(plan.rows.length,22);
+  assert.equal(plan.gained.length,13);
+  assert.equal(plan.next.count,7);
+  assert.equal(plan.next.left,1);
+  assert.match(plan.gained.at(-1).effect,/Gem Bomb/);
+  assert.equal(plan.now.p,.0106);
+  assert.equal(plan.then.p,.0107);
+  assert.equal(plan.extra,.01);
+  assert.ok(Math.abs(plan.then.any-(1-.9893**100))<1e-12);
+  assert.equal(c.skinPlan(0,0,1).goal,1);
+  assert.equal(c.skinPlan(1,7,10000).extra,6);
+  assert.equal(c.skinPlan(7,22,10000).extra,0);
+});
+test('completed skin track and invalid requests',()=>{
+  for(const owned of [22,23,26]){
+    const plan=c.skinPlan(owned,0,0);
+    assert.equal(plan.next,undefined);
+    assert.equal(plan.goal,owned);
+    assert.deepEqual(plan.gained,[]);
+    assert.equal(plan.then.any,0);
+  }
+  for(const args of [[6,5,1],[0,.5,1],[-1,0,0],[1,1,NaN],[1,2,-1]])
+    assert.equal(c.skinPlan(...args),null);
+});

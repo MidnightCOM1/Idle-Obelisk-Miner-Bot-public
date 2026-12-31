@@ -25,6 +25,30 @@ class PackTests(unittest.TestCase):
         image[30:49,732:742] = 0
         self.assertEqual(timer.read_pack(image, 40), (420, 7, 36))
 
+    def test_scaled_eight_with_faint_edge_on_phone(self):
+        # Quantized bank glyph at 864x1872. A faint edge adds a column
+        # at the default threshold, pushing the template error above .26.
+        pixels = [
+            '....XXXX...', '..bXXXXXX..', '..XXX..XXX.', '..XX...+XX.',
+            'b+XX....XX.', 'b+XX....XX.', 'b+XX....XX.', '.bXX....XX.',
+            '..XX...XXX.', '..XXXXXXXX.', '..XXXXXXXX.', 'b+XX...XXX.',
+            'XXXX....XXb', 'XXXX....+Xa', 'XXXX....+Xa', 'XXXX....XXb',
+            'XXXX...XXX.', 'aXXX...XXX.', '..XXXXXXX+.', '...bXXXXb..',
+        ]
+        gray = {'.': 0, 'b': 115, 'a': 123, '+': 128, 'X': 210}
+        image = np.zeros((80, 864), np.uint8)
+        image[30:50, 741:752] = [[gray[c] for c in line] for line in pixels]
+        image[28:53, 757:768] = 255
+        for x, digit in [(774, 3), (790, 5)]:
+            image[30:49, x:x+10] = timer._font()[digit]*255
+        self.assertIsNone(timer.number(image[:, 710:757], (1, 2, 3)))
+        self.assertEqual(timer.read_pack(image, 40), (None, 8, 35))
+
+    def test_conflicting_or_single_fallback_read_is_not_a_count(self):
+        for values in ([None, 8, 8, 6], [None, None, 8, None]):
+            with patch.object(timer, 'number', side_effect=values):
+                self.assertIsNone(timer._bank_number(timer._font()[8]*255))
+
     def test_obscured_counter_is_not_a_claim(self):
         first = ((739,650), 573, 5)
         hidden = None
@@ -52,6 +76,16 @@ class PackTests(unittest.TestCase):
             self.assertEqual((tap.call_count, record.call_count), (3, 19))
             self.assertEqual(jitter.call_count, 1)
             jitter.assert_called_with(.5, 1.)
+
+    def test_nine_through_eight_to_empty(self):
+        rows = [((739, 650) if n else None, 573, n) for n in range(9, -1, -1)]
+        with (patch.object(freebies, '_phone_row', side_effect=rows),
+              patch.object(freebies, '_click_with_log', return_value=True) as tap,
+              patch.object(freebies, '_cycle_wait', return_value=True),
+              patch.object(freebies, '_cycle_active', return_value=True),
+              patch.object(freebies, '_log'), patch.object(freebies, '_record_claim') as record):
+            self.assertEqual(freebies._phone_collect_all(0), 9)
+            self.assertEqual((tap.call_count, record.call_count), (9, 9))
 
     def test_unchanged_counter_stops(self):
         with patch.object(freebies, '_phone_row', return_value=((739,650), 573, 1)), \

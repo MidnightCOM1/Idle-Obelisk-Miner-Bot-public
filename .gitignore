@@ -81,6 +81,9 @@ CLAUDE.md
 .idea/
 *.code-workspace
 
+# Private Root Savegame Viewer backups.
+/save/
+
 # Temporary files, backups, archives and editable artwork.
 *.tmp
 *.temp

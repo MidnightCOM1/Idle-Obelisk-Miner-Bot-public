@@ -33,6 +33,28 @@ def number(strip, sizes):
     return result
 
 
+def _bank_number(strip):
+    sizes = (1, 2, 3)
+    value = number(strip, sizes)
+    if value is not None:
+        return value
+    # Area scaling from 1440 to 864 px can widen an 8 by one faint
+    # column. Keep the normal glyph error and separation limits. Require
+    # two agreeing readings and reject any conflicting reading or lost digit.
+    count = len(glyphs(strip))
+    if count not in sizes:
+        return None
+    votes = []
+    for threshold in (110, 125, 130):
+        binary = (strip > threshold).astype(np.uint8) * 255
+        candidate = number(binary, (count,))
+        if candidate is not None:
+            votes.append(candidate)
+    if len(votes) >= 2 and len(set(votes)) == 1:
+        return votes[0]
+    return None
+
+
 def read_pack(gray, y):
     strip = gray[y-21:y+20]
     clock = number(strip[:, 455:530], (3,))
@@ -45,8 +67,8 @@ def read_pack(gray, y):
         (area > 120).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]]
     for x, _, width, height in boxes:
         if 28 <= x <= 76 and 22 <= height <= 28 and 9 <= width <= 16:
-            capacity = number(area[:, x+width:], (1, 2, 3))
-            count = number(area[:, max(0, x-48):x], (1, 2, 3))
+            capacity = _bank_number(area[:, x+width:])
+            count = _bank_number(area[:, max(0, x-48):x])
             if capacity and count is not None and count <= capacity:
                 return seconds, count, capacity
     return seconds, None, None
