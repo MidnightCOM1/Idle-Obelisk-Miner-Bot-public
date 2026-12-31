@@ -19,6 +19,12 @@ The standard Stats viewer uses only the in-game export and needs no root access.
 
 Open **Farm planner** on the local dashboard or visit `/planner` for freebie and Lootbug
 forecasts, production, offline time, archaeology and event training.
+Obelisk roadmap compares pickaxe damage against the next victories and lists
+menu unlocks and claimable loot. Black Hole shows all 30 effects and the price
+range for the next upgrade. Both work from the in-game export.
+World monuments compares vein stock and gem reserves with the cost of each
+remaining world. World 4 quests lists all 30 verified objectives, their rewards
+and speed changes. Use -1 for unknown quest inputs.
 The skill tree prices prerequisite paths. Workshop shows bar costs by level.
 Challenges lists 100 objectives and separates the three upgrade currencies.
 Relic and idol effects use collection counts from the in-game export.
@@ -27,11 +33,16 @@ across fishing upgrade levels. Budget notice tokens, vein materials, stars
 and Super Stars separately. Bar crafting calculates ore needs by material.
 Drone grades estimate XP and fuel. Fuel & generator and Coal upgrades
 show crafting costs, stock shortfalls and generator requirements. Vein
-zones match ore types to spawn rates. Compare card odds, card effects,
+zones match ore types to spawn rates and estimate inventory gains per hour.
+Vein research combines all 21 unlocks and double-spawn upgrades with
+optional monument costs and links shortages to zone estimates. Compare card odds, card effects,
 gilding prices and the tributes for all eleven legendary fish.
 Transmuter compares ore and bar yields. Archaeology includes all seven
 attributes, upgrade budgets, ascension requirements and block tiers.
-The Arcanist pages cover 13 spells, rune production and altar upgrade costs.
+The Arcanist pages cover 13 spells, mana recovery, wizard resets, exchange upgrade routes,
+essence mines and upgrades, rune production and altar upgrade costs.
+Sticker packs estimate target odds and useful copies. Gift rewards and
+Golden Gifts show probabilities and expected quantities separately.
 Buff timers use the remaining durations recorded at export.
 Under **Configuration > Experimental**, the training and progress imports
 have separate opt-in switches. Both are hidden by default. Prestige, regular

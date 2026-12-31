@@ -5,10 +5,39 @@ a new in-game export. Edits are local scenarios. No calculator sends game
 inputs. The game version is shown above the calculators. The implementation
 uses local JavaScript, the in-game stats export, and optional manual inputs.
 
+## Sticker packs and gifts
+
+- The Android build uses get_eligible_stickers (0x1f7b928) and
+  open_sticker_pack (0x1f7cba8). Packs draw three times with replacement.
+  The six always-eligible types remain in the pool at their bonus caps.
+  Cherry needs World 3, Sushi Obelisk 37, Steak 3% Golden Ore before
+  items, Candy Obelisk 60 and both frog types Black Hole 1. The export
+  records total Golden Ore chance. The automatic estimate removes active
+  Lasagna (10 percentage points, 20 from Black Hole 23, 0x1e5cd40).
+  Override the estimate for a different scenario. Useful copies count
+  only the first 150 per type. Pack thresholds use a binomial distribution
+  with fixed eligibility and independent draws.
+- Ordinary rewards use fun_roll_gift_loot (0x1f7dbc4). Twelve initial
+  outcomes are equally likely. Later successful rolls replace earlier
+  outcomes, including the final one-in-2,500 Divine Chest roll. The
+  projection uses a fixed post-tutorial scenario, averages the inclusive
+  integer ranges and includes eligible triple, fiftyfold and sticker
+  multipliers. Skin availability, sticker counts and unlocks stay fixed.
+  Fishing defaults to a positive rod power at Obelisk 37 or higher.
+  Check the fishing flag, ascension and both skin flags for your scenario.
+  The optional progress import reads these flags and gift stocks from
+  a save. Exported stats still supply the sticker counts.
+- Golden Gifts use a separate five-way roll (0x1f8b94c). Each row has a
+  20% chance. A gift or pack received as loot stays unopened in the model.
+  The opening animation delay does not determine replenishment.
+
 ## Arcanist
 
 These scenarios use the Android v2.2.66 Arcanist tables and functions.
-The stats export supplies speed, unlock checks and combat bonuses. Enter
+The stats export supplies unlock checks and combat bonuses. The Android
+Arcanist step passes dt_nogamespeed to tickArcanistTime at 0x23485e4
+and 0x2348840. Spell timers, mana, wizard resets and altar travel
+therefore use real seconds independent of the game speed multiplier. Enter
 missing levels, cards, pack ownership and inventory by hand or use the
 optional progress import. Pack, node and exchange numbers start at one.
 Each page is independent. A selection change resets the selected levels
@@ -21,6 +50,45 @@ to zero or their imported values. A preview never casts or buys anything.
   rotation and purchases. Level forecasts use the integer roll range
   from getSpellLevelChance and assume independent rolls. Prices use
   nearest-integer rounding at each upgrade in late game.
+- **Mana recovery** assumes Manaflow unlocked. Its passive raises the
+  cap, while its active bonus increases regeneration until expiry.
+  The cap calculation at 0x232e238 uses Exchange #19, star #22, Black
+  Hole 27, Manaflow and Misc card #48. Regeneration at 0x1e3bb28 uses
+  Super Star upgrade #21, skill #67, active Manaflow, Exchange #19 and
+  Black Hole 27. The default infernal Misc bonus multiplier is one.
+  The target budget assumes simultaneous paid casts with sufficient runes.
+- **Wizard exchange** models 6–9 slots and 120–60 minute intervals from
+  Exchange upgrades #1 and #2 at 0x22fb208. Resets cap at 15. The timer
+  keeps cycling while full. Orb unlocks use lifetime units earned in
+  tradeWithWizard, independent of current stock. With optional imported
+  progress, eligible saved offers display three combined cost components
+  and stock at import. Offers are independent snapshots. No trade is made.
+- **Exchange upgrades** reads all 36 rows in menu order. Numbers are
+  one-based storage IDs, so the third row is #13. The Android calls
+  at 0x22f3328–0x22fa6dc specify each ID, effect, currency and cap.
+  upg_lock_x_in_prev uses the preceding display row. The route calculates
+  any missing prerequisites, rounds each price before adding it, then
+  compares combined costs with stock in purchase order. Slot upgrades
+  cost 2,500 Ash, Brine and Chasm runes respectively. The refresh timer
+  costs 500 Blue Cows times the new level. The route assumes no other
+  purchases or income. Zero target means the selected upgrade's cap.
+- **Essence upgrades** follows the 34 calls at 0x22e4f40 through
+  0x22ec998. It accounts for per-level orb prices, previous-row gates
+  and swapped storage IDs. The mine selector stops after the three rune
+  purchases that unlock Dense, Jagged and Necrotic. The fifth block has
+  placeholder data and is excluded.
+- **Essence mines** uses the current levels from Essence upgrades.
+  Enter a measured full cycle in real seconds to include missed attacks,
+  respawns and status effects. Otherwise the hourly estimate uses normal
+  health divided by average sustained DPS after continuous regeneration,
+  plus the respawn delay. It omits brittle starts, status downtime, excess
+  damage on the final hit and discrete ticks. A blocked model can still
+  use measured cycles. Attack and crit calculations follow attackEssence
+  at 0x22ce728 and chance at 0x1e9645c. Each successive critical or shiny
+  tier requires the previous roll. Shiny bonuses add to both loot bounds
+  in setBlock (0x22cc7f0 through 0x22cd4ac). Quest, statue and additional
+  shiny chance contributions are manual. The card damage field is the sum
+  of all Arcana card tiers if Exchange #13 is owned, otherwise zero.
 - **Rune production** uses update_stats_altar and tickArcanistTime.
   A full trip includes both travel legs and two one-second pauses.
   Rates assume continuous supply and ignore tick rounding. Stock coverage
@@ -92,15 +160,58 @@ compute expected outcomes. They do not predict the next random draw.
   the full eligible pool. `funSetItemInfo` (0x1fe4354) defines durations.
   The instant Charge Magnet has no coverage forecast. Skill Bits are excluded.
 
+### World monuments and quests
+
+- `objMenu17Statues_Create_0` (0x2b0f7d4) supplies the three monument
+  prices, gem amounts and Obelisk requirements. The purchase handler
+  (0x2b1c304) checks both veins and gems. World 2 requires victory 17,
+  but entry to Construction normally requires 19. World 3 requires 42
+  and World 4 requires 64. The forecast subtracts future claim rewards
+  through each gate once, conditional on claiming every new victory.
+  Already earned rewards are excluded. The vein links show spawn rates,
+  which do not directly measure inventory income.
+- `setWorldQuests` (0x2212fa4) supplies labels. `checkWorld4Quests`
+  (0x2216ac0) handles 25 thresholds. The remaining five require prestige
+  at 104, 112 or 120 unlocked floors, or a frog catch during the relevant
+  quest. Prestige uses `screensUnlocked`, not the current floor.
+  The third quest is labeled Golden Frog in the menu. The mouse handler
+  checks the active quest on capture. Quest 18 also checks the big flag.
+  An additional daily challenge text has no verified completion path.
+  Card tiers, highest unlocked floor and bar stock require manual entry or
+  opt-in progress import. Matching a threshold does not confirm a claim.
+- `funUpdateBank` (0x1e3d1b4) applies the World 4 penalty at floor 103.
+  Speed starts at 20% and increases by ten percentage points on completing
+  quests 1, 4, 7, 12, 15 and 23. The export already includes this factor
+  when active. Only this penalty changes in the projection.
+
 ### Combat and production
 
+- Obelisk victory numbers run from 1 through 75. After L wins the next fight
+  uses L in the damage formula and unlocks reward row L (zero-based).
+  `objMenu8_Create_0` (0xf74664) supplies the actual claim bundles of
+  currency, subtype and count. The separate combat gem stat differs from
+  this table. The roadmap totals victories after the export through the
+  chosen target. Earlier unclaimed rewards require a manual claim count or
+  an optional progress import. `funObeliskGetRewardText` (0x207371c) supplies
+  unlocks, with victory notifications for 19 and 64. Menu gates (0x2048da8)
+  include the legacy construction flag. The cooldown is 1200 game seconds
+  times the exported multiplier (0xf89404).
+- Black Hole uses `black_hole_cost_init` (0x2bed42c) for 30 effects.
+  `black_hole_generate_indices` (0x21c49cc) selects vein 0-15 and stars
+  0-11 and 12-16. The three starting amounts are 250 billion, 1 billion and
+  1 billion. `black_hole_get_cost` (0x21c2188) scales each by 1.9 to the
+  current level and a separate roll from 0.85 to 1.15 before rounding.
+  The export omits the rolls. Optional manual progress import uses saved
+  factors only for matching levels and resources. Save precision limits
+  the estimate, especially at high levels.
 - `funObeliskSetStats` (0x20751cc) uses growth 2.8^min(L,60) and exponent
   max(0,L−59) up to level 75. HP and armor scale by 30 and 9.5 respectively
   in the second regime. Armor uses the exported multiplier directly. Level 0
   has armor 5. The timer is 30 times the exported timer stat in game seconds.
   `funObeliskAttack` (0x20764cc) subtracts armor before nested critical
   tiers and rounds each outcome. The estimate uses the mean hit at a constant
-  attack speed. The damage target searches for the lowest base damage that
+  attack speed. Coverage bounds use only possible nested critical outcomes
+  and assume uninterrupted whole attacks. The damage target searches for the lowest base damage that
   covers the selected HP within whole attacks at that mean. Bomb stock is a separate unarmored scenario based on
   `funBombAttackTest` (0x1b7acf0). Fire All has separate handling.
 - `funRollRocks` and `funClickRock` (34300652–34354072) roll Golden
@@ -205,6 +316,25 @@ compute expected outcomes. They do not predict the next random draw.
   confirmation. Zero manual counts mean no contribution from those groups.
 
 ### Vein zones and fuel budgets
+
+- `objMenu17Statues_Create_0` (0x2b04340 and 0x2b09ef8) has 21 playable
+  rows per research track. The additional generated row is beyond the
+  menu limit. The purchase handler checks world access and subtracts
+  previous-zone veins and two kinds of bars for normal research
+  (0x2b19818), or gems and two kinds of bars for double research
+  (0x2b1a850). Double research cannot overtake normal research.
+  The route uses the two export counters and includes any selected
+  monuments in world order. Stock is deducted once per material across
+  all steps. The budget excludes future earnings and claim rewards.
+  Opening the route from a monument copies the entered gem and monument
+  vein amounts. Optional progress import also supplies bar stock.
+- `funVeinGetVein` (0x21ced3c) multiplies the base award, zone card,
+  applicable Golden, Rainbow and Gleaming effects and vein income.
+  `calc_partial_multiplier` (0x1f5cd00) rolls the fractional part on
+  a 10,000-point scale. Weight each outcome separately to estimate units
+  per find. Base award and card multiplier default to one. The screen
+  rate is manual and includes game speed. Estimates for locked zones
+  assume normal research and unchanged bonuses after unlocking.
 
 - `funReturnZoneRockIsIn` (0x20b3b58) maps the first two groups of five
   ores and the remaining groups of four to 21 zones. `getVeinSpawnRate`
@@ -383,7 +513,7 @@ compute expected outcomes. They do not predict the next random draw.
   already available nodes. The greedy plan maximizes level count among
   eligible selections. Verify prerequisites, forks and seasonal caps in game.
 - Collection counts positive entries, including any reserved slots. Sticker
-  effects follow the supplied reward table. Goals & rates accepts any two
+  effects use the Android sticker rates and cap. Goals & rates accepts any two
   manual measurements or comparable numeric entries from a Stats viewer
   reference and a later export. Spending, resets and buffs affect rates.
   Upgrade impact varies one input at a time and compares expected outputs.

@@ -28,15 +28,15 @@ function selectPage(){
   }
   $('progress-tools').hidden=!importPages.has(active);
   $('jump').value=active;
-  $('scenario').hidden=Object.hasOwn(arcanaPages,active)||Object.hasOwn(catalogPages,active)||Object.hasOwn(progressPages,active)||['arch','event','transmute','collection','economy','impact','pets','cardbook','rolls','gild','tributes','coalshop','digskills','digshop','blocks'].includes(active);
+  $('scenario').hidden=Object.hasOwn(worldPages,active)||Object.hasOwn(obeliskPages,active)||Object.hasOwn(arcanaPages,active)||Object.hasOwn(catalogPages,active)||Object.hasOwn(progressPages,active)||['arch','event','transmute','collection','stickers','gifts','golden','economy','impact','pets','cardbook','rolls','gild','tributes','coalshop','digskills','digshop','blocks'].includes(active);
   $('speed').parentElement.hidden=['offline','mining','veins','sky','targets'].includes(active);
   render();
 }
 const groups={
   'Farming':['rewards','rates','smithing','transmute','mining','veins','economy','supplies','offline'],
   'Upgrades':['regular','gemshop','workshop','contracts','skills','coalshop','prestige','impact'],
-  'Collection':['collection','cardbook','rolls','gild','statues','relicplan','relicbook','idolbook','infernal'],
-  'Activities':['combat','docks','tributes','tackle','power','generator','grades','sky','pets'],
+  'Collection':['collection','stickers','gifts','golden','cardbook','rolls','gild','statues','relicplan','relicbook','idolbook','infernal'],
+  'Activities':['combat',...Object.keys(worldPages),...Object.keys(obeliskPages),'docks','tributes','tackle','power','generator','grades','sky','pets'],
   'Arcanist':Object.keys(arcanaPages),
   'Archaeology':['arch','digskills','digshop','blocks'],
   'Planning':['challenges','telescope','starlevels','fishboard','targets','event']
@@ -217,7 +217,9 @@ async function load(){
   try{
     const r=await fetch('/api/live-stats');if(!r.ok)throw Error();
     const {data}=await r.json();if(!data.stats)throw Error();
-    if(!Object.keys(stats).length)document.querySelectorAll('#combat input')[3].value=data.stats.obelisk_level??0;
+    const combatLevel=progressFields('combat')[3];
+    if(!Object.keys(stats).length||combatLevel.valueAsNumber===stats.obelisk_level)
+      combatLevel.value=data.stats.obelisk_level??0;
     stats=data.stats;setTributeFields('changed');populateTargets(data);loadProgressDefaults(stats);
     $('keeper').checked=!!stats.skill_tree_nodes_array?.[15];$('asof').textContent=data.version+' · Exported '+new Date(data.exported*1000).toLocaleString()+' · Scenarios stay in this tab';
     reset();

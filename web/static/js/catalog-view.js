@@ -6,6 +6,9 @@ const catalogInputs={
   fishboard:[['Tier 1 tokens',0],['Tier 2 tokens',0],['Arcana cap bonus',0]],
   tackle:[['Levels to buy',1,1]],contracts:[['Unspent contract points',0]],statues:[['Miner skins owned',0]],skills:[['Available points',0]],workshop:[],challenges:[['Objective progress',0]],relicbook:[['Completed challenges',0]],idolbook:[]};
 const catalogNotes={
+  research:'Use the two export counters as the starting point. Enter your inventory under Veins and bars in stock. Opening this budget from a monument copies its gem and vein inputs.',
+  worldquests:'Use -1 for unknown fields. Card tiers run from 0 (missing) to 4 (Infernal). Wonderland includes Chronite, Hattium, Pishalvite and Teatimium.',
+  monuments:'Enter current stock. Obelisk victories and built monuments come from the in-game export.',
   telescope:'Combine vein and Super Star prices across levels. Prerequisite purchases are separate.',
   starlevels:'Bonuses from exported upgrades are included. Enter other cap bonuses only once. Atlas requires Orion card level 3.',
   fishboard:'Permanent notice upgrades. Enter balances by tier. The export omits the current notice and Arcana bonus.',

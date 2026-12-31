@@ -1,9 +1,13 @@
 'use strict';
-const labs={...arcanaPages,...digPages,...resourcePages,...progressPages,...catalogPages,
-  rolls:'Card odds',cardbook:'Card effects',transmute:'Transmuter',grades:'Drone grades',combat:'Combat',mining:'Mining',docks:'Fishing',power:'Drones',sky:'Stars',
+const labs={...arcanaPages,...worldPages,...obeliskPages,...digPages,...resourcePages,...progressPages,...catalogPages,
+  stickers:'Sticker packs',gifts:'Gift rewards',golden:'Golden Gifts',rolls:'Card odds',cardbook:'Card effects',transmute:'Transmuter',grades:'Drone grades',combat:'Combat',mining:'Mining',docks:'Fishing',power:'Drones',sky:'Stars',
   economy:'Contracts & chests',collection:'Collection',pets:'Pets',targets:'Goals & rates',supplies:'Buffs & supplies',impact:'Upgrade impact'
 };
-const fields={...arcanaInputs,...digInputs,...resourceInputs,...progressInputs,...catalogInputs,
+const fields={...arcanaInputs,...worldInputs,...obeliskInputs,...digInputs,...resourceInputs,...progressInputs,...catalogInputs,
+  stickers:[['Sticker packs',5],['Additional copies',1,1],['Golden Ore before items (%)',-1,-1]],
+  golden:[['Golden Gifts',5]],
+  gifts:[['Ordinary gifts',100],['Archaeology ascension',0],['Fishing started (0/1)',1],
+    ['Missing miner skins (0/1)',1],['Skins eligible for gilding (0/1)',1],['Golden Ore before items (%)',-1,-1]],
   rolls:[['Eligible rolls',1000],['Weight per roll',1,1],['Total shards (manual)',0]],
   cardbook:[['Value Pack 35 (0 or 1)',0],['Bar card 46 tier (0–4)',0]],
   transmute:[['Effective Transmuter casts',1],['Ordinary rocks',12,1],['Rock size',1,1],['Ore card, floor and portal factor',1,0.000001],['Bar card factor',1,0.000001],['Plenty already active (0 or 1)',0]],
@@ -11,7 +15,7 @@ const fields={...arcanaInputs,...digInputs,...resourceInputs,...progressInputs,.
   pets:[['Eligible actions',1000],['Level cap',10,1]],
   supplies:[['Item rolls',1000],['Banked packs',0],['Banked Lootbugs',0],['Relic chance % / roll',0],['Skill Bit chance % / roll',0]],
   impact:[['Upgrade increase %',10]],
-  combat:[['Target HP',1e20,1],['Base armor',0],['Bomb stock',100],['Obelisk level',0],['Pickaxe boost %',0]],
+  combat:[['Target HP',1e20,1],['Base armor',0],['Bomb stock',100],['Obelisks defeated',0],['Pickaxe boost %',0]],
   mining:[['Screens cleared / h',1000],['Base vein chance %',1],['Base ore / rock',1],['Base sell price',1]],
   docks:[['Dock power',100],['Fish rating',100,1],['Ticks per cycle',5,1],['Fish goal',1000],['Drones assigned',0],['Fisher assigned (0 or 1)',1]],
   power:[['Generator level',1],['Fueled drones',1],['Coal / refill',50],['Base duration (s)',60,1],['Coal on hand',0]],
@@ -20,7 +24,11 @@ const fields={...arcanaInputs,...digInputs,...resourceInputs,...progressInputs,.
   collection:[['Gifts per reward type',100]],
   targets:[['Start balance',0],['End balance',100],['Elapsed hours',1,.000001],['Goal',1000]]
 };
+const consumables=['Apple','Banana Coffee','Rock Cake','Primal Meat','Bread','Pike','Juicy Plums','Strawberries','Charge Magnet','Chaos Totem','Drone Juice','Eye of Newt','Skill Bit','Blue Cow','Hamburger','Starfruit','Rainbow Lollipop','Sushi','Lasagna','Ice Cream','Yummy Pizza','Time-Turner','Lootbug Lantern','Frogspawn','Forbidden Sushi','Gold Flake Steak','Cosmic Candy','Buttery Lobster','Frogurt','Sticker Pack'];
 function initLabs(){
+  for(const [id,{rows}] of Object.entries(arcanaShops)){
+    shopCosts(id).forEach((item,j)=>arcanaInputs[id][1+rows.length+j][0]=item.name);
+  }
   for(const [id,title] of Object.entries(labs)){
     const section=add(document.querySelector('main'),'section','','page');
     section.id=id;section.hidden=true;
@@ -53,9 +61,13 @@ function initLabs(){
       });
       add(pane,'p','Save a reference in the Stats viewer and refresh data after a later export. Use cumulative counters for projections. Temporary boosts and resets can distort rates.');
     }
+    if(id==='research')initResearch(controls);
     if(Object.hasOwn(arcanaPages,id))initArcana(id,controls);
+    if(Object.hasOwn(obeliskPages,id))initObelisk(id,controls);
     if(Object.hasOwn(digPages,id))initDig(id,controls);
     if(Object.hasOwn(resourcePages,id))initResourcePlan(id,controls);
+    if(id==='gifts')add(pane,'p','Use 1 if any skin of that kind is available. Set Golden Ore to -1 to estimate it from the export. Enter ascension and skin availability manually if needed.');
+    if(id==='stickers')initStickerPacks(controls);
     if(id==='rolls')initRolls(controls);
     if(Object.hasOwn(catalogPages,id))initCatalog(id,controls);
     if(id==='grades'){
@@ -118,7 +130,12 @@ function drawLab(id,s,h){
     if(note)add(c,'p',note);
     return c;
   }
+  if(id==='stickers')return drawStickers(s,values,{card,n,pct});
+  if(id==='gifts')return drawGifts(s,values,{card,n,pct});
+  if(id==='golden')return drawGolden(values,{card,n,pct});
   if(Object.hasOwn(arcanaPages,id)){drawArcana(id,values,s,{card,n,pct,eta});return;}
+  if(Object.hasOwn(worldPages,id))return drawWorlds(id,values,s,{card,n,pct});
+  if(Object.hasOwn(obeliskPages,id))return drawObelisk(id,values,s,{card,n,eta});
   if(Object.hasOwn(digPages,id)){drawDig(id,values,{card,n});return;}
   if(Object.hasOwn(resourcePages,id)){drawResourcePlan(id,values,s,h,{card,n,pct,eta});return;}
   if(id==='rolls'){drawRolls(values,s,{card,n,pct});return;}
@@ -137,21 +154,25 @@ function drawLab(id,s,h){
     const [hp,armor,stock,level,boost]=values;
     s.pickaxe_damage*=1+boost/100;
     if(level>75||!Number.isInteger(level)){add(out,'p','Enter a whole level from 0 to 75.');return;}
-    const boss=Models.obelisk(s,level);
     const rate=s.pickaxe_attack_speed_per_second*s.game_speed_multi;
-    const pick=Models.attack(s,'pickaxe',boss.armor);
-    const hits=Math.ceil(boss.hp/pick.hit);
-    card('Obelisk · level '+level,'Pickaxe alone at a constant attack rate. The game applies armor before critical hits. The displayed time is a mean-damage estimate.',
-      [['HP',boss.hp],['Armor',boss.armor],['Gem reward',boss.gems],['Game seconds',boss.timer],['Mean hit',pick.hit],['Real time to clear',pick.hit>0?eta(hits/rate):'Blocked by armor'],['Time available',eta(boss.timer/s.game_speed_multi)],['Damage coverage',pct(pick.hit*s.pickaxe_attack_speed_per_second*boss.timer/boss.hp)]]);
-    const minimum=Models.requiredDamage(s,boss);
-    card('Pickaxe target','The boost field changes this scenario only. This threshold uses expected damage. Individual attempts can vary.',
-      [['Exported damage',stats.pickaxe_damage],['With selected boost',s.pickaxe_damage],['Damage needed before armor',minimum],
-       ['Increase over export',pct(Math.max(0,minimum/stats.pickaxe_damage-1))],['Remaining after boost',n(Math.max(0,minimum-s.pickaxe_damage))]]);
-    card('Next levels','Estimated required base damage at unchanged attack speed and critical stats. Rewards shown in gems.',
-      Array.from({length:Math.min(5,75-level)},(_,i)=>{
-        const next=Models.obelisk(s,level+i+1);
-        return ['Level '+(level+i+1)+' · '+n(next.gems)+' gems',Models.requiredDamage(s,next)];
-      }));
+    if(level===75)card('All 75 Obelisks defeated','No further fights are available.',[]);
+    else {
+      s.obelisk_level=level;
+      const boss=Models.obelisk(s,level);
+      const pick=Models.attack(s,'pickaxe',boss.armor);
+      const hits=Math.ceil(boss.hp/pick.hit);
+      card('Obelisk · victory '+(level+1),'Pickaxe alone at a constant attack rate. The game applies armor before critical hits. The displayed time is a mean-damage estimate.',
+        [['HP',boss.hp],['Armor',boss.armor],['Claimable gems',Obelisks.rewards[level][2]],['Game seconds',boss.timer],['Mean hit',pick.hit],['Real time to clear',pick.hit>0?eta(hits/rate):'Blocked by armor'],['Time available',eta(boss.timer/s.game_speed_multi)],['Damage coverage',pct(pick.hit*Math.floor(s.pickaxe_attack_speed_per_second*boss.timer)/boss.hp)]]);
+      const minimum=Models.requiredDamage(s,boss);
+      card('Pickaxe target','The boost field changes this scenario only. This threshold uses expected damage. Individual attempts can vary.',
+        [['Exported damage',stats.pickaxe_damage],['With selected boost',s.pickaxe_damage],['Damage needed before armor',minimum],
+         ['Increase over export',pct(Math.max(0,minimum/stats.pickaxe_damage-1))],['Remaining after boost',n(Math.max(0,minimum-s.pickaxe_damage))]]);
+      if(level<74)card('Next victories','Estimated required base damage at unchanged attack speed and critical stats. Rewards shown in gems.',
+        Array.from({length:Math.min(5,74-level)},(_,i)=>{
+          const next=Models.obelisk(s,level+i+1);
+          return ['Victory '+(level+i+2)+' · '+n(Obelisks.rewards[level+i+1][2])+' gems',Models.requiredDamage({...s,obelisk_level:level+i+1},next)];
+        }));
+    }
     const resist=Math.floor(armor*s.obelisk_armor_reduction);
     for(const kind of ['pickaxe','bomb']){
       const a=Models.attack(s,kind,kind==='bomb'?0:resist);
@@ -360,12 +381,13 @@ function drawLab(id,s,h){
     card('Lootbug prices','Unit prices only. No purchases are made.',[15,25,35].map(x=>[x+' gems before discount',x-s.lootbug_gem_cost_reduction]));
   }
   if(id==='collection'){
-    const names=['Gem','Freebie','Lootbug','Relic','Skill Bit','Fuel','Cherry','Sushi','Steak','Candy','Frogspawn','Golden Frog'];
+    const names=Gifts.names;
     const stickers=(s.stickers_array||[]).slice(0,12).map((count,i)=>{
       const r=Models.sticker(i,count);
       return [names[i]+' · '+count,(r.percent?n(r.value)+'%':'+'+r.value+' slots')+' · '+r.remaining+' left'];
     });
-    card('Stickers · next cap','Gift bonuses give a chance at 10×. Golden Frog affects frog chance. All bonuses cap at 150 stickers.',stickers);
+    const stickerPanel=card('Stickers · next cap','Gift bonuses give a chance at 10×. Golden Frog affects frog chance. All bonuses cap at 150 stickers.',stickers);
+    add(stickerPanel,'a','Plan sticker packs').href='#stickers';
     card('Expected 10× gift rolls','Per entered number of eligible gifts for each type.',stickers.flatMap((_,i)=>[1,2,11].includes(i)?[]:[[names[i],values[0]*Models.sticker(i,s.stickers_array[i]).value/100]]));
     const arrays=Object.entries(s).filter(([,a])=>Array.isArray(a));
     card('Active entries','Positive entries / exported slots. Empty slots may be locked or reserved by the game.',arrays.map(([k,a])=>[k.replace(/_array$/,'').replaceAll('_',' '),a.filter(v=>v>0).length+' / '+a.length]));
@@ -399,7 +421,6 @@ function drawLab(id,s,h){
         const e=Models.elixir(s,min);
         return [label,n(e.normal)+'s · mean '+n(e.mean)+'s'];
       }));
-    const consumables=['Apple','Banana Coffee','Rock Cake','Primal Meat','Bread','Pike','Juicy Plums','Strawberries','Charge Magnet','Chaos Totem','Drone Juice','Eye of Newt','Skill Bit','Blue Cow','Hamburger','Starfruit','Rainbow Lollipop','Sushi','Lasagna','Ice Cream','Yummy Pizza','Time-Turner','Lootbug Lantern','Frogspawn','Forbidden Sushi','Gold Flake Steak','Cosmic Candy','Buttery Lobster','Frogurt','Sticker Pack'];
     card('Recorded uptime','Values in export units, ordered by the internal item index.',consumables.flatMap((name,i)=>s.item_uptime_array?.[i]>0?[[name,s.item_uptime_array[i]]]:[]));
     const buffs=[[0,90,80],[4,90,80],[10,90,80],[1,120,50],[5,120,50],[11,120,50],[2,150,25],[6,150,25],[9,150,25],[3,180,35/3],[7,180,35/3],[8,0,35/3],[13,600,1]].map(([i,t,w])=>[consumables[i],t,w*100/501]);
     card('Longer buffs · units needed','Base durations from the installed game. Assumes fixed game speed and item duration multiplier.',[[14,600],[15,800],[16,1500],[18,800],[19,800],[20,800],[22,900],[25,500],[26,1200]].map(([i,t])=>[consumables[i],Math.ceil(seconds/(t*s.item_duration_multi))]));

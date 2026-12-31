@@ -224,13 +224,39 @@ const Progression=(()=>{
         stage:optional('arch','arch_current_stage'),highest:optional('arch','arch_highest_stage_ever'),
         ascension:optional('arch','arch_ascension_lvl'),points:series('arch','arch_stat_point_allocation_',7),
         upgrades:series('arch','lvl_arch_upg_',51),fragments:series('arch','fragment_',6)},
+      fishingStarted:optional('fish','fish_is_started'),
+      minerSkins:rows.filter(([section,key])=>section==='skins'&&/^is_new_skin_unlocked_\d+$/.test(key))
+        .map(([section,key])=>number(section,key)),
+      blackHole:{level:optional('stars','lvlBlackHole'),indices:series('stars','BH_RES_INDEX_',3),
+        variance:series('stars','BH_VARIANCE_',3)},
+      unlockedFloor:optional('single_vars','screensUnlocked'),questCount:optional('single_vars','quests_complete_w4'),
+      questDone:optional('single_vars','is_current_w4_quest_complete'),
+      goldenGifts:optional('single_vars','golden_gifts'),
       pp:optional('single_vars','pp'),fuelStock:optional('single_vars','fuel'),
       arcana:{
+        mining:series('arcana','upg_',34),
+        timer:optional('arcana','wizard_exchangeTimer'),bank:optional('arcana','wizard_banked_resets'),
+        tally:series('arcana','wizard_tally_',6),
+        offers:Array.from({length:9},(_,i)=>({
+          cooldown:optional('arcana','wizard_trade_onCooldown_'+i),
+          reward:optional('arcana','wizard_trade_reward_amount_'+i),
+          rarity:optional('arcana','wizard_trade_rarity_'+i),
+          costs:Array.from({length:3},(_,j)=>{
+            const key=i+'_'+j;
+            return {type:optional('arcana','wizard_trade_cost_id_type_'+key),
+              index:optional('arcana','wizard_trade_cost_id_index_'+key),
+              amount:optional('arcana','wizard_trade_cost_amount_'+key)};
+          })
+        })),
+        items:series('items','item_',30),stickers:series('stickers','stickers_',12),
+        chests:[optional('chests','relicChests'),optional('single_vars','mythicChests'),
+          optional('single_vars','divineChests'),optional('chests','chests'),optional('single_vars','crackers')],
+        dronePoints:optional('single_vars','dronePoints'),lucky:optional('arch','arch_lucky_tokens'),
         started:optional('arcana','arcana_is_started'),unlocked:optional('arcana','arcana_altars_unlocked'),
         level:series('arcana','spell_lvl_',13),active:series('arcana','spell_active_time_',13),
         spell:series('arcana','upg_spell_',13),altar:series('arcana','upg_altar_',21),
         exchange:series('arcana','upg_exchange_',36),mana:optional('arcana','mana'),free:optional('arcana','arcana_free_casts'),
-        runes:series('arcana','rune_',5),essence:series('arcana','essence_',5),orbs:series('arcana','orb_',6),
+        runes:series('arcana','rune_',7),essence:series('arcana','essence_',5),orbs:series('arcana','orb_',6),
         pack44:optional('valuepacks','valuePack_44'),pack48:optional('valuepacks','valuePack_48'),
         claimed:optional('single_vars','new_obelisk_rewards_claimed')
       },

@@ -1,4 +1,5 @@
 """Persistent, installation-specific Flask signing key."""
+import errno
 import json
 import os
 from pathlib import Path
@@ -43,7 +44,13 @@ def load_or_create_secret_key(path: Path) -> str:
             except PermissionError as exc:
                 # Concurrent Windows renames can briefly deny read access even
                 # though the winner has already published a complete key.
-                if getattr(exc, "winerror", None) not in (5, 32, 33) or attempt == 6:
+                # The Windows C runtime can report a sharing violation as
+                # EACCES without a native winerror on open().
+                code = getattr(exc, "winerror", None)
+                conflict = code in (5, 32, 33) or (
+                    os.name == "nt" and code is None and exc.errno == errno.EACCES
+                )
+                if not conflict or attempt == 6:
                     raise
                 time.sleep(0.01 * (2 ** attempt))
         data = json.loads(content)

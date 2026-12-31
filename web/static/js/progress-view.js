@@ -9,7 +9,7 @@ const progressInputs={
     ...['Common','Rare','Epic','Legendary','Mythic','Divine'].map(name=>[name+' crafts',0])],
   infernal:Progression.categories.map(name=>[name,0])
 };
-const importPages=new Set(['arch',...Object.keys(arcanaPages),...Object.keys(digPages),...Object.keys(resourcePages),...Object.keys(progressPages),'cardbook','rolls','docks','power','grades','relicbook','challenges','starlevels','fishboard','telescope','tackle','skills','contracts','workshop']);
+const importPages=new Set([...Object.keys(worldPages),...Object.keys(obeliskPages),'stickers','gifts','golden','arch',...Object.keys(arcanaPages),...Object.keys(digPages),...Object.keys(resourcePages),...Object.keys(progressPages),'cardbook','rolls','docks','power','grades','relicbook','challenges','starlevels','fishboard','telescope','tackle','skills','contracts','workshop']);
 function inventoryCost(total,stock,n){
   if(stock==null)return n(total);
   return n(total)+(stock>=total?' · Covered':' · Short '+n(total-stock));
@@ -19,6 +19,7 @@ let loadedFish=false,progressInventory=null;
 function loadProgressDefaults(stats){
   if(loadedFish)return;
   loadedFish=true;
+  progressFields('gifts')[2].value=Number(stats.fishing_rod_power>0&&stats.obelisk_level>=37);
   progressFields('regular')[1].value=stats.worlds_unlocked??1;
   const inputs=progressFields('infernal');
   for(const [i,array] of [[5,stats.fishing_regular_card_array],[7,stats.fishing_legendary_card_levels_array]]){
@@ -29,7 +30,7 @@ function connectProgress(){
   const button=$('progress-import'),status=$('progress-status');
   let saved=null,controller=null;
   const all=()=>[...importPages].flatMap(progressFields);
-  const picks=[...Object.keys(arcanaPages).map(id=>id+'-pick'),'digshop-pick','veins-pick','tributes-pick','coalshop-pick','gild-card','roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
+  const picks=['research-zone','research-double','research-world','bh-slot-0','bh-slot-1','bh-slot-2','stickers-pick',...Object.keys(arcanaPages).map(id=>id+'-pick'),'digshop-pick','veins-pick','tributes-pick','coalshop-pick','gild-card','roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
   function fillGrade(){
     const i=Number($('grade-suit').value),inputs=progressFields('grades');
     inputs[4].value=progressInventory?.cardLevels.Drone[i]??0;
@@ -82,6 +83,8 @@ function connectProgress(){
       saved??=all().map(input=>input.value);
       selections??=picks.map(id=>$(id).value);
       for(const id of Object.keys(arcanaPages))fillArcana(id,true);
+      importWorlds(v.inventory,fill);
+      importObelisk(v.inventory);
       fillStars();
       fillMaterial();
       fillGrade();
@@ -99,6 +102,11 @@ function connectProgress(){
         fillBlockCards();
       }
       fill('gild',[v.gems,v.inventory.pp,v.inventory.Gold]);
+      fill('stickers',[v.inventory.arcana.items[29]]);
+      const skins=v.inventory.minerSkins;
+      fill('gifts',[v.inventory.arcana.chests[4],v.inventory.arch.ascension,v.inventory.fishingStarted,
+        skins.length?Number(skins.includes(0)):null,skins.length?Number(skins.includes(1)):null]);
+      fill('golden',[v.inventory.goldenGifts]);
       fill('generator',[v.inventory.generator,null,v.inventory.fuelStock,v.inventory.coal,v.gems]);
       fill('coalshop',[v.inventory.generator,v.inventory.coal,v.inventory.coalLevels[Number($('coalshop-pick').value)]]);
       setTributeFields(true);

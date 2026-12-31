@@ -1,5 +1,6 @@
 """Key persistence checks without importing the app or starting the bot."""
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+import errno
 import json
 import multiprocessing
 import os
@@ -54,6 +55,20 @@ class SecretKeyTests(unittest.TestCase):
                     self.assertEqual(read.call_count, 3)
                     self.assertEqual(sleep.call_count, 2)
                     self.assertEqual(path.read_bytes(), original)
+
+    @unittest.skipUnless(os.name == "nt", "Windows CRT file sharing")
+    def test_windows_eacces_without_native_code_retries_read(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            path = Path(directory) / "web_secret.json"
+            key = load_or_create_secret_key(path)
+            content = path.read_text(encoding="utf-8")
+            conflict = PermissionError(errno.EACCES, "Permission denied", str(path))
+            with patch.object(Path, "read_text", side_effect=[conflict, content]), patch(
+                "web.secret_key.time.sleep"
+            ) as sleep:
+                self.assertEqual(load_or_create_secret_key(path), key)
+                sleep.assert_called_once_with(0.01)
+            self.assertEqual(path.read_text(encoding="utf-8"), content)
 
     def test_persistent_windows_read_conflict_fails_after_bounded_retries(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as directory:
