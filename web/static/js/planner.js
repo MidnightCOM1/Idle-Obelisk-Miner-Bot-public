@@ -26,7 +26,8 @@ function selectPage(){
     btn.setAttribute('aria-pressed',btn.dataset.id===active);
     $(btn.dataset.id).hidden=btn.dataset.id!==active;
   }
-  $('scenario').hidden=['arch','event','collection','economy','impact','pets'].includes(active);
+  $('progress-tools').hidden=!Object.hasOwn(progressPages,active);
+  $('scenario').hidden=Object.hasOwn(progressPages,active)||['arch','event','collection','economy','impact','pets'].includes(active);
   $('speed').parentElement.hidden=['offline','mining','sky','targets'].includes(active);
   render();
 }
@@ -113,6 +114,15 @@ function render(){
   if(Object.hasOwn(labs,active)){drawLab(active,s,h);return;}
   if(active==='event'){eventPlan();return;}
   if(active==='arch'){
+    const xpBox=clear('arch-levels');
+    const lvl=val('arch-level'),goal=val('arch-goal'),earned=val('arch-progress');
+    if(Number.isInteger(lvl)&&Number.isInteger(goal)&&goal>lvl&&Number.isFinite(earned)){
+      const xp=Models.digXP(lvl,goal,earned);
+      metric(xpBox,'Next level',fmt(xp.next)+' XP');
+      metric(xpBox,'Remaining to goal',fmt(xp.left)+' XP');
+      metric(xpBox,'Time to goal',duration(3600*xp.left/val('arch-rate')));
+      bar(xpBox,earned/xp.next);
+    }else add(xpBox,'p','Enter valid levels with a higher target.');
     const a=Farm.dig(readNumber($('points'),175),val('damage'),val('crit'),val('armor'),$('focus').value);
     const el=clear('skills');
     for(const [k,label,cap] of [['str','Strength',50],['agi','Agility',50],['per','Perception',25],['int','Intellect',25],['luck','Luck',25]])
@@ -123,7 +133,10 @@ function render(){
     return;
   }
   if(active==='offline'){
-    const m=Farm.offline(h,$('founder').checked,$('lock').checked,$('keeper').checked);
+    const placement=$('placement').value;
+    $('slots-label').hidden=['match','miss'].includes(placement);
+    const slots=placement==='match'?5:placement==='miss'?0:val('slots');
+    const m=Farm.offline(h,$('founder').checked,placement==='match',$('keeper').checked,slots);
     const el=clear('off-table');
     for(const [k,label] of Object.entries(offLabels)){
       metric(el,label,fmt(m[k]*val('rate-'+k))+' · '+fmt(m[k]/h*100)+'% of online');
@@ -144,7 +157,8 @@ function render(){
     metric(fish,'Star spawns',fmt(stars));metric(fish,'Super Star spawns',fmt(stars*Math.min(1,s.super_star_spawn_multi/100)));
     const craft=clear('craft'),avg=Farm.craft(s)*val('card-mult'),paid=Math.floor(val('ore')/val('cost'));
     metric(craft,'Expected bars per craft',fmt(avg));metric(craft,'Paid crafts',fmt(paid));
-    metric(craft,'Expected bars incl. free crafts',fmt(avg*paid/(1-Farm.p(s.free_craft_chance))));
+    metric(craft,'Expected bars incl. free crafts',fmt(avg*paid/(1-Farm.p(Math.floor(s.free_craft_chance)))));
+    metric(craft,'Craft All · estimated bars',fmt(Math.floor(Farm.craft(s,true)*val('card-mult')*paid/(1-Farm.p(s.free_craft_chance)))));
     const drones=clear('drones');
     for(const key of Object.keys(s).filter(k=>/^is_drone_.*_equipped$/.test(k)&&s[k])){
       const name=key.slice(9,-9);
@@ -183,11 +197,12 @@ async function load(){
     const r=await fetch('/api/live-stats');if(!r.ok)throw Error();
     const {data}=await r.json();if(!data.stats)throw Error();
     if(!Object.keys(stats).length)document.querySelectorAll('#combat input')[3].value=data.stats.obelisk_level??0;
-    stats=data.stats;populateTargets(data);$('asof').textContent=data.version+' · Exported '+new Date(data.exported*1000).toLocaleString()+' · Scenarios stay in this tab';
+    stats=data.stats;populateTargets(data);loadProgressDefaults(stats);
+    $('keeper').checked=!!stats.skill_tree_nodes_array?.[15];$('asof').textContent=data.version+' · Exported '+new Date(data.exported*1000).toLocaleString()+' · Scenarios stay in this tab';
     reset();
   }catch{$('asof').textContent='No current export available. Use the Stats viewer to import data.';}
 }
 $('reset').onclick=reset;$('reload').onclick=load;
 document.querySelector('main').addEventListener('input',render);
 window.addEventListener('hashchange',selectPage);
-selectPage();load();
+connectProgress();selectPage();load();

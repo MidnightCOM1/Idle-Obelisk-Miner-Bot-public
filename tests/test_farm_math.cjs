@@ -44,3 +44,10 @@ test('archaeology spends only available points',()=>{
     assert.ok(a.chance>=0 && a.chance<=1);
   }
 });
+
+test('offline star placement and item skill',()=>{
+  assert.equal(Farm.offline(10,false,false,false,0).stars,0);
+  assert.equal(Farm.offline(10,false,false,false,3).stars,5.1);
+  assert.equal(Farm.offline(10,false,true,true).stars,8.5);
+  assert.equal(Farm.offline(10,false,true,true).items,6);
+});

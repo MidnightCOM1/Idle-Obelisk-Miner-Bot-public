@@ -16,6 +16,16 @@
       viewer.parentElement.append(' · Browser storage unavailable');
     } finally { sync(); }
   });
+  const progressKey='iom.planner.progressImport';
+  const progressToggle=document.getElementById('progress-toggle');
+  const progressButton=document.getElementById('progress-import');
+  progressToggle?.addEventListener('change',()=>{
+    try{
+      if(progressToggle.checked)localStorage.setItem(progressKey,'on');
+      else localStorage.removeItem(progressKey);
+    }catch{progressToggle.disabled=true;}
+    sync();
+  });
   const key = 'iom.planner.trainingImport';
   const toggle = document.getElementById('training-import-toggle');
   const button = document.getElementById('from-save');
@@ -26,6 +36,10 @@
       document.body.hidden = !allowed();
       if(!allowed()) location.replace('/');
     }
+    let progress=false;
+    try{progress=localStorage.getItem(progressKey)==='on';}catch{}
+    if(progressButton)progressButton.hidden=!progress;
+    if(progressToggle)progressToggle.checked=progress;
     let enabled = false;
     try {
       enabled = localStorage.getItem(key) === 'on';
@@ -46,7 +60,7 @@
     sync();
   });
   window.addEventListener('storage', event => {
-    if (event.key === 'iom.root.viewer' || event.key === key || event.key === null) sync();
+    if (event.key === progressKey || event.key === 'iom.root.viewer' || event.key === key || event.key === null) sync();
   });
   window.addEventListener('pageshow', sync);
   sync();

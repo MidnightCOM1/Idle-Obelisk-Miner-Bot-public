@@ -6,11 +6,16 @@
 <script defer src="/static/js/farm-math.js"></script><script defer src="/static/js/training.js"></script>
 <script defer src="/static/js/training-preference.js"></script>
 <script defer src="/static/js/game-models.js"></script>
+<script defer src="/static/js/progression.js"></script>
+<script defer src="/static/js/progress-view.js"></script>
 <script defer src="/static/js/game-labs.js"></script>
 <script defer src="/static/js/planner.js"></script></head>
 <body><header><a href="/">← Dashboard</a><a href="/stats">Stats viewer ↗</a></header>
 <main><div class="line"><div><p class="eyebrow">IOM / FORECAST</p><h1>Farm planner</h1><p id="asof" role="status">Reading the latest stats…</p></div>
 <button id="reload">Refresh data</button></div>
+<div id="progress-tools" hidden>
+<button type="button" id="progress-import" hidden>Read progress from Z:</button>
+<span id="progress-status" role="status"></span></div>
 <nav id="tabs" aria-label="Calculators"></nav>
 <section id="scenario" class="panel">
   <div class="line"><label>Hours <input id="hours" type="number" value="8" min=".25" max="168" step=".25"></label>
@@ -44,10 +49,20 @@
 <article><h2>Equipped drones</h2><div id="drones"></div><p>Fuel status at export time. Fuel grades are not a countdown.</p></article>
 </section>
 <section id="offline" class="page" hidden><article><h2>Overnight gains</h2>
-<div class="inputs"><label><input id="founder" type="checkbox"> Founder</label><label><input id="lock" type="checkbox"> Ctrl+F or Ctrl+S</label><label><input id="keeper" type="checkbox"> Chronokeeper</label></div>
-<p>Enter measured online rates per real hour, including speed. The speed control does not rescale these observations.</p>
+<div class="inputs"><label><input id="founder" type="checkbox"> Founder</label><label>Star placement <select id="placement"><option value="rotate">Rotating</option><option value="follow">Following</option><option value="match">Locked on current floor</option><option value="miss">No match</option></select></label>
+<label id="slots-label">Eligible floors out of 5 <input id="slots" type="number" min="0" max="5" value="1"></label><label><input id="keeper" type="checkbox"> Chronokeeper</label></div>
+<p>Enter measured online rates per real hour, including speed. Count the selected star’s matching floor slots when rotating or unlocked slots when following. Enter its online rate on a matching floor. The speed control does not rescale these observations.</p>
 <div id="off-inputs" class="inputs"></div><div id="off-table"></div><p id="off-note"></p></article></section>
-<section id="arch" class="page" hidden><article><h2>Archaeology · skill allocation</h2>
+<section id="arch" class="page" hidden><article>
+<h2>Archaeology · level progress</h2>
+<div class="inputs">
+<label>Level <input type="number" id="arch-level" value="0" min="0" max="999"></label>
+<label>XP this level <input type="number" id="arch-progress" value="0" min="0" step="any"></label>
+<label>Target level <input type="number" id="arch-goal" value="10" min="1" max="1000"></label>
+<label>XP / h <input type="number" id="arch-rate" min="0" value="100" step="any"></label>
+</div><div id="arch-levels"></div>
+<p>Enter XP earned toward the next level. Each next level costs 10 × 1.2 raised to the new level, rounded up.</p>
+</article><article><h2>Archaeology · skill allocation</h2>
 <div class="inputs"><label>Points <input id="points" type="number" min="0" max="175" value="40"></label>
 <label>Base damage <input id="damage" type="number" min="1" max="1e15" value="20"></label>
 <label>Base crit % <input id="crit" type="number" min="0" max="100" value="5"></label>
@@ -65,5 +80,5 @@
 <div class="scroll"><table><thead><tr><th>Available</th><th>Wave</th><th>Level</th><th>Next</th><th>Buy</th><th>Cost</th></tr></thead><tbody id="nodes"></tbody></table></div>
 <p>The eight nodes at waves 26 and 30 require Corrupted mode. Normal training caps. Higher or corrupted levels are shown as already capped. Next price = base × growth raised to the current level, rounded to the nearest coin. Verify prices in the current season.</p>
 </article></section>
-<footer>Local calculations · No purchases or game inputs · Values are estimates. Check the version and current buffs before planning.</footer>
+<footer>Based on Android v2.2.66. Check model assumptions before comparing results. Input scenarios and averages are estimates.<br>Local calculations · No purchases or game inputs · Check active buffs and version before planning.</footer>
 </main></body></html>

@@ -1,15 +1,15 @@
 'use strict';
-const labs={
+const labs={...progressPages,
   combat:'Combat',mining:'Mining',docks:'Fishing',power:'Drones',sky:'Stars',
   economy:'Contracts & chests',collection:'Collection',pets:'Pets',targets:'Goals & rates',supplies:'Buffs & supplies',impact:'Upgrade impact'
 };
-const fields={
+const fields={...progressInputs,
   pets:[['Skin A bonus %',0],['Eligible actions',1000],['Level cap',10,1]],
   supplies:[['Item rolls',1000],['Banked packs',0],['Banked Lootbugs',0],['Relic chance % / roll',0],['Skill Bit chance % / roll',0]],
   impact:[['Upgrade increase %',10]],
-  combat:[['Target HP',1e20,1],['Base armor',0],['Bomb stock',100],['Obelisk level',0]],
+  combat:[['Target HP',1e20,1],['Base armor',0],['Bomb stock',100],['Obelisk level',0],['Pickaxe boost %',0]],
   mining:[['Screens cleared / h',1000],['Base vein chance %',1],['Base ore / rock',1],['Base sell price',1]],
-  docks:[['Dock power',100],['Fish rating',100,1],['Ticks per cycle',5,1],['Fish goal',1000],['Tier 2 tick reduction',0]],
+  docks:[['Dock power',100],['Fish rating',100,1],['Ticks per cycle',5,1],['Fish goal',1000],['Drones assigned',0],['Fisher assigned (0 or 1)',1]],
   power:[['Generator level',1],['Fueled drones',1],['Coal / refill',1],['Base duration (s)',60,1],['Coal on hand',0]],
   sky:[['Eligible clears / h',1000],['Star goal',100],['Minutes remaining on floor',30]],
   economy:[['Contracts completed',100],['Points goal',1000],['Chests opened',100],['Lootfrog spawns',10]],
@@ -95,28 +95,40 @@ function drawLab(id,s,h){
     if(note)add(c,'p',note);
     return c;
   }
+  if(Object.hasOwn(progressPages,id)){
+    drawProgress(id,values,s,{card,n,pct,eta});return;
+  }
   function tiers(type,count,names){
     const rows=variants(s,type,count,names);
-    card(type.replaceAll('_',' ')+' · '+n(count),'Nested scenario. Each higher tier requires the previous one. Counts include higher tiers.',
+    card(type.replaceAll('_',' ')+' · '+n(count),'Eligible bonuses include higher tiers. Rainbow ore pays only on a Golden roll.',
       [...rows.map(r=>[r.name,r.count]),['Mean multiplier',n(rows.at(-1).average)+'×']]);
     return rows.at(-1).average;
   }
   if(id==='combat'){
-    const [hp,armor,stock,level]=values;
+    const [hp,armor,stock,level,boost]=values;
+    s.pickaxe_damage*=1+boost/100;
     if(level>75||!Number.isInteger(level)){add(out,'p','Enter a whole level from 0 to 75.');return;}
     const boss=Models.obelisk(s,level);
     const rate=s.pickaxe_attack_speed_per_second*s.game_speed_multi;
     const pick=Models.attack(s,'pickaxe',boss.armor);
     const hits=Math.ceil(boss.hp/pick.hit);
     card('Obelisk · level '+level,'Pickaxe alone at a constant attack rate. The game applies armor before critical hits. The displayed time is a mean-damage estimate.',
-      [['HP',boss.hp],['Armor',boss.armor],['Gem reward',boss.gems],['Game seconds',boss.timer],['Mean hit',pick.hit],['Real time to clear',eta(hits/rate)],['Time available',eta(boss.timer/s.game_speed_multi)],['Damage coverage',pct(pick.hit*s.pickaxe_attack_speed_per_second*boss.timer/boss.hp)]]);
+      [['HP',boss.hp],['Armor',boss.armor],['Gem reward',boss.gems],['Game seconds',boss.timer],['Mean hit',pick.hit],['Real time to clear',pick.hit>0?eta(hits/rate):'Blocked by armor'],['Time available',eta(boss.timer/s.game_speed_multi)],['Damage coverage',pct(pick.hit*s.pickaxe_attack_speed_per_second*boss.timer/boss.hp)]]);
+    const minimum=Models.requiredDamage(s,boss);
+    card('Pickaxe target','The boost field changes this scenario only. This threshold uses expected damage. Individual attempts can vary.',
+      [['Exported damage',stats.pickaxe_damage],['With selected boost',s.pickaxe_damage],['Damage needed before armor',minimum],
+       ['Increase over export',pct(Math.max(0,minimum/stats.pickaxe_damage-1))],['Remaining after boost',n(Math.max(0,minimum-s.pickaxe_damage))]]);
+    card('Next levels','Estimated required base damage at unchanged attack speed and critical stats. Rewards shown in gems.',
+      Array.from({length:Math.min(5,75-level)},(_,i)=>{
+        const next=Models.obelisk(s,level+i+1);
+        return ['Level '+(level+i+1)+' · '+n(next.gems)+' gems',Models.requiredDamage(s,next)];
+      }));
     const resist=Math.floor(armor*s.obelisk_armor_reduction);
     for(const kind of ['pickaxe','bomb']){
-      const a=Models.attack(s,kind,resist);
+      const a=Models.attack(s,kind,kind==='bomb'?0:resist);
       const hit=a.hit;
       const needed=Math.ceil(hp/hit);
-      const rate=s.pickaxe_attack_speed_per_second*s.game_speed_multi;
-      card(kind==='bomb'?'Bomb volley':'Pickaxe DPS','Custom target. Armor before nested crits, single target, no extra buffs.',
+      card(kind==='bomb'?'Bomb volley':'Pickaxe DPS',kind==='bomb'?'Unarmored stock estimate. Fire All has separate handling.':'Custom target. Armor before nested crits, single target, no extra buffs.',
         [['Average crit multiplier',n(a.chain)+'×'],['Omega chance / hit',pct(a.omega)],['Mean damage after armor',hit],['Hits to target',needed],
         ...(kind==='bomb'?[['Expected shots incl. free',attempts(stock,s.bomb_free_chance)],['Damage from stock',hit*attempts(stock,s.bomb_free_chance)],['Expected Cherry charges',stock*factor(s.bomb_cherry3x_chance,3)]]:
         [['Damage / real second',rate*hit],['Clear time',eta(needed/rate)],['Custom target armor',resist]])]);
@@ -128,12 +140,14 @@ function drawLab(id,s,h){
     const veins=rocks*prob(chance*s.vein_spawn_rate_multi);
     const v=tiers('vein',veins,['golden','rainbow']);
     const o=tiers('ore',rocks,['golden','rainbow']);
-    const f=tiers('floor',screens,['golden','rainbow','prismatic','galactic']);
+    const floor=Models.floors(s,screens),f=floor.average;
+    card('Floor rolls','Golden rolls separately. Galactic requires Rainbow, and Prismatic requires Galactic.',
+      [['Golden',floor.gold],...floor.rows.map(r=>[r.name,r.count]),['Mean multiplier',n(f)+'×']]);
     const portals=rocks*prob(s.void_portal_chance);
     const portal=tiers('void_portal',portals,['golden','rainbow','galactic']);
-    const total=rocks*ore*s.ore_income_multi*o*f;
+    const total=rocks*ore*s.ore_income_multi*o*f*factor(s.multi_rock_chance,3);
     card('Yield scenario','Assumes independent floor and rock bonuses. Portal and vein yields shown separately, before zone adjustments.',
-      [['Base rocks',rocks],['Ore including floor tiers',total],['Gross sale value',total*price*s.ore_sell_price_multi],['Gleaming veins',veins*prob(s.gleaming_vein_chance)],['Vein units',veins*v*s.vein_income_multi*factor(s.gleaming_vein_chance,s.gleaming_vein_multi)],['Portal units',portals*portal*s.void_portal_base_multi]]);
+      [['Base rocks',rocks],['Triple-size rocks',rocks*prob(s.multi_rock_chance)],['Ore including floor tiers',total],['Gross sale value',total*price*s.ore_sell_price_multi],['Gleaming veins',veins*prob(s.gleaming_vein_chance)],['Vein units',veins*v*s.vein_income_multi*factor(s.gleaming_vein_chance,s.gleaming_vein_multi)],['Portal units',portals*portal*s.void_portal_base_multi]]);
   }
   if(id==='pets'){
     const [skin,actions,cap]=values;
@@ -157,20 +171,33 @@ function drawLab(id,s,h){
     });
   }
   if(id==='docks'){
-    const [power,rating,required,goal,reduction]=values;
+    const [power,rating,required,goal,drones,fisher]=values;
+    if(![0,1].includes(fisher)||!Number.isInteger(drones)||drones>s.fishing_drone_capacity){
+      add(out,'p','Choose 0 or 1 fisher and up to '+s.fishing_drone_capacity+' drones.');return;
+    }
+    const tier1=Models.dockPower(s,0,fisher,drones),tier2=Models.dockPower(s,6,fisher,drones);
+    card('Assigned power','The species list uses this loadout on each dock separately. The custom calculation uses the manual power above.',[['Tier 1',tier1],['Tier 2',tier2]]);
     const r=Models.fish(s,seconds,required,power,rating);
-    card('Selected dock','Uses 60 frames per game second, independent tick bonuses and average cycles. Each rolled catch count is capped at 9.99. Enter total dock power including drones.',
+    card('Custom fish','Uses 60 frames per game second, separate tick bonuses and average cycles. Each rolled catch count is capped at 9.99. Enter total dock power including drones.',
       [['Ticks',r.ticks],['Meter fills',r.cycles],['Catch chance',pct(r.catchRate)],['Guaranteed per fill',Math.floor(r.catchRate)],['Chance of one extra',pct(r.extra)],['Expected catches',r.catches],['Time to catch goal',eta(timeTo(goal,r.catches/(h*3600)))],['Income units',r.catches*s.fishing_income_multi]]);
     const shiny=1+prob(s.fishing_shiny_chance)*(s.fishing_shiny_multi*factor(s.fishing_super_shiny_chance,s.fishing_super_shiny_multi)-1);
-    card('Species at entered dock power','Adjusted tick requirements. Each row gives the power requirement and estimated income including shiny bonuses, before individual cards and dock upgrades.',
+    const fishNames=[
+      'Guppy','Bass','Catfish','Golden Trout','Sandscale Carp','Armored Roller','Spiny Puffer','Scarabshoe Crab',
+      'Snow-bellied Swarmer','Frostshell Crab','Frostdrip Spearfish','Auroreel','Coralstar','Anchorfin Stingray','Pearlescent Tetra','Gem Whale',
+      'Ionizing Eel','Gammangler Fish',"Elephant's Blob",'Wastefish','Hadal Crusher','Live Sea Mine','Ventilator Remora','Wreckshell Pilferer',
+      'Stonescale Carp','Sturgem','Conductive Eel','Arapaim-al','Molten Archerfish','Lava Snail','Obsidian-Tooth Barracuda','Basalturtle',
+      'Sunglazed Flying Fish','Cloudcutter Manta','Shocksailfish','Lunar Sunfish','Lanternfish Comet','UFO','Sub-Solar Squid','Planetary Jellyfish',
+      'Heliocentric Clam','Gamma Rayburst Shrimp','Galaxia Whale','Dark Matter Blackdragon'
+    ];
+    card('Species at assigned power','Adjusted tick requirements. Each row gives the power requirement and estimated income including shiny bonuses, before individual cards and dock upgrades.',
       ['Lake','Desert','Tundra','Ocean','Nuclear','Abyss','Cave','Volcano','Sky','Solaris','Galaxy'].flatMap((dock,d)=>
         Array.from({length:4},(_,j)=>{
-          const powerNeeded=Models.rating(d,j);
-          const f=Models.fish(s,seconds,Models.dockTicks(s,d,reduction),power,powerNeeded);
-          return [dock+' '+(j+1)+' · '+n(powerNeeded),n(f.catches*s.fishing_income_multi*shiny)];
+          const powerNeeded=Models.rating(d,j,s.obelisk_level);
+          const f=Models.fish(s,seconds,Models.dockTicks(s,d),d>=6?tier2:tier1,powerNeeded);
+          return [dock+' · '+fishNames[d*4+j]+' · '+n(powerNeeded),n(f.catches*s.fishing_income_multi*shiny)];
         })));
-    card('Meter fills by dock','Includes the Abyss skill, legendary tribute and entered tier 2 reduction.',Object.entries({Lake:5,Desert:8,Tundra:12,Ocean:16,Nuclear:22,Abyss:30,Cave:40,Volcano:50,Sky:60,Solaris:70,Galaxy:80}).map(([name],d)=>{
-      const t=Models.dockTicks(s,d,reduction);return [name+' · '+t+' ticks',r.ticks/t];
+    card('Meter fills by dock','Includes the Abyss skill, legendary tribute and tier 2 enhancement.',Object.entries({Lake:5,Desert:8,Tundra:12,Ocean:16,Nuclear:22,Abyss:30,Cave:40,Volcano:50,Sky:60,Solaris:70,Galaxy:80}).map(([name],d)=>{
+      const t=Models.dockTicks(s,d);return [name+' · '+t+' ticks',r.ticks/t];
     }));
     card('Shiny fish','Assumes Super Shiny requires a Shiny catch.',[
       ['Shiny',r.catches*prob(s.fishing_shiny_chance)],['Super Shiny',r.catches*prob(s.fishing_shiny_chance)*prob(s.fishing_super_shiny_chance)]]);
@@ -185,6 +212,10 @@ function drawLab(id,s,h){
     card('Drone loadout','Fuel grades from the export.',Object.keys(s).filter(k=>k.endsWith('_fuel_grade')).map(k=>{
       const name=k.slice(0,-11);return [name+' · '+s[k],s['is_drone_'+name+'_equipped_and_fueled']?'Fueled':s['is_drone_'+name+'_equipped']?'Equipped':'Idle'];
     }));
+    card('Fuel per refill','Real time at selected game speed, using each exported fuel grade.',Object.keys(s).filter(k=>k.endsWith('_fuel_grade')).map(k=>{
+      const name=k.slice(0,-11);
+      return [name,duration(Models.suitSeconds(s,name))];
+    }));
     card('Drone bonuses','', [['Active slots',s.drone_count],['Suit cap',s.drone_suit_cap],['Attack speed',pct(s.drone_attack_speed_percent/100)],['Damage',pct(s.drone_damage_percent/100)],['Triple damage chance',pct(s.drone_triple_damage_chance/100)],['Rapid fire chance',pct(s.drone_rapid_fire_chance/100)],['Fuel save chance',pct(s.coal_fuel_save_chance/100)]]);
   }
   if(id==='sky'){
@@ -194,18 +225,29 @@ function drawLab(id,s,h){
     for(const [kind,count,multi] of [['star',events,factor(s.star_double_spawn_chance,2)*factor(s.star_triple_spawn_chance,3)],['super_star',events*superP,factor(s.super_star_triple_chance,3)*factor(s.super_star_10x_chance,10)]]){
       const amount=count*multi;
       const bonus=['radiant','supernova','supergiant'].reduce((m,t)=>m*factor(s[kind+'_'+t+'_chance'],s[kind+'_'+t+'_multi']),1);
-      card(kind==='star'?'Regular stars':'Super stars','Independent bonus scenario on eligible floors. Assumes every spawn is collected for the goal.',
+      card(kind==='star'?'Regular stars':'Super stars','On eligible floors. The goal assumes all stars are collected and variant bonuses multiply.',
         [['Spawn events',count],['Chance before rotation',pct(chanceOf(rate*minutes/60,100*p*(kind==='star'?1:superP)))],['Stars after spawn bonuses',amount],['Expected auto-catches',amount*prob(s.star_auto_catch_chance)],['Yield incl. variants',amount*bonus*s.all_star_multi],['Time to goal',eta(timeTo(goal,amount*bonus*s.all_star_multi/(3600*h)))]]);
     }
   }
   if(id==='economy'){
     const [count,goal,chests,frogs]=values;
-    const points=s.contract_points_rewarded*['double','triple','5x','10x'].reduce((a,k,i)=>a*factor(s['contract_'+k+'_points_chance'],[2,3,5,10][i]),1);
+    const points=s.contract_points_rewarded*['double','triple','5x','10x'].reduce((a,k,i)=>{
+      const scale=i===0?1:10;
+      return a*factor(Math.floor(s['contract_'+k+'_points_chance']*scale)/scale,[2,3,5,10][i]);
+    },1);
     card('Contract points','The game rolls four multipliers separately. The goal uses the average rate.',[['Points per contract',points],['Total points',points*count],['Contracts for goal',Math.ceil(goal/points)],['At least one 10×',pct(chanceOf(count,s.contract_10x_points_chance))],['Cost reduction',s.contract_cost_reduction],['Upgrade discount',pct(s.contract_upgrade_cost_reduction)]]);
     const rolls=Models.chestRolls(s);
     card('Item chests','Stored chests already include acquisition bonuses. Each opening uses the base roll plus the chest upgrade.',[['Rolls per chest',rolls],['Total rolls',rolls*chests],['Double chance when acquired',pct(s.chest_double_chance/100)]]);
     const spawned=frogs*factor(s.lootfrog_triple_spawn_chance,3)*factor(s.lootfrog_10x_spawn_chance,10);
     card('Lootfrogs','Assumes independent spawn and reward modifiers, immediate collection.',[['Capacity',s.lootfrog_capacity],['Expected frogs',spawned],['Golden frogs',spawned*prob(s.lootfrog_golden_chance)],['Base loot units',spawned*s.lootfrog_loot_multi*['big','massive','golden'].reduce((m,k)=>m*factor(s['lootfrog_'+k+'_chance'],s['lootfrog_'+k+'_multi']),1)],['Caught so far',s.lootfrogs_caught]]);
+    const boost=s.lootbug_loot_multi;
+    const partial=x=>{
+      const v=x*boost,lo=Math.floor(v);
+      return Number.isInteger(v)?n(v):lo+' or '+(lo+1)+' · '+pct(v-lo)+' extra';
+    };
+    card('Lootbug · paid quantity per unit','Random rounding can add one unit. Prices use the exported discount. Locked offers may not appear.',[
+      ['Item chests',partial(3)],['Relic chests',partial(1)],['Cherry charges',partial(100)],['Fishing ticks',partial(12)],
+      ['Ore / speed / veins / stars',n(10*boost)+' min'],['Bomb recharge',n(2*boost)+' min'],['Auto-catch',n(20*boost)+' min']]);
     card('Lootbug prices','Unit prices only. No purchases are made.',[15,25,35].map(x=>[x+' gems before discount',x-s.lootbug_gem_cost_reduction]));
   }
   if(id==='collection'){
@@ -235,11 +277,11 @@ function drawLab(id,s,h){
       ['Expected relic chests',r.rolls*prob(relic)+r.extraRelics],['Expected Skill Bits',r.rolls*prob(bits)],['Skill point equivalents',r.rolls*prob(bits)/10]]);
     const consumables=['Apple','Banana Coffee','Rock Cake','Primal Meat','Bread','Pike','Juicy Plums','Strawberries','Charge Magnet','Chaos Totem','Drone Juice','Eye of Newt','Skill Bit','Blue Cow','Hamburger','Starfruit','Rainbow Lollipop','Sushi','Lasagna','Ice Cream','Yummy Pizza','Time-Turner','Lootbug Lantern','Frogspawn','Forbidden Sushi','Gold Flake Steak','Cosmic Candy','Buttery Lobster','Frogurt','Sticker Pack'];
     card('Recorded uptime','Values in export units, ordered by the internal item index.',consumables.flatMap((name,i)=>s.item_uptime_array?.[i]>0?[[name,s.item_uptime_array[i]]]:[]));
-    const buffs=[['Apple',90,16],['Bread',90,16],['Drone Juice',90,16],['Banana Coffee',120,10],['Pike',120,10],['Eye of Newt',120,10],['Rock Cake',150,5],['Juicy Plums',150,5],['Chaos Totem',150,5],['Primal Meat',180,2.33],['Strawberries',180,2.33],['Blue Cow',600,.2]];
+    const buffs=[[0,90,80],[4,90,80],[10,90,80],[1,120,50],[5,120,50],[11,120,50],[2,150,25],[6,150,25],[9,150,25],[3,180,35/3],[7,180,35/3],[8,0,35/3],[13,600,1]].map(([i,t,w])=>[consumables[i],t,w*100/501]);
     card('Longer buffs · units needed','Base durations from the installed game. Assumes fixed game speed and item duration multiplier.',[[14,600],[15,800],[16,1500],[18,800],[19,800],[20,800],[22,900],[25,500],[26,1200]].map(([i,t])=>[consumables[i],Math.ceil(seconds/(t*s.item_duration_multi))]));
     card('Tier 1 · supply needed','Units for full coverage over the selected hours. Fixed speed, including any active boosts. Verify durations against your current version.',
-      buffs.map(([name,time])=>[name,Math.ceil(seconds/(time*s.item_duration_multi))]));
-    card('Tier 1 · expected stock','Illustrative drop rates per roll. These values have not been verified for this version.',buffs.map(([name,time,p])=>[name,n(rolls*p/100)+' · '+pct(chanceOf(rolls,p))+' ≥ 1']));
+      buffs.filter(([,time])=>time>0).map(([name,time])=>[name,Math.ceil(seconds/(time*s.item_duration_multi))]));
+    card('Tier 1 · expected stock','All eligible candidates, 501 total weight. Each row gives the expected count and chance of at least one.',buffs.map(([name,time,p])=>[name,n(rolls*p/100)+' · '+pct(chanceOf(rolls,p))+' ≥ 1']));
   }
   if(id==='impact'){
     const increase=1+values[0]/100;

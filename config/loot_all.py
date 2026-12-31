@@ -10,7 +10,7 @@ OFFERS = {
     "ore": ("Ore Income 2x", 15),
     "speed": ("Game Speed 2x", 15),
     "vein": ("Vein Spawn Rate 3x", 15),
-    "fish": ("Fishing Ticks +19", 35),
+    "fish": ("Fishing Ticks", 35),
     "items": ("Item Chests", 15),
     "relic": ("Relic Chest", 15),
     "stars": ("Star Spawn Rate 2x", 25),

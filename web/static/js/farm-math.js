@@ -27,13 +27,16 @@ const Farm = (() => {
       items:claims+20*hits*multiplier,extraRelics:10*hits*multiplier,
       lootSpawns,looted,gold:looted*p(s.lootbug_golden_chance)};
   }
-  function craft(s){
-    return [2,3,5,10,20,100].reduce((value,m)=>value*factor(s[m===2?'double_craft_chance':
-      m===3?'triple_craft_chance':'craft_'+m+'x_chance'],m),s.bar_output_multi);
+  function craft(s,bulk=false){
+    return [2,3,5,10,20,100].reduce((value,m)=>{
+      const chance=s[m===2?'double_craft_chance':m===3?'triple_craft_chance':'craft_'+m+'x_chance']??0;
+      const scale=m===10||m===100?10:1;
+      return value*factor(bulk?chance:Math.floor(chance*scale)/scale,m);
+    },s.bar_output_multi);
   }
-  function offline(hours,founder,starLock,keeper){
+  function offline(hours,founder,starLock,keeper,slots=1){
     const h=Math.min(hours,founder?24:12);
-    return {h,ore:h*.92,bars:h*.92*.92,stars:h*.85*(starLock?1:.2),veins:h*.85,
+    return {h,ore:h*.92,bars:h*.92*.92,stars:h*.85*(starLock?1:Math.min(5,Math.max(0,slots))/5),veins:h*.85,
       items:h*.3*(keeper?2:1),relics:h*.1*(keeper?2:1)};
   }
   function train(nodes,budget){
