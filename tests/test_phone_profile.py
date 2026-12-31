@@ -9,6 +9,7 @@ from core import adb_helper as bridge, screen_cache as cache
 
 class PhoneProfileTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(bridge.settings, "COMPANION_WIFI", False))
         profile = (1440, 3120, 864, 1872)
         self.enterContext(patch.object(bridge.settings, "PHONE_FRAME", profile))
         self.info = self.enterContext(patch.object(bridge.subprocess, "check_output"))

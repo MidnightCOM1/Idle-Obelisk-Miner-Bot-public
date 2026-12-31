@@ -7,13 +7,15 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
-import android.view.Gravity
 import android.view.WindowInsets
 import android.widget.*
 
 class MainActivity : Activity() {
     private lateinit var state: TextView
     private lateinit var signals: TextView
+    private lateinit var wifi: Button
+    private lateinit var key: TextView
+    private lateinit var input: Button
     private lateinit var action: Button
     private val mint = Color.rgb(88, 232, 199)
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -49,20 +51,28 @@ class MainActivity : Activity() {
             }
         }
         val dim = Color.rgb(177, 195, 220)
-        text("IOM    /    USB LINK", 13, mint, true).letterSpacing = .13f
+        text("IOM    /    LOCAL LINK", 13, mint, true).letterSpacing = .13f
         text("Companion", 34, bold = true)
         state = text("", 17, mint, true)
-        text("01    Pair with your PC", 18, bold = true)
-        text("Enter this code in the USB monitor. Only detection results leave your phone.", 15, dim)
-        text(Link.code, 32, mint, true).apply {
-            typeface = Typeface.MONOSPACE
-            letterSpacing = .18f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, dp(14))
+        fun button(label: String, click: () -> Unit) = Button(this).apply {
+            isAllCaps = false
+            text = label
+            setTextColor(mint)
             background = tile(Color.rgb(21, 43, 57))
+            setOnClickListener { click() }
+            stack.addView(this, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(12) })
         }
+        text("01    Local Wi-Fi", 18, bold = true)
+        text("Your paired bot can request game images and send taps or swipes. Keep your session code private.", 15, dim)
+        input = button("Game controls") {
+            startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        wifi = button("Enable local Wi-Fi") {
+            if (WifiLink.address == null) WifiLink.start(this) else Session.stop()
+        }
+        key = text("", 17, mint, true).apply { typeface = Typeface.MONOSPACE }
         text("02    Share the game", 18, bold = true)
-        text("Choose one app and select Idle Obelisk Miner. Keep the game visible in portrait. No screenshots are saved and no taps are sent.", 15, dim)
+        text("Select Idle Obelisk Miner as a single app. Stay in portrait. Stopping sharing also ends Wi-Fi.", 15, dim)
         action = Button(this).apply {
             isAllCaps = false
             textSize = 17f
@@ -77,6 +87,14 @@ class MainActivity : Activity() {
         text("03    Live detection", 18, bold = true)
         signals = text("", 15, dim)
         text("English phone profile   ·   1440 × 3120", 13, dim)
+        button("Paste game stats for paired PC") {
+            val clip = if (WifiLink.address != null)
+                getSystemService(android.content.ClipboardManager::class.java).primaryClip else null
+            val ok = WifiLink.address != null && clip != null && clip.itemCount > 0 &&
+                Session.importStats(clip.getItemAt(0).text?.toString().orEmpty())
+            Toast.makeText(this, if (ok) "Stats ready" else "Enable Wi-Fi and copy an in-game stats export", Toast.LENGTH_LONG).show()
+        }
+        text("USB monitor only  ·  " + Link.code, 15, dim)
         setContentView(scroll)
     }
 
@@ -90,18 +108,23 @@ class MainActivity : Activity() {
 
     private val update = object : Runnable {
         override fun run() {
-            state.text = Link.note
+            fun TextView.show(value: String) { if (text.toString() != value) text = value }
+            state.show(Link.note)
+            input.show(if (GameInput.enabled()) "Game controls enabled" else "Enable game controls in Accessibility")
+            val ip = WifiLink.address
+            wifi.show(if (ip == null) "Enable local Wi-Fi" else "Disconnect Wi-Fi")
+            key.show(if (ip == null) WifiLink.error.orEmpty() else ip + "\n" + WifiLink.pairing)
             val label = if (Link.running) "Stop sharing" else "Share game window"
             if (action.text != label) {
                 action.text = label
                 action.background = tile(if (Link.running) Color.rgb(255, 158, 133) else mint)
             }
             val data = Link.snapshot()
-            signals.text = if (!data.optBoolean("active")) "Waiting for a visible game window."
+            signals.show(if (!data.optBoolean("active")) "Waiting for a visible game window."
                 else if (data.optLong("ageMs") > 1500) "Waiting for a fresh frame."
                 else listOf("hud" to "Game HUD", "freebie" to "Freebie", "claim" to "Claim", "lootbug" to "Lootbug")
                     .filter { data.optBoolean(it.first) }.joinToString("   ·   ") { it.second }
-                    .ifEmpty { "No matches" } + "\nAnalysis " + data.optLong("analysisMs") + " ms"
+                    .ifEmpty { "No matches" } + "\nAnalysis " + data.optLong("analysisMs") + " ms")
             state.postDelayed(this, 400)
         }
     }

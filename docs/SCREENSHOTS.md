@@ -4,7 +4,7 @@ Updated: 2026-10-24.
 
 ## Capture Paths
 
-All captures are full emulator screenshots. ROIs are evaluated only during
+Captures use the emulator, ADB phone profile or Companion game frame. ROIs are evaluated only during
 image recognition. There is no capture of an ROI crop alone.
 Notices archives color crops from full-device captures separately in
 `temp/notices/`; these are persistent inbox entries, not screenshot cache slots.
@@ -21,6 +21,18 @@ See [Notices](NOTICES.md) before cleaning the temporary directory.
 | Level detection | `level_scr` |
 | Workflow templates, rotation, Rainbow and If conditions | `wf_scr` |
 | Compatibility helper `screenshot_gray()` | `manual_scr`; destination defaults to `temp/__scr.png` through `LOCAL_SCREEN`, or an explicit argument |
+
+## Companion Wi-Fi
+
+Companion sends a fresh 864 × 1872 PNG over the paired TLS connection on
+the local network. Requests share a serialized connection. The bot checks
+frame age, sequence, dimensions and decodability before replacing the slot
+atomically. Pairing changes invalidate previously cached frames. Phone notice
+checks decode frames in memory. Wi-Fi mode creates no remote screenshot files
+and never falls back to ADB. If captures fail, check pairing, screen sharing
+and whether the game is visible on the phone.
+
+## ADB capture
 
 The slot settings in the code remain authoritative. Each capture attempt creates
 `<directory>/__obelisk_<slot>_<uuid>.png` on Android. The directory is derived

@@ -41,11 +41,14 @@ class CaptureService : Service() {
 
     private fun updateStatus() {
         if (!Link.running) return
-        if (!visible || !fits) Link.clear()
+        if (!visible || !fits) {
+            Link.clear()
+            Session.clear()
+        }
         Link.note = when {
             !visible -> "Paused · game window hidden"
             !fits -> "Check portrait layout"
-            else -> "Sharing · USB monitor ready"
+            else -> "Sharing · game capture ready"
         }
     }
 
@@ -76,7 +79,7 @@ class CaptureService : Service() {
         val show = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE)
         val note = Notification.Builder(this, channel).setSmallIcon(R.drawable.gem)
-            .setContentTitle("IOM Companion").setContentText("Analyzing the shared window on this device")
+            .setContentTitle("IOM Companion").setContentText("Game sharing active. Stop to disconnect.")
             .setContentIntent(show).setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
         try {
@@ -94,8 +97,13 @@ class CaptureService : Service() {
                 try {
                     source.acquireLatestImage()?.use { image ->
                         val now = SystemClock.elapsedRealtime()
-                        if (!Link.running || !visible || !fits || now-last < 180) return@use
+                        if (!Link.running || !visible || !fits || (now-last < 180 && !Session.requested())) return@use
                         last = now
+                        if (WifiLink.address != null && !GameInput.gameVisible()) {
+                            Link.clear()
+                            Session.clear()
+                            return@use
+                        }
                         val plane = image.planes[0]
                         check(plane.pixelStride == 4)
                         val stride = plane.rowStride / 4
@@ -110,7 +118,10 @@ class CaptureService : Service() {
                         val data = vision.inspect(frame)
                         data.put("sequence", ++sequence).put("active", true)
                             .put("analysisMs", SystemClock.elapsedRealtime()-now)
-                        if (Link.running) Link.publish(now, data)
+                        if (Link.running) {
+                            Link.publish(now, data)
+                            Session.onFrame(now, frame, data)
+                        }
                     }
                 } catch (e: RuntimeException) {
                     fail(e)
@@ -133,6 +144,7 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         Link.running = false
+        Session.stop()
         Link.clear()
         if (!Link.note.startsWith("Capture ended")) Link.note = "Sharing stopped"
         projection?.unregisterCallback(callback)

@@ -122,9 +122,14 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         if key in capture:
             settings_globals[key] = capture[key]
     adb = overrides.get("adb", {})
+    for key in ("COMPANION_WIFI", "COMPANION_HOST"):
+        if key in adb:
+            settings_globals[key] = adb[key]
     if "DEVICE" in adb:
         settings_globals["DEVICE"] = adb["DEVICE"]
-    if "ADB_AUTO_CONNECT" in adb:
+    if settings_globals.get("COMPANION_WIFI"):
+        settings_globals["ADB_AUTO_CONNECT"] = False
+    elif "ADB_AUTO_CONNECT" in adb:
         settings_globals["ADB_AUTO_CONNECT"] = adb["ADB_AUTO_CONNECT"]
     if "ADB_CONNECT_TIMEOUT" in adb:
         settings_globals["ADB_CONNECT_TIMEOUT"] = adb["ADB_CONNECT_TIMEOUT"]

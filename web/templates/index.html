@@ -27,6 +27,20 @@
 <div class="grid-main">
 <div class="col-main">
 
+  {% if companion_wifi %}
+  <section class="card" id="companion-card" aria-label="Companion Wi-Fi">
+    <div class="card-title">Companion &middot; Local Wi-Fi</div>
+    <div id="wifi-status" role="status" style="margin:8px 0;color:var(--text-dim)">Checking connection...</div>
+    <form id="wifi-pair" autocomplete="off" style="display:flex;flex-wrap:wrap;gap:8px">
+      <input id="wifi-ip" class="cfg-val" style="width:155px" aria-label="Phone IP" placeholder="Phone IPv4" required>
+      <input id="wifi-code" class="cfg-val" style="width:235px;max-width:100%" aria-label="Session code" placeholder="Session code from phone" type="password" maxlength="25" autocomplete="off" required>
+      <button class="btn primary" type="submit">Pair</button>
+    </form>
+    <button id="wifi-disconnect" class="btn" type="button" hidden>Disconnect</button>
+  </section>
+  <script defer src="/static/js/companion.js"></script>
+  {% endif %}
+
   <!-- BOT STATUS -->
   <div class="card" id="card-status">
     <div class="card-hdr" onclick="toggleCard('status')">

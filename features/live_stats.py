@@ -32,22 +32,27 @@ def unpack(output, now):
         if start < 0:
             continue
         obj, _ = json.JSONDecoder().raw_decode(raw[start:].decode(codec, errors="replace"))
-        stats = obj.get("stats")
-        if not isinstance(stats, dict) or not re.fullmatch(r"v\d+\.\d+\.\d+", str(obj["version"])):
-            continue
-        if not all(k in stats for k in ("freebie_bank_cap", "stickers_array", "game_speed_multi", "obelisk_level")):
-            continue
-        if not isinstance(stats["stickers_array"], list):
-            continue
-        if any(not re.fullmatch("[a-z0-9_]+", k) for k in stats):
-            continue
-        if not all(isinstance(x, (int, float)) and math.isfinite(x)
-                   for value in stats.values() for x in (value if isinstance(value, list) else [value])):
-            continue
-        stamp = (float(obj["time"]) - 25569) * 86400
-        if abs(now - stamp) <= 45:
-            return dict(version=obj["version"], stats=stats, exported=stamp)
+        return _validate_export(obj, now, max_age=45)
     raise ValueError("No current game export")
+
+
+def _validate_export(obj, now, max_age):
+    stats = obj.get("stats") if isinstance(obj, dict) else None
+    if not isinstance(stats, dict) or not re.fullmatch(r"v\d+\.\d+\.\d+", str(obj.get("version"))):
+        raise ValueError("Invalid game export")
+    if not all(k in stats for k in ("freebie_bank_cap", "stickers_array", "game_speed_multi", "obelisk_level")):
+        raise ValueError("Missing game fields")
+    if not isinstance(stats["stickers_array"], list) or any(not re.fullmatch("[a-z0-9_]+", k) for k in stats):
+        raise ValueError("Invalid game fields")
+    if not all(isinstance(x, (int, float)) and math.isfinite(x)
+               for value in stats.values() for x in (value if isinstance(value, list) else [value])):
+        raise ValueError("Invalid game values")
+    if not isinstance(obj.get("time"), (float, int)):
+        raise ValueError("Invalid export date")
+    stamp = (float(obj["time"]) - 25569) * 86400
+    if not -45 <= now - stamp <= max_age:
+        raise ValueError("No current game export")
+    return dict(version=obj["version"], stats=stats, exported=stamp)
 
 
 def _shell(command):
@@ -59,6 +64,12 @@ def _shell(command):
 
 
 def _read():
+    if getattr(settings, "COMPANION_WIFI", False):
+        from core import companion
+        status = companion.status()
+        if not status.get("statsReady") or bot_pause.interrupted():
+            return None
+        return _validate_export(companion.read_stats(), time.time(), max_age=300)
     # Confirm the read transaction on this firmware before using its numeric ID.
     check = _shell(r"""dexdump /system/framework/framework.jar 2>/dev/null | sed -n '/Class descriptor.*Landroid\/content\/IClipboard\$Stub;/{:a;n;/^Class #/q;p;ba;}' | grep -A4 "name.*'TRANSACTION_getPrimaryClip'" """)
     if not re.search(r"value\s*:\s*4\b", check) or bot_pause.interrupted():
@@ -96,6 +107,8 @@ def _click(point):
 
 
 def collect():
+    if getattr(settings, "COMPANION_WIFI", False):
+        return _read()
     img = _frame()
     home = _hit(img, "home", (365, 1720, 495, 1840))
     if not home or _exit(img) or img[1746:1818,395:468].mean() < 55:
@@ -156,8 +169,40 @@ def request_export():
         _wake.set()
 
 
+def _wifi_worker():
+    """Only import an explicit paste. Never take the action lock or drive the game."""
+    global _status, _due
+    instruction = "Paste the in-game JSON export in Companion"
+    while True:
+        if not bot_pause.begin_cycle():
+            continue
+        _wake.clear()
+        _status = instruction
+        delay = 10
+        if getattr(settings, "COMPANION_PAIRING", ""):
+            try:
+                result = _read()
+                if result and not bot_pause.interrupted():
+                    if result["exported"] > latest().get("exported", 0):
+                        atomic_write_json(CACHE, result)
+                        _status = "Updated. Paste a new export and request to refresh early"
+                        bot_log(f"[STATS] Companion imported {len(result['stats'])} fields")
+                    delay = INTERVAL
+            except ValueError:
+                _status = "Paste a fresh game export in Companion (within 5 minutes)"
+                delay = 60
+            except Exception:
+                _status = "Check Companion connection"
+        else:
+            _status = "Pair Companion to import game stats"
+        _due = time.time() + delay
+        _wake.wait(delay)
+
+
 def _worker():
     global _status, _due
+    if getattr(settings, "COMPANION_WIFI", False):
+        return _wifi_worker()
     _due = latest().get("exported", 0) + INTERVAL
     state.live_stats_next_check_ts = _due
     while True:

@@ -5,6 +5,8 @@
 let settingsData={};
 
 const FIELD_HINTS={
+  'COMPANION_WIFI':'Use the Android Companion instead of ADB. Restart required.',
+  'COMPANION_HOST':'Optional private IPv4 address shown by Companion',
   'NOTICES_ENABLED':'auto-start Notices on bot launch; saved images remain available while off',
   'NOTICES_CHECK_INTERVAL_S':'regular interval in seconds; 2700 = 45 minutes; activation checks immediately',
   'NOTICES_INTERVAL_VARIANCE_PCT':'random +/- interval variation, 0-100%; 0 uses a fixed interval',
@@ -158,7 +160,7 @@ const SECTION_NOTES={
   'tapping':'<b>Humanized Taps</b>: varies the default press duration, keeping most values near the base. Default: 100 ms with +/-30% (70-130 ms). Explicit workflow hold durations stay exact; existing feature-specific position jitter takes precedence over the global default. The switch controls duration variation only. Save and restart the bot to apply. This does not guarantee undetectable automation.',
   'screenshot_capture':'All features capture full-device PNGs using separate Android files per slot and attempt. Only validated complete images replace the local cache. Failed fresh captures return no image, never an old fallback. Logs include request/capture IDs, slot, device, attempt, phase and elapsed time. Settings require a process restart.',
   'screenshot_viewer':'Shows the newest valid PNG from <code>./temp/</code> without taking a new screenshot. Plain slot filenames only, e.g. <code>game_scr.png, freebie_scr.png</code>. The viewer can display an older last successful image during capture failures.',
-  'adb':'PHONE_PROFILE enables the 1440 × 3120 English phone layout, automated stats export and phone workflows after restart. Select a USB device and disable auto-connect. <span style="color:var(--yellow)">\u26A0 DEVICE</span> is the <b>main device</b>. If unreachable, the bot tries <b>ADB_SCAN_PORTS</b> as fallbacks.',
+  'adb':'COMPANION_WIFI enables local Wi-Fi only. Save, restart and pair on the dashboard. The 1440 x 3120 English phone profile is automatic. USB mode uses DEVICE and optional ADB_SCAN_PORTS.',
   'startup_defaults':'Controls which features are <b>ON</b> or <b>OFF</b> when the bot starts, and which UI panels are visible. Requires <b>restart</b> to take effect.',
   'scroll':'The game requires a <b>drag</b> gesture (finger stays down). Higher <b>duration</b> = more drag-like. Too short = flick, ignored by the game. <b>SCROLL_DEFAULT_AREA</b> is used when a feature calls <code>scroll()</code> without an explicit area.',
   'running_detection':'Detects if the game is foregrounded by matching <code>game_running.png</code> in ROI. Cached screenshots younger than <b>CACHE_AGE</b>s are reused — no extra ADB pull.',

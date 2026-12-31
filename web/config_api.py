@@ -39,6 +39,8 @@ def settings_get():
                 "TAP_JITTER_PX": s.TAP_JITTER_PX,
             },
             "adb": {
+                "COMPANION_WIFI": s.COMPANION_WIFI,
+                "COMPANION_HOST": s.COMPANION_HOST,
                 "PHONE_PROFILE": bool(getattr(s, "PHONE_FRAME", None)),
                 "DEVICE": s.DEVICE,
                 "ADB_AUTO_CONNECT": s.ADB_AUTO_CONNECT,
@@ -174,6 +176,8 @@ def settings_save():
         data = normalize_user_settings(request.json)
         override_path = BASE_DIR / "config" / "user_settings.json"
         from config import settings
+        if data.get("adb", {}).get("COMPANION_WIFI"):
+            data["adb"].update(PHONE_PROFILE=True, ADB_AUTO_CONNECT=False)
         phone = data.get("adb", {}).get("PHONE_PROFILE")
         if phone is not None and phone != bool(settings.PHONE_FRAME):
             # The editor submits a complete form, including the previous profile's ROIs.

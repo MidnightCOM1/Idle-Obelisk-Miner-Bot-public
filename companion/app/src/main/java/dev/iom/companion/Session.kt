@@ -1,0 +1,114 @@
+package dev.iom.companion
+
+import android.graphics.Bitmap
+import android.os.SystemClock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/** The only operations exposed after TLS pairing. No filesystem, shell or clipboard requests. */
+object Session {
+    private class Request {
+        val session = WifiLink.pairing
+        val start = SystemClock.elapsedRealtime()
+        val ready = CountDownLatch(1)
+        var response: Pair<JSONObject, ByteArray?>? = null
+    }
+    private val pending = AtomicReference<Request?>()
+    @Volatile private var export: String? = null
+    @Volatile private var lastFrame = 0L
+
+    fun clear() {
+        lastFrame = 0
+        pending.getAndSet(null)?.ready?.countDown()
+    }
+
+    fun reset() {
+        clear()
+        export = null
+    }
+
+    fun stop() {
+        WifiLink.stop()
+        reset()
+    }
+
+    // Only the foreground Paste button can supply an export. Keep the game fields only.
+    fun importStats(text: String): Boolean = runCatching {
+        require(text.length in 100..120000)
+        val root = JSONObject(text)
+        val stats = root.getJSONObject("stats")
+        val version = root.getString("version")
+        require(Regex("v[0-9]+[.][0-9]+[.][0-9]+").matches(version))
+        require(stats.has("freebie_bank_cap") && stats.has("game_speed_multi") &&
+            stats.has("obelisk_level") && stats.optJSONArray("stickers_array") != null)
+        for (key in stats.keys()) {
+            require(Regex("[a-z0-9_]+").matches(key))
+            val v = stats.get(key)
+            require(v is Number || v is Boolean || (v is JSONArray &&
+                (0 until v.length()).all { v.get(it) is Number || v.get(it) is Boolean }))
+        }
+        export = JSONObject().put("version", version).put("time", root.getDouble("time"))
+            .put("stats", stats).toString()
+        true
+    }.getOrDefault(false)
+
+    fun requested() = pending.get() != null
+
+    fun onFrame(at: Long, frame: Bitmap, data: JSONObject) {
+        val request = pending.get() ?: return
+        if (at <= request.start) return
+        if (!pending.compareAndSet(request, null)) return
+        try {
+            if (!safe()) return
+            val out = ByteArrayOutputStream()
+            if (!frame.compress(Bitmap.CompressFormat.PNG, 100, out)) return
+            val age = SystemClock.elapsedRealtime() - at
+            if (age > 1200 || !safe() || request.session != WifiLink.pairing) return
+            val reply = JSONObject(data.toString()).put("ok", true).put("length", out.size())
+                .put("ageMs", age).put("gameVisible", true).put("inputEnabled", true)
+            request.response = reply to out.toByteArray()
+            lastFrame = at
+        } finally {
+            request.ready.countDown()
+        }
+    }
+
+    private fun safe() = WifiLink.address != null && Link.running && GameInput.gameVisible()
+
+    fun handle(command: String): Pair<JSONObject, ByteArray?> {
+        fun fail(reason: String) = JSONObject().put("ok", false).put("error", reason) to null
+        if (WifiLink.address == null) return fail("Wi-Fi stopped")
+        if (command == "STATUS") {
+            val result = Link.snapshot().put("gameVisible", GameInput.gameVisible())
+                .put("inputEnabled", GameInput.enabled()).put("statsReady", export != null)
+            return result to null
+        }
+        if (command == "STATS") {
+            val item = export ?: return fail("Paste a game export in Companion")
+            return JSONObject().put("ok", true).put("stats", JSONObject(item)) to null
+        }
+        if (!safe()) return fail("Share the visible game and enable game input")
+        if (command == "FRAME") {
+            val request = Request()
+            if (!pending.compareAndSet(null, request)) return fail("Camera busy")
+            try {
+                if (!request.ready.await(1800, TimeUnit.MILLISECONDS) || !safe())
+                    return fail("No fresh game frame")
+                return request.response ?: fail("Game frame unavailable")
+            } finally {
+                pending.compareAndSet(request, null)
+            }
+        }
+        if (command.startsWith("TAP ") || command.startsWith("SWIPE ")) {
+            if (lastFrame == 0L || SystemClock.elapsedRealtime() - lastFrame > 5000)
+                return fail("Request a fresh frame before input")
+            if (GameInput.perform(command)) return JSONObject().put("ok", true) to null
+            return fail("Gesture cancelled")
+        }
+        return fail("Unknown command")
+    }
+}

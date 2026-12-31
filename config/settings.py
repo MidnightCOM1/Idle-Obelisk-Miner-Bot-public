@@ -11,6 +11,9 @@ TEMP_DIR = BASE_DIR / "temp"
 
 # Local phone profile: (native width, native height, recognition width, recognition height).
 PHONE_FRAME = None
+COMPANION_WIFI = False
+COMPANION_HOST = ""
+COMPANION_PAIRING = ""  # Memory only. Never include in user settings.
 
 # ========= ADB CONFIGURATION =========
 ADB_CANDIDATES = [
@@ -255,7 +258,7 @@ NOTICES_ENABLED = False
 try:
     from config.user_overrides import load_user_settings, apply_overrides_to_settings
     _ovr = load_user_settings(BASE_DIR)
-    if _ovr.get("adb", {}).get("PHONE_PROFILE") is True:
+    if any(_ovr.get("adb", {}).get(k) is True for k in ("PHONE_PROFILE", "COMPANION_WIFI")):
         from config.phone_profile import DEFAULTS
         PHONE_FRAME = (1440, 3120, 864, 1872)
         apply_overrides_to_settings(globals(), DEFAULTS)

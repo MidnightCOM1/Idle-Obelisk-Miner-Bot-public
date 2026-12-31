@@ -1,4 +1,4 @@
-"""Full-device captures with isolated Android paths and atomic local caches.
+"""Device captures with isolated Android paths and atomic local caches.
 
 get_screen may capture; get_cached_screen/get_latest_cached_screen never do.
 Readers and publishers share a per-target lock, including legacy captures.
@@ -8,6 +8,7 @@ import math
 import os
 import posixpath
 import re
+import struct
 import threading
 import time
 import uuid
@@ -21,6 +22,7 @@ from core.file_logger import bot_log
 
 TEMP_DIR = os.path.join(str(s.BASE_DIR), "temp")
 _locks = {}
+_companion_generations = {}
 _locks_guard = threading.Lock()
 _SLOT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -60,12 +62,18 @@ def _decode(data, color=False):
     # OpenCV may accept some truncated PNGs. Require the final IEND chunk too.
     if not data.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82"):
         raise ValueError("incomplete PNG (missing IEND)")
+    wireless = getattr(s, "COMPANION_WIFI", False)
+    if wireless and data[8:24] != struct.pack(">I4sII", 13, b"IHDR", 864, 1872):
+        raise ValueError("Unexpected Companion frame dimensions")
     img = cv2.imdecode(np.frombuffer(data, dtype=np.uint8),
                        cv2.IMREAD_COLOR if color else cv2.IMREAD_GRAYSCALE)
     if img is None or img.size == 0 or min(img.shape[:2]) <= 0:
         raise ValueError("PNG could not be decoded")
     frame = getattr(s, "PHONE_FRAME", None)
-    if frame:
+    if wireless:
+        if not frame or img.shape[:2] != (1872, 864):
+            raise ValueError("Companion requires the phone profile")
+    elif frame:
         width, height, target_w, target_h = frame
         if img.shape[:2] != (height, width):
             raise ValueError(f"Unexpected phone frame {img.shape[:2]}")
@@ -75,6 +83,10 @@ def _decode(data, color=False):
 
 def _cached_data(path, max_age):
     """Read an immutable PNG snapshot. Caller holds the path lock."""
+    if getattr(s, "COMPANION_WIFI", False):
+        from core import companion
+        if _companion_generations.get(os.path.abspath(path)) != companion.generation():
+            return None, None
     with open(path, "rb") as stream:
         age = time.time() - os.fstat(stream.fileno()).st_mtime
         if age < -_FUTURE_MTIME_TOLERANCE_S:
@@ -163,7 +175,7 @@ def latest_cached_png(filenames):
 def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = False):
     """Fresh capture with retries, pinned device and atomic publication.
 
-    Each attempt owns its remote file and local staging file. Failed cleanup
+    Each attempt owns a local staging file and, on ADB, a remote file. Failed cleanup
     does not invalidate a successful capture. No stale fallback is allowed.
     """
     _validate_slot(slot)
@@ -177,6 +189,7 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
     with _path_lock(path):
         for attempt in range(1, attempts + 1):
             capture_id = uuid.uuid4().hex
+            wireless = getattr(s, "COMPANION_WIFI", False)
             device = get_active_device()
             remote_dir = posixpath.dirname(getattr(s, "REMOTE_SCREEN", "/sdcard/__scr.png"))
             remote = posixpath.join(remote_dir, f"__obelisk_{slot}_{capture_id}.png")
@@ -192,22 +205,33 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
             try:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 phase = "capture"
-                _log(f"{context} phase=capture begin remote={remote} "
-                     f"thread={threading.current_thread().name}")
-                adb("shell", "screencap", "-p", remote, device=device, log_fn=adb_log)
-                phase = "pull"
-                adb("pull", remote, staging, device=device, log_fn=adb_log)
+                if wireless:
+                    from core import companion
+                    generation = companion.generation()
+                    data = companion.capture()
+                    with open(staging, "wb") as stream:
+                        stream.write(data)
+                else:
+                    _log(f"{context} phase=capture begin remote={remote} "
+                         f"thread={threading.current_thread().name}")
+                    adb("shell", "screencap", "-p", remote, device=device, log_fn=adb_log)
+                    phase = "pull"
+                    adb("pull", remote, staging, device=device, log_fn=adb_log)
+                    with open(staging, "rb") as stream:
+                        data = stream.read()
                 phase = "decode"
-                with open(staging, "rb") as stream:
-                    data = stream.read()
                 img = _decode(data, color)
                 phase = "device_check"
                 if get_active_device() != device:
                     raise RuntimeError(f"active device changed to {get_active_device()}")
+                if wireless and generation != companion.generation():
+                    raise RuntimeError("Companion pairing changed")
                 phase = "publish"
                 # Freshness reflects this capture, not an ADB-preserved mtime.
                 os.utime(staging, None)
                 os.replace(staging, path)
+                if wireless:
+                    _companion_generations[path] = generation
                 h, w = img.shape[:2]
                 _log(f"{context} phase=complete size={w}x{h} bytes={len(data)} "
                      f"elapsed={time.monotonic() - started:.3f}s recovered={attempt > 1}")
@@ -218,7 +242,8 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
             finally:
                 phase = "remote_cleanup"
                 try:
-                    adb("shell", "rm", "-f", remote, device=device, log_fn=adb_log)
+                    if not wireless:
+                        adb("shell", "rm", "-f", remote, device=device, log_fn=adb_log)
                 except Exception as exc:
                     _log(f"{context} phase=remote_cleanup remote={remote} failed: "
                          f"{type(exc).__name__}: {exc}")
