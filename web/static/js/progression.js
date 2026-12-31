@@ -164,6 +164,20 @@ const Progression=(()=>{
   }
   const cardCaps=[86,86,16,23,11,44,28,11,21,51];
   const categories=['Ore','Bar','Pet','Star','Drone','Fish','Arch','Legendary fish','Vein','Misc'];
+  function gate(s,key,inventory){
+    const tribute=s.fishing_legendary_tribute_levels_array?.[7];
+    switch(key){
+      case 'Ore':case 'Bar':return [tribute>=2,'Laviathan tribute 2'];
+      case 'Fish':case 'Legendary fish':return [tribute>=3,'Laviathan tribute 3'];
+      case 'Drone':return [inventory?.coalGate==null?null:inventory.coalGate>=1,'coal upgrade 11'];
+      case 'Pet':return [s.pet_skin_set_a_array?.[14]>=1,'Butterfly skin A'];
+      case 'Vein':return [s.skill_tree_nodes_array?.[53]>=1,'skill index 53'];
+      case 'Star':return [s.skill_tree_nodes_array?.[54]>=1,'skill index 54'];
+      case 'Arch':return [s.idols_array?.[34]>=1?null:false,'active Hades'];
+      case 'Misc':return [s.idols_array?.[24]>=1?null:false,'active Hestia'];
+      default:return [false,'no Infernal tier'];
+    }
+  }
   function infernal(s,counts){
     const total=counts.reduce((sum,c)=>sum+c,0);
     return [[.12,.02],[.12,.02],[.5,.002],[.2,.01],[.3,.002],[.08,.005],[.04,.002],[.2,.001],[.15,.01],[.02,0]]
@@ -191,13 +205,38 @@ const Progression=(()=>{
     });
     const optional=(section,key)=>data.has(section+'.'+key)?number(section,key):null;
     const series=(section,prefix,count)=>Array.from({length:count},(_,i)=>optional(section,prefix+i));
+    function cardData(shards){
+      const entries=[...categories,'Bomb'].map((name,i)=>{
+        const lego=name==='Legendary fish';
+        const prefix=shards?'polyShards':lego?'lvlCard':'cards';
+        return [name,series(lego?'fish':'cards',prefix+(lego?'LegoFish':name)+'_',cardCaps[i]??13)];
+      });
+      for(const [key,count] of Object.entries({Essence:5,Orb:6,Rune:7,Spell:13})){
+        entries.push([key,series('arcana',(shards?'shards':'cards')+key+'_',count)]);
+      }
+      return Object.fromEntries(entries);
+    }
     const inventory={Gold:number('single_vars','gold'),gems:number('single_vars','gems'),ores:{},
       challengeProgress:optional('single_vars','challengeProgress'),
       coins:['','Extreme','Divine'].map(suffix=>optional('single_vars','challengeCoins'+suffix)),
       orionCard:optional('cards','cardsStar_13'),challenge:optional('single_vars','challengeID'),
+      arch:{level:optional('arch','arch_lvl'),xp:optional('arch','arch_xp_gained'),
+        stage:optional('arch','arch_current_stage'),highest:optional('arch','arch_highest_stage_ever'),
+        ascension:optional('arch','arch_ascension_lvl'),points:series('arch','arch_stat_point_allocation_',7),
+        upgrades:series('arch','lvl_arch_upg_',51),fragments:series('arch','fragment_',6)},
+      pp:optional('single_vars','pp'),fuelStock:optional('single_vars','fuel'),
+      arcana:{
+        started:optional('arcana','arcana_is_started'),unlocked:optional('arcana','arcana_altars_unlocked'),
+        level:series('arcana','spell_lvl_',13),active:series('arcana','spell_active_time_',13),
+        spell:series('arcana','upg_spell_',13),altar:series('arcana','upg_altar_',21),
+        exchange:series('arcana','upg_exchange_',36),mana:optional('arcana','mana'),free:optional('arcana','arcana_free_casts'),
+        runes:series('arcana','rune_',5),essence:series('arcana','essence_',5),orbs:series('arcana','orb_',6),
+        pack44:optional('valuepacks','valuePack_44'),pack48:optional('valuepacks','valuePack_48'),
+        claimed:optional('single_vars','new_obelisk_rewards_claimed')
+      },
+      legacy:optional('single_vars','isPlayer17ObOrHigher'),coalLevels:series('drone','coalUpgs_',16),
       generator:optional('single_vars','lvlGenerator'),coal:optional('single_vars','coal'),
-      cardLevels:Object.fromEntries(Object.entries({Ore:86,Bar:86,Bomb:13,Drone:11,Pet:16,Star:23,Vein:21,Arch:28,Misc:51})
-        .map(([name,size])=>[name,series('cards','cards'+name+'_',size)])),
+      cardLevels:cardData(false),shards:cardData(true),coalGate:optional('drone','coalUpgs_10'),
       pack35:optional('valuepacks','valuePack_35'),coalGrades:[6,11].map(i=>optional('drone','coalUpgs_'+i)),
       fuel:series('drone','droneFuelSecondsLeft_',11),droneXP:series('drone','droneExp_',11),
       stars:series('stars','starsCollected_',23),superStars:optional('stars','starsSuper'),
@@ -219,6 +258,6 @@ const Progression=(()=>{
       upgrades:artifactCost(levels)-10,
       crafts:Array.from({length:6},(_,i)=>number('arch','idol_crafts_of_this_rarity_'+i))};
   }
-  return {oreCost,upgradeCost,materials,upgradeList,categories,cardCaps,infernal,xpThreshold,prestige,gemShop,relicRequirement,artifactCost,idolCost,readProgress};
+  return {oreCost,upgradeCost,materials,upgradeList,categories,cardCaps,gate,infernal,xpThreshold,prestige,gemShop,relicRequirement,artifactCost,idolCost,readProgress};
 })();
 if(typeof module!=='undefined')module.exports=Progression;

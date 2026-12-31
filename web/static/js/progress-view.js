@@ -9,7 +9,7 @@ const progressInputs={
     ...['Common','Rare','Epic','Legendary','Mythic','Divine'].map(name=>[name+' crafts',0])],
   infernal:Progression.categories.map(name=>[name,0])
 };
-const importPages=new Set([...Object.keys(progressPages),'cardbook','rolls','docks','power','grades','relicbook','challenges','starlevels','fishboard','telescope','tackle','skills','contracts','workshop']);
+const importPages=new Set(['arch',...Object.keys(arcanaPages),...Object.keys(digPages),...Object.keys(resourcePages),...Object.keys(progressPages),'cardbook','rolls','docks','power','grades','relicbook','challenges','starlevels','fishboard','telescope','tackle','skills','contracts','workshop']);
 function inventoryCost(total,stock,n){
   if(stock==null)return n(total);
   return n(total)+(stock>=total?' · Covered':' · Short '+n(total-stock));
@@ -29,7 +29,7 @@ function connectProgress(){
   const button=$('progress-import'),status=$('progress-status');
   let saved=null,controller=null;
   const all=()=>[...importPages].flatMap(progressFields);
-  const picks=['roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
+  const picks=[...Object.keys(arcanaPages).map(id=>id+'-pick'),'digshop-pick','veins-pick','tributes-pick','coalshop-pick','gild-card','roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
   function fillGrade(){
     const i=Number($('grade-suit').value),inputs=progressFields('grades');
     inputs[4].value=progressInventory?.cardLevels.Drone[i]??0;
@@ -58,8 +58,12 @@ function connectProgress(){
     controller?.abort();
     if(saved)all().forEach((input,i)=>input.value=saved[i]);
     if(selections)picks.forEach((id,i)=>$(id).value=selections[i]);
-    if(progressInventory)for(const id of importPages)clear(id+'-results');
+    if(progressInventory){
+      for(const id of importPages)clear(id+'-results');
+      clear('arch-skills');clear('arch-levels');
+    }
     selections=null;saved=null;progressInventory=null;
+    setTributeFields(false);
     status.textContent='';
     if(importPages.has(active))render();
   }
@@ -77,11 +81,27 @@ function connectProgress(){
       progressInventory=v.inventory;
       saved??=all().map(input=>input.value);
       selections??=picks.map(id=>$(id).value);
+      for(const id of Object.keys(arcanaPages))fillArcana(id,true);
       fillStars();
       fillMaterial();
       fillGrade();
       fill('starlevels',[null,null,null,v.inventory.orionCard]);
-      fill('power',[v.inventory.generator,null,null,null,v.inventory.coal]);
+      const unit=Resources.price(stats,v.inventory.generator);
+      fill('power',[v.inventory.generator,null,unit,null,v.inventory.coal]);
+      fill('grades',[null,null,null,unit]);
+      fill('veins',[null,null,v.inventory.legacy]);
+      const arch=v.inventory.arch;
+      if(arch.level!=null){
+        fill('arch',[arch.level,arch.xp,Math.min(1000,arch.level+1),null,Math.min(175,arch.level+(arch.upgrades[33]??0))]);
+        fill('digskills',[arch.level,...arch.points,...Dig.buffs.map(i=>arch.upgrades[i])]);
+        fill('digshop',[arch.upgrades[Number($('digshop-pick').value)],arch.level,arch.ascension,arch.highest,arch.xp,...arch.fragments,v.gems]);
+        fill('blocks',[arch.stage,null,null,null,null,null,arch.upgrades[28]]);
+        fillBlockCards();
+      }
+      fill('gild',[v.gems,v.inventory.pp,v.inventory.Gold]);
+      fill('generator',[v.inventory.generator,null,v.inventory.fuelStock,v.inventory.coal,v.gems]);
+      fill('coalshop',[v.inventory.generator,v.inventory.coal,v.inventory.coalLevels[Number($('coalshop-pick').value)]]);
+      setTributeFields(true);
       function fill(id,items){
         const inputs=progressFields(id);
         items.forEach((value,i)=>{if(value!=null)inputs[i].value=value;});
@@ -98,7 +118,7 @@ function connectProgress(){
       fill('fishboard',v.inventory.tokens);
       fill('regular',[v.level]);
       fill('relicplan',[v.earned,v.meter,null,v.upgrades,...v.crafts]);
-      fill('cardbook',[v.inventory.pack35]);
+      fill('cardbook',[v.inventory.pack35,v.inventory.cardLevels.Bar[45]]);
       fill('infernal',v.counts);
       status.textContent='Imported '+new Date(data.modified*1000).toLocaleString()+' · Rates and reserves remain manual.';
       render();
@@ -231,9 +251,7 @@ function drawProgress(id,values,s,{card,n,pct,eta}){
       ['Polychrome',s.skill_tree_nodes_array?.[39]>=1?'Unlocked':'Locked'],
       ['Infernal count',values.reduce((sum,c)=>sum+c,0)+' / '+caps.reduce((sum,c)=>sum+c,0)]]);
 
-    const tribute=s.fishing_legendary_tribute_levels_array?.[7]??0;
-    const available=[tribute>=2,tribute>=2,s.pet_skin_set_a_array?.[14]>=1,s.skill_tree_nodes_array?.[54]>=1,null,
-      tribute>=3,s.idols_array?.[24]>=1?null:false,tribute>=3,s.skill_tree_nodes_array?.[53]>=1,s.idols_array?.[34]>=1?null:false];
+    const available=P.categories.map(key=>P.gate(s,key,progressInventory)[0]);
     card('Infernal scaling · '+values.reduce((a,b)=>a+b,0)+' cards','Enter card counts at level 4 or higher. Fish and legendary fish start from the export. Remaining counts default to zero.',
       factors.map(({name,value},i)=>[name,n(value)+'×'+(available[i]?'':available[i]===null?' · Check unlock':' · Locked')]));
     card('One more card','Relative scaling gain in the same category, assuming it is unlocked. Check coal upgrade 11 for drones and active idols for archaeology and misc.',

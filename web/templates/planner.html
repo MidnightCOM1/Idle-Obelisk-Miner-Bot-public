@@ -7,6 +7,12 @@
 <script defer src="/static/js/training-preference.js"></script>
 <script defer src="/static/js/game-models.js"></script>
 <script defer src="/static/js/progression.js"></script>
+<script defer src="/static/js/arcana.js"></script>
+<script defer src="/static/js/arcana-view.js"></script>
+<script defer src="/static/js/dig.js"></script>
+<script defer src="/static/js/dig-view.js"></script>
+<script defer src="/static/js/resource-plans.js"></script>
+<script defer src="/static/js/resource-view.js"></script>
 <script defer src="/static/js/progress-view.js"></script>
 <script defer src="/static/js/catalog.js"></script>
 <script defer src="/static/js/tackle.js"></script>
@@ -66,11 +72,12 @@
 <div id="off-inputs" class="inputs"></div><div id="off-table"></div><p id="off-note"></p></article></section>
 <section id="arch" class="page" hidden><article>
 <h2>Archaeology · level progress</h2>
+<p><a href="#digskills">All seven attributes</a> · <a href="#digshop">Upgrade costs</a> · <a href="#blocks">Block tiers</a></p>
 <div class="inputs">
 <label>Level <input type="number" id="arch-level" value="0" min="0" max="999"></label>
 <label>XP this level <input type="number" id="arch-progress" value="0" min="0" step="any"></label>
 <label>Target level <input type="number" id="arch-goal" value="10" min="1" max="1000"></label>
-<label>XP / h <input type="number" id="arch-rate" min="0" value="100" step="any"></label>
+<label>XP / h <input type="number" id="arch-rate" min="0" placeholder="Measured rate" step="any"></label>
 </div><div id="arch-levels"></div>
 <p>Enter XP earned toward the next level. Each next level costs 10 × 1.2 raised to the new level, rounded up.</p>
 </article><article><h2>Archaeology · skill allocation</h2>

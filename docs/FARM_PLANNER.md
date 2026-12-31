@@ -5,6 +5,33 @@ a new in-game export. Edits are local scenarios. No calculator sends game
 inputs. The game version is shown above the calculators. The implementation
 uses local JavaScript, the in-game stats export, and optional manual inputs.
 
+## Arcanist
+
+These scenarios use the Android v2.2.66 Arcanist tables and functions.
+The stats export supplies speed, unlock checks and combat bonuses. Enter
+missing levels, cards, pack ownership and inventory by hand or use the
+optional progress import. Pack, node and exchange numbers start at one.
+Each page is independent. A selection change resets the selected levels
+to zero or their imported values. A preview never casts or buys anything.
+
+- **Spell casting** uses the spell definitions at 0x2344814 and the
+  effect update at 0x232d74c. Spell levels affect power. Paid upgrades
+  also increase duration and level-up odds. Manual free casts bypass
+  mana and rune costs. The cast budget excludes regeneration, automatic
+  rotation and purchases. Level forecasts use the integer roll range
+  from getSpellLevelChance and assume independent rolls. Prices use
+  nearest-integer rounding at each upgrade in late game.
+- **Rune production** uses update_stats_altar and tickArcanistTime.
+  A full trip includes both travel legs and two one-second pauses.
+  Rates assume continuous supply and ignore tick rounding. Stock coverage
+  starts with an empty carrier and dedicates the selected essence to this
+  altar. Enter Prismism as a percentage. Import computes its initial value
+  from spell progress and the loaded export. Flora and Ghost are locked
+  previews in this build.
+- **Altar upgrades** adds costs by orb color. Capacity and travel prices
+  are fixed per level. Craft prices increase linearly. The combined
+  shortfall counts shared orbs only once.
+
 ## Optional root data
 
 The three switches under **Configuration > Experimental** default to off and
@@ -24,7 +51,10 @@ also enforces loopback access on the viewer endpoints.
   to Prestige, Upgrades, Gem shop, Relics & idols, Infernal cards, Workshop,
   Bar crafting, Contract upgrades, Skill tree, Fishing upgrades, Fishing notices,
   Constellations, Star upgrades, Challenges, Relic effects, Drones and Drone
-  grades. One read supplies inventory, fuel, XP, challenge state and balances
+  grades, Card effects, Card odds, Gilding, Fishing, Fish tributes, Vein
+  zones, Fuel & generator, Coal upgrades, Archaeology, Dig attributes,
+  Dig upgrades and Dig blocks. One read supplies inventory,
+  card levels, shards, fuel, XP, challenge state and balances
   to these pages together. The import is held in the
   open tab only. Disabling restores prior inputs and drops inventory data.
   Calculations still use the latest stats export for modifiers. Re-export
@@ -101,7 +131,13 @@ compute expected outcomes. They do not predict the next random draw.
   (generator level 22). `funDroneGetExpToLevel` (0x1f4f540) uses a suit
   coefficient times grade plus one. `funDroneFuelTick` (0x2014604) awards
   XP per game second while fueled and below cap. The target calculation
-  assumes the grade is available and all fuel is bought at the current grade.
+  assumes all fuel is bought at the current grade. The projected cap from
+  `funGetDroneGradeCap` (0x1f5f8cc) includes suit-specific modifiers, active
+  idols, tribute and World 4 statue counts. Enter the card tier and extra
+  levels for missing coal, generator, Arcana or quest contributions.
+  Progress import fills card, coal and generator values. Recheck the
+  additional levels after import to avoid counting the same bonus twice.
+  The planner suppresses budgets above the projected cap.
 - `funClickRock` (0x20c2a0c–0x20c4244) computes Transmuter bars from
   unrounded ore output and only then floors the bar count per rock. The
   separate ore reward rounds before applying rock size. Effective casts
@@ -123,7 +159,7 @@ compute expected outcomes. They do not predict the next random draw.
   `fishing_tick` (38772112) applies skill index 51, enhancement index 10
   and Abyss tribute index 5. The catch count is partially rounded before
   the 9.99 cap. Super Shiny requires Shiny. Species projections assume the
-  entered loadout on each dock separately and omit individual cards.
+  entered loadout on each dock separately and include species cards.
 - `funStarsRollForStarToAppear` (35358776) uses spawn rate divided by 50.
   `funStarsCreateStar` (35316548) checks Super before regular double and
   triple rolls. `funStarsCreateSuperStar` (35319384) rolls triple and tenfold.
@@ -167,6 +203,77 @@ compute expected outcomes. They do not predict the next random draw.
   `funCardCanInfernal` and `funCardsRollForCard` supply unlock checks.
   Missing drone coal upgrades and active idol checks require in-game
   confirmation. Zero manual counts mean no contribution from those groups.
+
+### Vein zones and fuel budgets
+
+- `funReturnZoneRockIsIn` (0x20b3b58) maps the first two groups of five
+  ores and the remaining groups of four to 21 zones. `getVeinSpawnRate`
+  (0x2079c3c) checks Obelisk 19 or the legacy flag and research depth.
+  The two exported research fields are counts. A researched zone uses
+  the spawn multiplier divided by its zone divisor, doubled when applicable.
+  `funVeinRollForVein` (0x21ce338) rolls against 10,000 after dividing by
+  ores per screen. Results assume homogeneous screens, independent rolls
+  and no forced conversions. Use measured real-hour throughput.
+- `objMenu4_Create_0` (0xe5e558) sets generator fuel cost to
+  floor(1.5^(G−1) + (G−1)). The budget crafts deficits per step at
+  five gems plus 50 coal or 40 with Hephaestus at G ≥ 31. See
+  0x1e249bc and 0x1fd97e8. Daily stock flows and newly mined coal
+  are excluded from affordability. The 100-step and level-200
+  calculation limits are interface bounds. The equipped-suit estimate
+  uses current grades with continuous refills and expected fuel saves.
+- The 16 coal upgrades (0xe5ec24–0xe69f00) use a starting price plus
+  the current level times a step. Index 4 switches rules at level 2.
+  Active Dionysus raises caps for indices 0 through 5. Generator level,
+  balances and upgrade levels need manual input without progress import.
+
+### Fish tributes and gilding
+
+- `setLegoCosts` (31332884–31366140) sets two five-currency offers for
+  each legendary fish. Export levels 0 through 3 indicate missing,
+  caught, first tribute and second tribute. Remaining totals group costs
+  by both currency type and item index. Prices are stored as decimal
+  strings for exact summation. Displayed prices and inventory comparisons
+  use rounded numeric values. Selecting a different fish resets manual
+  balances for the next tribute.
+- `fishing_tick` (38773976–38781188) checks four Polychrome species
+  and the rounded power percentage against the last species. The numerator
+  is whole hundreds of that percentage up to nine. `funFishGetLegoOdds`
+  (31370956) applies the fueled Angler bonus to a denominator of 150,000.
+  The projection takes eligible trials as input and assumes independence.
+- `zzGetGemCost` (0x2a81e20) and `zzGetPPCost` (0x2a8221c)
+  dispatch to category callbacks. `zzCanAffordToGild` (0x2a59b80)
+  also checks 25 million gold. The 421 selectable prices cover the main
+  categories and four Arcana sets. Group totals use regular cards only.
+  Without optional inventory, the fish groups use exported card tiers
+  and the other groups provide individual price previews.
+
+### Card odds and effects
+
+- `card_get_roll_chance` (0x1b8de10) gives base denominators for 421
+  entries across eleven groups. `funPetGetCardChance` (0x20a6b58) also
+  uses the individual pet level and active skin. The roll at 0x1b8d924
+  takes a weight, a denominator and a seed. Enter eligible rolls and a
+  whole weight. The planner uses an independent-trials model with a
+  truncated denominator. It cannot predict the game's random sequence.
+  Ratios above the safe integer range are theoretical. Level 1 requires
+  gilding. The two shard thresholds are cumulative at 10 and 20.
+  The chance of meeting a shard target uses the binomial distribution
+  with one shard per hit and a fixed weight throughout the scenario.
+  Select an explicit tier to test manual shard counts. Automatic mode uses
+  imported shards only if the tier matches. Fish tiers use the game export.
+  Other groups need a manual tier or optional progress import. Arcana
+  groups have denominator entries for level 3 but no corresponding
+  unlock in `funCardCanInfernal`. These rolls are unavailable.
+- `funGetCardEffect` (0x1ba72f0) selects group callbacks. The species
+  multiplier uses `get_fish_card_multi` (38752148) with Polychrome bonuses
+  from `funUpdateBank` (31719800). Set Value Pack 35 and the bar card
+  at index 45 manually when no progress import is available. The latter
+  activates Andromeda at tier 3. Legendary effects (35044388) use card
+  levels separately from tributes. Previews hold Infernal counts fixed.
+  Set these counts on Infernal cards for the desired scenario.
+- Drone card callbacks (0x2167aec) raise grade caps by 2, 5, 10 and 10
+  levels. The extra Infernal effects are displayed separately to avoid
+  multiplying already adjusted export values again.
 
 ### Skill tree, Workshop and collections
 
@@ -240,13 +347,36 @@ compute expected outcomes. They do not predict the next random draw.
 
 - `funPetGetPrice`, `funPetGetTotalLevelReq` and `funPetGetLevelUpChance`
   (0x20a7f2c, 0x20a85e8 and 0x20a51bc) give the 16 pet prices, total level
-  gates and action denominators. Enter the skin bonus and cap. The probability
+  gates and action denominators. Enter the cap. The skin A bonus includes
+  15%, active Leto and upgrade index 69 (0x1e50654). The probability
   model assumes repeated eligible actions at the current level.
 - `funArchGetXpForLevelX` (0x23b3488) uses ceil(10 × 1.2^level).
   `funArchCheckForLevelUp` requests the next level. Each level is rounded
   separately. The skill comparison uses the five base attributes in
   `funArchSetSkillDescriptions`. Its one-hit score is a heuristic. Stamina,
   higher skills, equipment, mods and abilities are outside that score.
+- Dig attributes compares seven skill contributions separately. The
+  descriptions at 0x23b46e0 include upgrade-dependent coefficients.
+  `funArchSetStatPointsAvailable` (0x23b4294) gives the archaeology
+  level plus upgrade 33. Upgrade 32 raises every individual cap by five.
+  Advanced skill access is a manual check.
+- Dig upgrades uses `funArchSetRegularUpgrades` (0x23c05d4). The
+  first three rows use Gems. Their caps are limited to level plus four.
+  Before ascension the Gem cost tops out at 1,000. After ascension it
+  uses the base curve times 25 times ascension. Fragment prices use
+  max(1, 5 times ascension). Ability prices switch currencies. Imported
+  affordability rows share balances and are independent alternatives.
+  `isAscensionReqMet` (0x23d80d4) tests level and highest stage together.
+  The controller sets 90/115 and 100/150 at 0x23f27d8 and caps
+  ascension at two (0x23f3998).
+- Dig blocks uses `funArchSetBlockData` (37398008) and
+  `funArchSetDigRockVars` (37407184). Each tier multiplies HP and XP
+  by three, armor by 1.65 and fragments by two. Starting at stage 100
+  and every 50 stages through 500, HP doubles and armor increases by
+  50%, except that stage 150 leaves armor unchanged. The 28 block
+  cards use the non-contiguous order at 35235216. The local card
+  bonus reduces HP and raises both rewards. Enter remaining applicable
+  multipliers separately. Hit counts assume constant damage minus armor.
 - `training_get_stats` (0x1c23850) and `training_get_cost` (0x1d494bc)
   give 39 Christmas training rows and rounded base × growth^level costs.
   Eight rows require Corrupted mode. Only normal caps are modeled. Select

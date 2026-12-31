@@ -74,21 +74,24 @@ const Cards=(()=>{
 if(typeof module!=='undefined')module.exports=Cards;
 
 function cardScenario(s){
-  const [pack,bar]=progressFields('cardbook').map(e=>e.valueAsNumber);
+  const [pack,tier]=progressFields('cardbook').map(e=>e.valueAsNumber);
   const counts=progressFields('infernal').map(e=>e.valueAsNumber);
-  if(![0,1].includes(pack)||!(bar>=0)||!Number.isFinite(bar)||!Number.isFinite(s.infernal_card_multi)||
+  if(![0,1].includes(pack)||!Number.isInteger(tier)||tier<0||tier>4||!Number.isFinite(s.infernal_card_multi)||
      counts.some((v,i)=>!Number.isInteger(v)||v<0||v>Progression.cardCaps[i]))return null;
   const scales=Object.fromEntries(Progression.infernal(s,counts).map(r=>[r.name,r.value]));
+  const bar=tier>=3 ? .05*Math.min(300,s.idols_array?.[13]??0):0;
   return {poly:Cards.poly(s,pack,bar),scales};
 }
 function drawCards(s,card,n){
   const model=cardScenario(s);
-  if(!model){card('Check inputs','Use 0 or 1 for the pack and valid collection counts under Infernal cards.',[]);return;}
+  if(!model){card('Check inputs','Use 0 or 1 for the pack, tier 0 to 4, and valid collection counts under Infernal cards.',[]);return;}
   const {poly,scales}=model;
-  const link=card('Card multipliers','Regular ×1.5 and Gilded ×2. Infernal previews hold collection counts fixed. Set non-exported counts in Infernal cards.',
+  const link=card('Card multipliers','Regular ×1.5 and Gilded ×2. Polychrome '+Progression.materials[45]+' bars activate Andromeda. Infernal previews hold collection counts fixed. Set non-exported counts in Infernal cards.',
     [...Object.entries(poly).map(([name,p])=>[name,'Poly ×'+n(p)+' · Infernal ×'+n(Cards.effect(4,p,scales[name]))]),
       ['Bomb','Poly ×3 · Final tier']]);
   add(link,'a','Edit Infernal counts').href='#infernal';
+  add(link,'span',' · ');
+  add(link,'a','Gilding costs').href='#gild';
   const reg=s.fishing_regular_card_array??[],legend=s.fishing_legendary_card_levels_array??[];
   const levels={...progressInventory?.cardLevels,Fish:reg,'Legendary fish':legend};
   card('Collection by tier','Regular · Gilded · Polychrome · Infernal. Missing cards are excluded from the owned total.',

@@ -28,15 +28,17 @@ function selectPage(){
   }
   $('progress-tools').hidden=!importPages.has(active);
   $('jump').value=active;
-  $('scenario').hidden=Object.hasOwn(catalogPages,active)||Object.hasOwn(progressPages,active)||['arch','event','transmute','collection','economy','impact','pets','cardbook','rolls'].includes(active);
-  $('speed').parentElement.hidden=['offline','mining','sky','targets'].includes(active);
+  $('scenario').hidden=Object.hasOwn(arcanaPages,active)||Object.hasOwn(catalogPages,active)||Object.hasOwn(progressPages,active)||['arch','event','transmute','collection','economy','impact','pets','cardbook','rolls','gild','tributes','coalshop','digskills','digshop','blocks'].includes(active);
+  $('speed').parentElement.hidden=['offline','mining','veins','sky','targets'].includes(active);
   render();
 }
 const groups={
-  'Farming':['rewards','rates','smithing','transmute','mining','economy','supplies','offline'],
-  'Upgrades':['regular','gemshop','workshop','contracts','skills','prestige','impact'],
-  'Collection':['collection','cardbook','rolls','statues','relicplan','relicbook','idolbook','infernal'],
-  'Activities':['combat','docks','tackle','power','grades','sky','pets','arch'],
+  'Farming':['rewards','rates','smithing','transmute','mining','veins','economy','supplies','offline'],
+  'Upgrades':['regular','gemshop','workshop','contracts','skills','coalshop','prestige','impact'],
+  'Collection':['collection','cardbook','rolls','gild','statues','relicplan','relicbook','idolbook','infernal'],
+  'Activities':['combat','docks','tributes','tackle','power','generator','grades','sky','pets'],
+  'Arcanist':Object.keys(arcanaPages),
+  'Archaeology':['arch','digskills','digshop','blocks'],
   'Planning':['challenges','telescope','starlevels','fishboard','targets','event']
 };
 const assigned=new Set(Object.values(groups).flat());
@@ -139,7 +141,7 @@ function render(){
       const xp=Models.digXP(lvl,goal,earned);
       metric(xpBox,'Next level',fmt(xp.next)+' XP');
       metric(xpBox,'Remaining to goal',fmt(xp.left)+' XP');
-      metric(xpBox,'Time to goal',duration(3600*xp.left/val('arch-rate')));
+      metric(xpBox,'Time to goal',val('arch-rate')>0?duration(3600*xp.left/val('arch-rate')):'Enter measured XP / h');
       bar(xpBox,earned/xp.next);
     }else add(xpBox,'p','Enter valid levels with a higher target.');
     const a=Farm.dig(readNumber($('points'),175),val('damage'),val('crit'),val('armor'),$('focus').value);
@@ -216,7 +218,7 @@ async function load(){
     const r=await fetch('/api/live-stats');if(!r.ok)throw Error();
     const {data}=await r.json();if(!data.stats)throw Error();
     if(!Object.keys(stats).length)document.querySelectorAll('#combat input')[3].value=data.stats.obelisk_level??0;
-    stats=data.stats;populateTargets(data);loadProgressDefaults(stats);
+    stats=data.stats;setTributeFields('changed');populateTargets(data);loadProgressDefaults(stats);
     $('keeper').checked=!!stats.skill_tree_nodes_array?.[15];$('asof').textContent=data.version+' · Exported '+new Date(data.exported*1000).toLocaleString()+' · Scenarios stay in this tab';
     reset();
   }catch{$('asof').textContent='No current export available. Use the Stats viewer to import data.';}

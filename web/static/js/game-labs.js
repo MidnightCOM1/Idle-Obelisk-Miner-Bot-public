@@ -1,20 +1,20 @@
 'use strict';
-const labs={...progressPages,...catalogPages,
+const labs={...arcanaPages,...digPages,...resourcePages,...progressPages,...catalogPages,
   rolls:'Card odds',cardbook:'Card effects',transmute:'Transmuter',grades:'Drone grades',combat:'Combat',mining:'Mining',docks:'Fishing',power:'Drones',sky:'Stars',
   economy:'Contracts & chests',collection:'Collection',pets:'Pets',targets:'Goals & rates',supplies:'Buffs & supplies',impact:'Upgrade impact'
 };
-const fields={...progressInputs,...catalogInputs,
-  rolls:[['Eligible rolls',1000],['Weight per roll',1,1e-12]],
-  cardbook:[['Value Pack 35 (0 or 1)',0],['Active Andromeda bonus (+)',0]],
+const fields={...arcanaInputs,...digInputs,...resourceInputs,...progressInputs,...catalogInputs,
+  rolls:[['Eligible rolls',1000],['Weight per roll',1,1],['Total shards (manual)',0]],
+  cardbook:[['Value Pack 35 (0 or 1)',0],['Bar card 46 tier (0–4)',0]],
   transmute:[['Effective Transmuter casts',1],['Ordinary rocks',12,1],['Rock size',1,1],['Ore card, floor and portal factor',1,0.000001],['Bar card factor',1,0.000001],['Plenty already active (0 or 1)',0]],
-  grades:[['Grades to gain',1,1],['XP toward next grade',0],['Banked fuel (game seconds)',0],['Coal per refill',1],['Drone card tier (0–4)',0],['Additional cap levels',0]],
-  pets:[['Skin A bonus %',0],['Eligible actions',1000],['Level cap',10,1]],
+  grades:[['Grades to gain',1,1],['XP toward next grade',0],['Banked fuel (game seconds)',0],['Coal per fuel',50],['Drone card tier (0–4)',0],['Additional cap levels',0]],
+  pets:[['Eligible actions',1000],['Level cap',10,1]],
   supplies:[['Item rolls',1000],['Banked packs',0],['Banked Lootbugs',0],['Relic chance % / roll',0],['Skill Bit chance % / roll',0]],
   impact:[['Upgrade increase %',10]],
   combat:[['Target HP',1e20,1],['Base armor',0],['Bomb stock',100],['Obelisk level',0],['Pickaxe boost %',0]],
   mining:[['Screens cleared / h',1000],['Base vein chance %',1],['Base ore / rock',1],['Base sell price',1]],
   docks:[['Dock power',100],['Fish rating',100,1],['Ticks per cycle',5,1],['Fish goal',1000],['Drones assigned',0],['Fisher assigned (0 or 1)',1]],
-  power:[['Generator level',1],['Fueled drones',1],['Coal / refill',1],['Base duration (s)',60,1],['Coal on hand',0]],
+  power:[['Generator level',1],['Fueled drones',1],['Coal / refill',50],['Base duration (s)',60,1],['Coal on hand',0]],
   sky:[['Eligible clears / h',1000],['Star goal',100],['Minutes remaining on floor',30]],
   economy:[['Contracts completed',100],['Points goal',1000],['Chests opened',100],['Lootfrog spawns',10]],
   collection:[['Gifts per reward type',100]],
@@ -53,6 +53,9 @@ function initLabs(){
       });
       add(pane,'p','Save a reference in the Stats viewer and refresh data after a later export. Use cumulative counters for projections. Temporary boosts and resets can distort rates.');
     }
+    if(Object.hasOwn(arcanaPages,id))initArcana(id,controls);
+    if(Object.hasOwn(digPages,id))initDig(id,controls);
+    if(Object.hasOwn(resourcePages,id))initResourcePlan(id,controls);
     if(id==='rolls')initRolls(controls);
     if(Object.hasOwn(catalogPages,id))initCatalog(id,controls);
     if(id==='grades'){
@@ -103,7 +106,7 @@ function drawLab(id,s,h){
   if(!values.every(Number.isFinite)||!Number.isFinite(h)||!Number.isFinite(s.game_speed_multi)){
     add(out,'p','Enter valid scenario values.');return;
   }
-  if(!Object.keys(stats).length&&id!=='targets'){add(out,'p','Load an in-game export first.');return;}
+  if(!Object.keys(stats).length&&id!=='targets'&&!Object.hasOwn(digPages,id)){add(out,'p','Load an in-game export first.');return;}
   const {prob,factor,attempts,chanceOf,timeTo,variants}=Models;
   const seconds=h*3600*s.game_speed_multi;
   const n=x=>Math.abs(x)>=1e9||Math.abs(x)>0&&Math.abs(x)<.01?Number.isFinite(x)?x.toExponential(3):'—':fmt(x);
@@ -115,6 +118,9 @@ function drawLab(id,s,h){
     if(note)add(c,'p',note);
     return c;
   }
+  if(Object.hasOwn(arcanaPages,id)){drawArcana(id,values,s,{card,n,pct,eta});return;}
+  if(Object.hasOwn(digPages,id)){drawDig(id,values,{card,n});return;}
+  if(Object.hasOwn(resourcePages,id)){drawResourcePlan(id,values,s,h,{card,n,pct,eta});return;}
   if(id==='rolls'){drawRolls(values,s,{card,n,pct});return;}
   if(id==='cardbook'){drawCards(s,card,n);return;}
   if(Object.hasOwn(catalogPages,id)){drawCatalog(id,values,s,{card,n});return;}
@@ -169,18 +175,19 @@ function drawLab(id,s,h){
     const portals=rocks*prob(s.void_portal_chance);
     const portal=tiers('void_portal',portals,['golden','rainbow','galactic']);
     const total=rocks*ore*s.ore_income_multi*o*f*factor(s.multi_rock_chance,3);
-    card('Yield scenario','Assumes independent floor and rock bonuses. Portal and vein yields shown separately, before zone adjustments.',
+    const mining=card('Yield scenario','Assumes independent floor and rock bonuses. Portal and vein yields shown separately, before zone adjustments.',
       [['Base rocks',rocks],['Triple-size rocks',rocks*prob(s.multi_rock_chance)],['Ore including floor tiers',total],['Gross sale value',total*price*s.ore_sell_price_multi],['Gleaming veins',veins*prob(s.gleaming_vein_chance)],['Vein units',veins*v*s.vein_income_multi*factor(s.gleaming_vein_chance,s.gleaming_vein_multi)],['Portal units',portals*portal*s.void_portal_base_multi]]);
+    add(mining,'a','Find vein chances by zone').href='#veins';
   }
   if(id==='pets'){
-    const [skin,actions,cap]=values;
+    const [actions,cap]=values,skin=Rolls.skinBonus(s);
     const levels=s.pet_array||[],total=levels.reduce((a,b)=>a+b,0);
-    const names=['Crab','Dwarf','Duck','Rabbit','Penguin','Axolotl','Whale','Totem','Happy-Bot','Leprechaun','Starfish','Dino','Mr Nibbles','Nagini','Butterfly','Rhino'];
+    const names=Rolls.pets;
     const triggers=['Basic Bombs','Pickaxe upgrades above 25','Veins depleted','Contracts','Golden floors','World 2 bars','Gems spent','Golden veins','Level-ups at 100+','Rainbow floors','Super Stars','World 3 veins','Shiny fish','Golden ores','Frogs','Brittle Essence spawns'];
     const prices=[1,350,750,1000,1500,1750,2000,2250,2500,2750,3000,4000,7500,15000,250000,2500000];
     const gates=[0,1,5,12,18,28,40,56,75,90,100,140,180,235,310,340];
     const bases=[5000,50,500,200,4500,6660000,500,450,300,5000,750,25000000,2600,162500,150,425];
-    card('Pet roster','Level requirements only. Check additional unlocks and the current cap in game. Enter the skin bonus manually.',[
+    card('Pet roster','Level requirements only. Check additional unlocks and the current cap in game. Active skin A bonus is '+n(skin)+'%.',[
       ['Total levels',total],['Leveled pets',levels.filter(x=>x>0).length],['Level-up multiplier',s.pet_levelup_chance_multi],
       ['Quest ranks',(s.pet_quest_array||[]).reduce((a,b)=>a+b,0)]]);
     names.forEach((name,i)=>{
@@ -203,6 +210,8 @@ function drawLab(id,s,h){
     add(assignment,'a','Plan fishing upgrades').href='#tackle';
     add(assignment,'span',' · ');
     add(assignment,'a','Fishing notices').href='#fishboard';
+    add(assignment,'span',' · ');
+    add(assignment,'a','Legendary fish tributes').href='#tributes';
     const r=Models.fish(s,seconds,required,power,rating);
     card('Custom fish','Uses 60 frames per game second, separate tick bonuses and average cycles. Each rolled catch count is capped at 9.99. Enter total dock power including drones.',
       [['Ticks',r.ticks],['Meter fills',r.cycles],['Catch chance',pct(r.catchRate)],['Guaranteed per fill',Math.floor(r.catchRate)],['Chance of one extra',pct(r.extra)],['Expected catches',r.catches],['Time to catch goal',eta(timeTo(goal,r.catches/(h*3600)))],['Income units',r.catches*s.fishing_income_multi]]);
@@ -297,6 +306,8 @@ function drawLab(id,s,h){
     const cap=Models.coalCapacity(s,level);
     metric(coalPanel,'Storage capacity incl. Talos',n(cap));
     metric(coalPanel,'Time to fill without usage',level>0?eta(Math.ceil(Math.max(0,cap-stock)/level)*s.coal_generation_seconds/s.game_speed_multi):'No generation');
+    add(coalPanel,'a','Fuel crafting and generator levels').href='#generator';
+    add(coalPanel,'span',' · ');
     add(coalPanel,'a','Plan drone grades').href='#grades';
     card('Drone loadout','Fuel grades from the export.',Object.keys(s).filter(k=>k.endsWith('_fuel_grade')).map(k=>{
       const name=k.slice(0,-11);return [name+' · '+s[k],s['is_drone_'+name+'_equipped_and_fueled']?'Fueled':s['is_drone_'+name+'_equipped']?'Equipped':'Idle'];

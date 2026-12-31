@@ -25,7 +25,13 @@ Relic and idol effects use collection counts from the in-game export.
 Compare statue tiers, plan contract prerequisites and total fish or gems
 across fishing upgrade levels. Budget notice tokens, vein materials, stars
 and Super Stars separately. Bar crafting calculates ore needs by material.
-Drone grades estimate XP and fuel. Transmuter compares ore and bar yields.
+Drone grades estimate XP and fuel. Fuel & generator and Coal upgrades
+show crafting costs, stock shortfalls and generator requirements. Vein
+zones match ore types to spawn rates. Compare card odds, card effects,
+gilding prices and the tributes for all eleven legendary fish.
+Transmuter compares ore and bar yields. Archaeology includes all seven
+attributes, upgrade budgets, ascension requirements and block tiers.
+The Arcanist pages cover 13 spells, rune production and altar upgrade costs.
 Buff timers use the remaining durations recorded at export.
 Under **Configuration > Experimental**, the training and progress imports
 have separate opt-in switches. Both are hidden by default. Prestige, regular
