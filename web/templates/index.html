@@ -60,6 +60,7 @@
         <button class="btn" id="btn-founders" onclick="cmd('founders_toggle')" title="Auto-claim Founders Bundle lootboxes">&#x1F4E6; FOUNDERS BUNDLE</button>
         <button class="btn" id="btn-notices" onclick="cmd('notices_toggle')" title="Dismiss notices without saving">&#x1F4E5; Notices</button>
         <a class="btn primary" style="text-decoration:none" href="/stats" target="_blank" rel="noopener">Stats viewer ↗</a>
+        <a class="btn primary" href="/planner" target="_blank" rel="noopener" style="text-decoration:none">Farm planner ↗</a>
         <div class="ctrl-spacer"></div>
         <button class="btn primary" onclick="cmd('reload_cfg')">&#x1F504; Reload</button>
       </div>
@@ -107,6 +108,11 @@
     </div>
 
     <div class="tab-content active" id="tab-settings">
+      <div class="cfg-tools">
+        <input id="cfg-search" type="search" placeholder="Find a setting…" aria-label="Find a setting">
+        <button id="cfg-loot" type="button" class="btn primary" hidden>Loot-All purchases</button>
+      </div>
+      <p id="cfg-empty" hidden>No matching setting.</p>
       <div id="cfg-container"></div>
       <div class="btn-row" style="margin-top:10px">
         <button class="btn primary" onclick="saveSettings()">&#x1F4BE; Save Settings</button>
@@ -117,10 +123,21 @@
     </div>
 
     <div class="tab-content" id="tab-experimental">
-      <a class="btn primary" href="/save" target="_blank" rel="noopener" style="text-decoration:none">Root Savegame Viewer ↗</a>
+      <label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;cursor:pointer">
+        <input id="viewer-toggle" type="checkbox" role="switch"> Show Root Savegame Viewer
+      </label>
+      <div id="viewer-link" hidden><a class="btn primary" href="/save" target="_blank" rel="noopener" style="text-decoration:none">Root Savegame Viewer ↗</a>
       <p style="font-size:.68rem;color:var(--text-dim);line-height:1.6;margin:10px 0 0">
         Read save.dat from your rooted phone via SSHFS (Z:). Backups and comparisons stay on this PC.
         The phone save is read-only.
+      </p></div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:16px;cursor:pointer">
+        <input id="training-import-toggle" type="checkbox" role="switch" aria-describedby="training-import-info">
+        Show training import in Farm planner
+      </label>
+      <p id="training-import-info" style="font-size:.72rem;color:var(--text-dim);line-height:1.6;margin-top:6px">
+        Adds the Read training from Z: button to Event budget in this browser.
+        Requires root and SSHFS. The drive is read only when you click the button.
       </p>
     </div>
 
@@ -153,7 +170,12 @@
     </div>
   </div>
   <div class="card-body" id="body-gem-stats">
-    <div style="font-size:.6rem;color:var(--text-dim);padding:4px 0">Gem totals are calculated from claim taps and configured amounts; in-game rewards are not verified.</div>
+    <div id="reward-summary" hidden>
+      <div class="reward-top">Today · confirmed on phone <a href="/planner" target="_blank" rel="noopener">Plan gains ↗</a></div>
+      <div class="reward-tiles"><div><b id="reward-packs"></b>Packs used</div><div><b id="reward-loot"></b>Lootbugs via All</div><div><b id="reward-windows"></b>Loot-All runs</div></div>
+      <details id="reward-observed" hidden><summary>Live test · observed balance</summary><p></p></details>
+    </div>
+    <p class="reward-note">Gem estimates use the configured base amount. Stonks, jackpots and instant refreshes can change actual gains.</p>
     <div id="gs-inactive" class="gs-inactive" role="status" hidden>Freebies inactive</div>
     <div id="gs-legacy" class="gs-legacy" hidden>Historical All-Time uptime is unavailable. Gem totals are preserved; reset statistics to start complete uptime tracking.</div>
     <div id="gs-content" class="gs-container">
@@ -210,14 +232,16 @@
   <form id="loot-form">
     <div class="loot-line"><h2 id="loot-title">Loot-All</h2><button type="button" class="btn" id="loot-close">Cancel</button></div>
     <p>Free rewards are collected first. With all purchases off, the window stays open for 15 seconds for manual buys.</p>
-    <div class="loot-line loot-columns"><strong>Auto-buy</strong><span>Max qty</span><span>Gems / unit<br>max</span></div>
+    <div class="loot-line loot-columns"><strong>Buy automatically</strong><span>Max per run</span><span>Max gems each</span></div>
+    <p id="loot-last" hidden></p>
     <div id="loot-choices"></div>
     <p id="loot-discount"></p>
-    <section id="loot-manual" aria-labelledby="loot-manual-title">
-      <strong id="loot-manual-title">Manual purchases only</strong>
+    <output id="loot-preview" aria-live="polite"></output>
+    <details id="loot-manual" aria-labelledby="loot-manual-title">
+      <summary id="loot-manual-title">Manual purchases only</summary>
       <p>These offers need verified in-game images before the bot can buy them.</p>
       <ul id="loot-manual-list"></ul>
-    </section>
+    </details>
     <details id="loot-free">
       <summary>Free rewards · collected automatically</summary>
       <p>Loot-All collects the free rewards together. There is no gem cost or individual selection.</p>
@@ -227,10 +251,10 @@
         <li>Star Spawn Rate 2x</li><li>Auto-Catch 100%</li>
       </ul>
     </details>
-    <label class="loot-line">Limit bot spending per day<input type="checkbox" id="loot-capped" checked></label>
-    <label class="loot-line">Bot budget in gems<input type="number" id="loot-limit" min="0" max="99999" required></label>
+    <label class="loot-line">Set a daily bot budget<input type="checkbox" id="loot-capped" checked></label>
+    <label class="loot-line">Gems per day<input type="number" id="loot-limit" min="0" max="99999" required></label>
     <p id="loot-used"></p>
-    <p>Max qty applies per offer per window. The bot checks quantity × unit price against Buy All, then buys one at a time. The window closes afterwards. Pause the bot before shopping manually.</p>
+    <p>The quantity limit applies per Loot-All window. The bot checks quantity × unit price against Buy All, then buys one at a time. The window closes afterwards. Pause the bot before shopping manually.</p>
     <p role="status" id="loot-error"></p>
     <div class="loot-line"><button class="btn" type="button" id="loot-off">Clear selection</button><button class="btn primary">Save settings</button></div>
   </form>
@@ -242,6 +266,8 @@
 <script src="/static/js/dashboard-log.js"></script>
 <script src="/static/js/dashboard-status.js"></script>
 <script src="/static/js/dashboard-settings.js"></script>
+<script src="/static/js/training-preference.js"></script>
+<script src="/static/js/phone-dashboard.js"></script>
 <script src="/static/js/dashboard-workflow-editor-core.js"></script>
 <script src="/static/js/dashboard-workflow-editor-tpl.js"></script>
 <script src="/static/js/dashboard-workflow-editor-if.js"></script>

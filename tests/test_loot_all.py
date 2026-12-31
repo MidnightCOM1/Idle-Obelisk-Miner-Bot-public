@@ -99,6 +99,18 @@ class LootAllTests(unittest.TestCase):
         self.tap.assert_not_called()
         self.assertEqual(rules.current()["reserved"], 0)
 
+    def test_all_calibrated_rows(self):
+        for key, (_, base) in rules.OFFERS.items():
+            with self.subTest(key=key):
+                price = base - 2
+                img = dialog(5, price)
+                img[888:953, 85:165] = 0
+                img[888:953, 222:510] = 0
+                add(img, key + "_icon", 96, 895)
+                add(img, key, 230, 894)
+                row = vision.offer(img, key)
+                self.assertEqual(row and row[2:], (price, 5, price * 5))
+
     def test_exact_column_and_price(self):
         img = dialog()
         for qty, price in [(1,13),(3,13),(3,33),(3,12),(10,13),(1,15)]:

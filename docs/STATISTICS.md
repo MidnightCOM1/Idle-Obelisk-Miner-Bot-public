@@ -4,9 +4,21 @@ The Freebie worker initializes statistics at startup and forwards its initial
 enabled state and every ON/OFF transition. Dashboard requests do not activate
 tracking. Search time, configured waits, waiting for the game and waiting for
 the action lock count while the Freebie switch is ON and statistics tracking
-is enabled in Startup Defaults. Disabled time does not. Active durations use
+is enabled in Startup Defaults. Disabled and paused time are excluded. Active durations use
 the platform monotonic clock, independently of wall-clock corrections. Computer
 sleep follows that platform clock's suspend behavior; it is not special-cased.
+
+## Phone observations
+
+The phone dashboard reads local-day pack consumption, Loot-All yield and Loot-All
+window counts from git-ignored `config/reward_history.json`. Single Lootbugs
+are excluded from the Loot-All totals. The last observed offer table and any
+annotated balance measurement retain their own timestamps across midnight.
+The statistics reset clears this history too. No screenshots are stored here.
+
+A net gem balance movement includes other sources. A player-reported Stonks
+hit is a separate observation. Neither changes the configured per-pack estimate.
+See the [farm planner](FARM_PLANNER.md) for expectations over many claims.
 
 ## Lifecycle and Averages
 

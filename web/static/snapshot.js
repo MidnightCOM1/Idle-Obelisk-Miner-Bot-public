@@ -117,6 +117,8 @@ function render(){
  const buffers=section==='rng_buffers';
  $('diff').hidden=!newer||buffers;
  const compared=!!newer&&!buffers;
+ const hours=compared?(newer.modified-base.modified)/3600:0;
+ const rates=hours>0 && tab==='ores';
  const all=tab==='fields'&&!section;
  let rows=buffers?latest.blocks.map(([k,n])=>['rng_buffers',k,n==null?'—':String(n)]):items;
  rows=rows.filter(([s,k,a,b])=>{
@@ -130,6 +132,13 @@ function render(){
  if(all)element(h,'th','Section');
  element(h,'th',buffers?'Buffer':tab==='ores'?'Material':'Field');
  for(const name of compared?['Baseline','Newer','Change']:[buffers?'Bytes':'Saved amount'])element(h,'th',name,'num');
+ if(rates){
+  element(h,'th','Net / hour','num');
+  element(h,'th','Net / day','num');
+  $('note').textContent='Projected from '+hours.toFixed(2)+' h between file timestamps. Includes spending and sales.';
+ }else if(compared&&tab==='ores'){
+  $('note').textContent='Rates require a newer comparison file with a later timestamp.';
+ }
  $('rows').replaceChildren();page=Math.min(page,Math.max(0,Math.ceil(rows.length/80)-1));
  for(const [s,k,a,b] of rows.slice(page*80,page*80+80)){
   const tr=element($('rows'),'tr','');
@@ -137,9 +146,14 @@ function render(){
   const name=element(tr,'td',title(s,k));name.title=k;
   if(tab==='fields'&&!buffers)element(name,'small',k);
   element(tr,'td',format(a),'num');
-  if(compared){element(tr,'td',format(b),'num');const d=delta(a,b);element(tr,'td',format(d),'num '+sign(d));}
+  if(compared){element(tr,'td',format(b),'num');const d=delta(a,b);element(tr,'td',format(d),'num '+sign(d));
+   if(rates)for(const duration of [1,24]){
+    const rate=Number(d)*duration/hours;
+    element(tr,'td',Number.isFinite(rate)?rate.toLocaleString('en-US',{maximumFractionDigits:2}):'—','num '+sign(d));
+   }
+  }
  }
- if(!rows.length)element($('rows'),'tr','').append(Object.assign(document.createElement('td'),{colSpan:5,textContent:'No matching values'}));
+ if(!rows.length)element($('rows'),'tr','').append(Object.assign(document.createElement('td'),{colSpan:rates?6:5,textContent:'No matching values'}));
  $('count').textContent=rows.length+' fields · '+(page+1)+' / '+Math.max(1,Math.ceil(rows.length/80));
  $('prev').disabled=!page;$('next').disabled=(page+1)*80>=rows.length;document.querySelector('.scroll').scrollTop=0;
 }
@@ -160,6 +174,7 @@ async function read(src,file=null){
  if(file&&file.size>8388608)throw Error('File exceeds 8 MiB.');
  const query=src==='phone'?src:'backup&name='+encodeURIComponent(src);
  const data=await api(file?'/api/save':'/api/save?source='+query,file?{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file}:{});
+ if(file)data.modified=file.lastModified/1000;
  data.name=(file?file.name:src==='phone'?'Phone (Z:)':'Backup')+' · '+stamp(file?file.lastModified/1000:data.modified);
  return data;
 }
@@ -226,6 +241,7 @@ $('statsQuery').oninput=showStats;
 $('exportStats').onclick=()=>refreshStats(true);
 setInterval(()=>{if(tab==='live'&&!document.hidden)refreshStats();},4000);
 
+if(!document.body.hidden){
 switchTab('summary');
 run(async()=>{
  await refreshList();
@@ -238,3 +254,4 @@ run(async()=>{
   return [await read($('backups').value),null,'Phone unavailable. Showing the latest local backup.'];
  }
 });
+}

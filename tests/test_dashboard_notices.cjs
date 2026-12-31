@@ -128,3 +128,12 @@ test('Notices settings render and save numbers, ROI, paths and startup independe
   assert.deepEqual(saved,{notices:{NOTICES_CHECK_INTERVAL_S:2700,NOTICES_INTERVAL_VARIANCE_PCT:15.5,
     NOTICES_DETECT_ROI:[0,740,390,925],NOTICES_TEMPLATE_GLOB:'Notices/*_frame.png'},startup_defaults:{NOTICES_ENABLED:true}});
 });
+
+test('explicit phone dismissal counts take priority over archived entries',async()=>{
+  const h=harness();await flush();
+  for(const clicked of [0,5]){
+    h.handlers.bot_state({notices:{enabled:true,clicked}});
+    h.handlers.poll();await flush();
+    for(const id of ['s-notices-val','notices-count'])assert.equal(h.elements.get(id).textContent,clicked);
+  }
+});

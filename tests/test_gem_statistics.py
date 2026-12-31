@@ -293,7 +293,10 @@ class StatisticsTests(unittest.TestCase):
             response = client.post("/api/gem_stats/manual_add", json={})
             self.assertEqual(response.json, {"ok": True, "amount": 28})
             self.gs.set_active(False)
-            self.assertEqual(client.post("/api/gem_stats/reset", json={}).json, {"ok": True})
+            import features
+            with patch.object(features, "reward_history", create=True) as history:
+                self.assertEqual(client.post("/api/gem_stats/reset", json={}).json, {"ok": True})
+                history.reset.assert_called_once()
             self.assertEqual(self.gs.get_stats()["stats_start_ts"], 0)
 
 

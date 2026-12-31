@@ -48,6 +48,17 @@ def loot_all_settings():
         return jsonify(error="Invalid daily budget or offer settings."), 400
 
 
+@viewer.get("/api/rewards")
+def rewards():
+    from features.reward_history import snapshot
+    return jsonify(snapshot())
+
+
+@viewer.get("/planner")
+def planner():
+    return render_template("planner.html")
+
+
 @viewer.get("/stats")
 def page():
     return render_template("stats.html")

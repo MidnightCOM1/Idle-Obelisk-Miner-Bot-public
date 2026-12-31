@@ -28,3 +28,32 @@
 #loot-manual li span{color:#86c5de;white-space:nowrap}
 #loot-form>.loot-line:last-child{position:sticky;bottom:-22px;background:#111b29;padding:12px 0;border-top:1px solid #2a384c}
 @media(max-width:550px){#loot-dialog ul{grid-template-columns:1fr}#loot-dialog{padding:14px}#loot-form>.loot-line:last-child{bottom:-14px}}
+
+#loot-dialog{width:min(650px,95vw);padding:16px 21px}
+#loot-dialog .loot-line:has(input[type=checkbox]:checked) small,#loot-preview{color:#74e0bd}
+#loot-choices .loot-line{padding:7px 0}
+#loot-dialog .loot-columns,#loot-dialog #loot-choices .loot-line{grid-template-columns:1fr min(18vw,92px) min(18vw,102px)}
+#loot-choices label:has(input:checked){color:#74e0bd}
+#loot-preview{display:block;background:#0b2528;border-radius:8px;padding:10px 12px;margin:8px 0;font-weight:600}
+#loot-manual summary{color:#ffcf8e;cursor:pointer}
+#loot-form>.loot-line:last-child{bottom:-16px}
+#loot-dialog p{font-size:13px;margin:8px 0}
+#loot-dialog #loot-last{color:#86c5de}
+.cfg-tools,.reward-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#cfg-search{flex:1;min-width:120px;padding:9px 10px;border:1px solid var(--border);background:var(--bg);color:var(--text-hi);border-radius:7px;font:inherit;font-size:.78rem}
+#cfg-container .cfg-section-title{font-size:.8rem;text-transform:none;letter-spacing:0;padding:8px 0 9px;margin:0}
+#cfg-container small{display:block;color:var(--text-dim);font-size:.68rem;line-height:1.45;font-weight:400;margin:3px 0}
+#cfg-container .cfg-section-title small{padding-left:14px}
+#cfg-container .cfg-key{white-space:normal;overflow-wrap:anywhere;color:var(--text-hi);cursor:text}
+#cfg-container .cfg-row{padding:7px 0}
+#cfg-container .cfg-val{font-size:.78rem;padding:6px}
+#cfg-container .cfg-val.bool{width:63px;font-weight:700}
+#cfg-container .cfg-val.bool[aria-checked=true]{color:#74e0bd;background:#0b302d;border-color:#207666}
+#cfg-container [hidden],#cfg-loot[hidden],#reward-summary[hidden]{display:none}
+.reward-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:9px 0}
+.reward-tiles div{padding:10px;background:var(--bg);border-radius:7px}
+.reward-tiles b{display:block;font-size:1.05rem;color:#74e0bd}
+#reward-summary,.reward-note,#cfg-empty{font-size:.72rem;color:var(--text-dim);line-height:1.5}
+.reward-top a{color:var(--accent-hi);text-decoration:none}
+#reward-observed summary{cursor:pointer}
+.reward-note{margin:8px 0}

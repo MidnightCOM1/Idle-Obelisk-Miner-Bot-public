@@ -6,7 +6,7 @@
 
 ### Experimental Root Savegame Viewer
 
-On localhost, open **Configuration → Experimental → Root Savegame Viewer**.
+On localhost, enable **Show Root Savegame Viewer** and open the viewer under **Configuration → Experimental → Root Savegame Viewer**.
 This optional page reads `Z:\data\user\0\com.checkbox.minershminer\files\save.dat`
 through an existing SSHFS mount. It never writes to the phone. You can also
 open a local file without mounting the drive. **Back up phone** saves a complete
@@ -15,17 +15,25 @@ Git ignores this folder. Keep a separate copy before removing the repository.
 Select a backup and use **Compare with phone** to see net changes.
 The standard Stats viewer uses only the in-game export and needs no root access.
 
+### Farm planner
+
+Open **Farm planner** on the local dashboard or visit `/planner` for freebie and Lootbug
+forecasts, production, offline time, archaeology and event training.
+The root-only training import is hidden by default. Enable it under
+**Configuration > Experimental > Show training import in Farm planner**.
+See [model assumptions](docs/FARM_PLANNER.md) before using estimates to plan purchases.
+
 ### Loot-All settings
 
 On the phone profile, open **Controls → Loot-All · Settings**. Paid offers
 are off by default. With no selection, the bot waits 15 seconds before closing
 the result. Pause for more time. The bot never uses Buy Checked or Buy All.
-The settings list all nine free rewards and seven manual-only gem offers.
+The settings list all nine free rewards and two manual-only gem offers (Cherry Charges and Bomb Recharge).
 Only calibrated rows can be enabled for automatic purchases.
-For the four supported offers, set maximum gems per unit and maximum units
+For the nine supported offers, set maximum gems per unit and maximum units
 per collection (default one). The bot checks the icon, effect, quantity and
 both prices. A valid in-game stats export is required for automatic purchases.
-The on-screen unit price must equal the base price (15 or 35 gems) minus
+The on-screen unit price must equal the base price (15, 25 or 35 gems) minus
 `lootbug_gem_cost_reduction`. It skips rows unless quantity times unit price equals the total.
 Each additional Buy 1x tap requires a drop of one unit at the same price.
 The optional daily budget applies only to bot purchases. Disabling it

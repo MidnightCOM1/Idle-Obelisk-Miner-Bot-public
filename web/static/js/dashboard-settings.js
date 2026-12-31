@@ -154,7 +154,7 @@ const FIELD_UNITS={
 
 /* Descriptions shown below certain sections */
 const SECTION_NOTES={
-  'notices':'Phone mode closes detected notices without saving images. The worker checks fresh frames in memory. Archive options are unused on this phone.',
+  'notices':'Phone mode closes detected notices without saving images. The worker checks multiple masked frame variants on fresh images in memory. Archive options are unused on this phone.',
   'tapping':'<b>Humanized Taps</b>: varies the default press duration, keeping most values near the base. Default: 100 ms with +/-30% (70-130 ms). Explicit workflow hold durations stay exact; existing feature-specific position jitter takes precedence over the global default. The switch controls duration variation only. Save and restart the bot to apply. This does not guarantee undetectable automation.',
   'screenshot_capture':'All features capture full-device PNGs using separate Android files per slot and attempt. Only validated complete images replace the local cache. Failed fresh captures return no image, never an old fallback. Logs include request/capture IDs, slot, device, attempt, phase and elapsed time. Settings require a process restart.',
   'screenshot_viewer':'Shows the newest valid PNG from <code>./temp/</code> without taking a new screenshot. Plain slot filenames only, e.g. <code>game_scr.png, freebie_scr.png</code>. The viewer can display an older last successful image during capture failures.',

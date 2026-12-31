@@ -62,7 +62,7 @@ test('status updates retain unchanged value markup and countdown nodes across al
   assert.equal(value.writes,1);assert.equal(countdown.writes,1);
   state.freebies.next_check_remaining=30;h.status(state);
   assert.equal(value.writes,1);assert.equal(countdown.writes,1);
-  assert.equal(countdown.querySelector('.scan-time').textContent,'0:30');
+  assert.equal(countdown.querySelector('.scan-time').textContent,'Scan 0:30');
   state.detect_level.armed=false;h.status(state);
   assert.equal(h.elements.get('s-level-next').querySelector('.scan-time').textContent,'Setup');
 });

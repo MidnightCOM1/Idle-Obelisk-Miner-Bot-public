@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Farm planner · IOM Bot</title>
+<link rel="stylesheet" href="/static/stats.css"><link rel="stylesheet" href="/static/planner.css">
+<script defer src="/static/js/farm-math.js"></script><script defer src="/static/js/training.js"></script>
+<script defer src="/static/js/training-preference.js"></script>
+<script defer src="/static/js/game-models.js"></script>
+<script defer src="/static/js/game-labs.js"></script>
+<script defer src="/static/js/planner.js"></script></head>
+<body><header><a href="/">← Dashboard</a><a href="/stats">Stats viewer ↗</a></header>
+<main><div class="line"><div><p class="eyebrow">IOM / FORECAST</p><h1>Farm planner</h1><p id="asof" role="status">Reading the latest stats…</p></div>
+<button id="reload">Refresh data</button></div>
+<nav id="tabs" aria-label="Calculators"></nav>
+<section id="scenario" class="panel">
+  <div class="line"><label>Hours <input id="hours" type="number" value="8" min=".25" max="168" step=".25"></label>
+  <label>Game speed × <input id="speed" type="number" min=".1" max="100" step="any"></label>
+  <button id="reset">Use export values</button></div>
+</section>
+<section id="rewards" class="page">
+<div class="panel inputs"><label>Banked now <input id="bank" type="number" min="0" value="0"></label>
+<label><input id="continuous" type="checkbox" checked> Collect throughout</label>
+<label>Stonks % each <input id="stonks" type="number" min="0" max="100" step="any"></label>
+<label>Instant refresh % <input id="refresh" type="number" min="0" max="99" step="any"></label></div>
+<div id="reward-cards" class="tiles"></div>
+<div class="pair"><article><h2>Expected gem sources</h2><div id="mix"></div><p id="compare"></p></article>
+<article><h2>Bank capacity</h2><div id="bank-info"></div></article></div>
+<article><h2>Loot rolls &amp; spawns</h2><div id="extras"></div></article>
+<details class="panel" open><summary>How rewards are counted</summary>
+<p>Expected values across repeated runs. The cycle uses game seconds divided by game speed. With collection off, the freebie forecast counts one final collection capped by your bank. The next pack is assumed to start a full cycle from now.</p>
+<p>Instant refresh preserves a pack. A jackpot gives five loot rolls but no extra Stonks or refresh attempts. Gems and item chests use the guaranteed amount per claim. Each Stonks reward has its own chance. Super and Ultra are nested multipliers. Buff expiration, purchased bonuses and unlisted rewards are excluded.</p>
+<p>Lootbug estimates assume continuous collection, one spawn every 20 game minutes before modifiers and independent golden odds. The bank may overflow if left unattended.</p>
+</details>
+</section>
+<section id="rates" class="page" hidden>
+<article><h2>Bomb recharge</h2><p>Starting empty, no firing. Base cooldown ÷ recharge speed ÷ game speed. Temporary boosts are held constant.</p>
+<div class="scroll"><table><thead><tr><th>Bomb</th><th>Every</th><th>Generated / h</th><th>Stored</th><th>Full in</th></tr></thead><tbody id="bombs"></tbody></table></div></article>
+<div class="pair"><article><h2>Fishing &amp; stars</h2><label>Eligible floor clears / hour <input id="floors" type="number" min="0" max="1000000" value="100"></label><div id="fishing"></div>
+<p>Fishing ticks use the exported frame count at 60 frames per game second, before multi-ticks. Star counts are base spawn events, before catch or extra-star rolls. Use only clears on the target star’s floor.</p></article>
+<article><h2>Crafting</h2><label>Ore available <input id="ore" type="number" min="0" max="1e30" value="100000"></label>
+<label>Material card multiplier <input id="card-mult" type="number" min="0.01" step="any" value="1"></label>
+<label>Ore per craft in game <input id="cost" type="number" min="1" max="1e30" value="100"></label>
+<div id="craft"></div><p>Uses the displayed cost after discounts. Assumes independent crafting multipliers, one base bar and reuse of ore saved by free crafts. Excludes Transmuter effects.</p></article></div>
+<article><h2>Equipped drones</h2><div id="drones"></div><p>Fuel status at export time. Fuel grades are not a countdown.</p></article>
+</section>
+<section id="offline" class="page" hidden><article><h2>Overnight gains</h2>
+<div class="inputs"><label><input id="founder" type="checkbox"> Founder</label><label><input id="lock" type="checkbox"> Ctrl+F or Ctrl+S</label><label><input id="keeper" type="checkbox"> Chronokeeper</label></div>
+<p>Enter measured online rates per real hour, including speed. The speed control does not rescale these observations.</p>
+<div id="off-inputs" class="inputs"></div><div id="off-table"></div><p id="off-note"></p></article></section>
+<section id="arch" class="page" hidden><article><h2>Archaeology · skill allocation</h2>
+<div class="inputs"><label>Points <input id="points" type="number" min="0" max="175" value="40"></label>
+<label>Base damage <input id="damage" type="number" min="1" max="1e15" value="20"></label>
+<label>Base crit % <input id="crit" type="number" min="0" max="100" value="5"></label>
+<label>Block armor <input id="armor" type="number" min="0" max="1e15" value="12"></label>
+<label>Objective <select id="focus"><option value="hit">Damage</option><option value="xp">XP weighted</option><option value="loot">Fragments weighted</option></select></label></div>
+<div id="skills" class="tiles"></div><div id="arch-results"></div>
+<p>Scenario model using base skill caps. Ranks expected damage per hit, optionally weighted by XP or fragment bonus. Assumes 2× base crit damage, flat penetration before percent penetration and minimum hit 1. No stamina, equipment, mods or abilities in the score. This is not a stage or XP/hour prediction.</p>
+</article></section>
+<section id="event" class="page" hidden><article><h2>Christmas training · coin budget</h2>
+<p>v2.2.66 · Select only nodes already available in your tree. The plan maximizes the number of levels within your budget. It does not choose between forks or predict wave wins.</p>
+<div class="inputs"><label>Coins <input id="coins" type="number" min="0" max="1e15" value="10000"></label><label>Highest wave <input id="wave" type="number" min="1" max="100000" value="1"></label>
+<label><input id="corrupted" type="checkbox"> Corrupted event</label>
+<button id="from-save" hidden>Read training from Z:</button></div>
+<p id="event-note">Manual scenario. The in-game stats export does not include event coins, wave or training levels.</p><div id="plan" role="status"></div>
+<div class="scroll"><table><thead><tr><th>Available</th><th>Wave</th><th>Level</th><th>Next</th><th>Buy</th><th>Cost</th></tr></thead><tbody id="nodes"></tbody></table></div>
+<p>The eight nodes at waves 26 and 30 require Corrupted mode. Normal training caps. Higher or corrupted levels are shown as already capped. Next price = base × growth raised to the current level, rounded to the nearest coin. Verify prices in the current season.</p>
+</article></section>
+<footer>Local calculations · No purchases or game inputs · Values are estimates. Check the version and current buffs before planning.</footer>
+</main></body></html>

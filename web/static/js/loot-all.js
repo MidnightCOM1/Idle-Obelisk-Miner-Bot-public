@@ -18,6 +18,9 @@
   open.onclick = async () => {
     try {
       const data = await load();
+      const last = await fetch('/api/rewards').then(r=>r.ok?r.json():{}).catch(()=>({}));
+      $('loot-last').hidden=!last.observed;
+      $('loot-last').textContent=last.observed ? 'Last scan · '+new Date(last.observed*1000).toLocaleString() : '';
       error.textContent = '';
       choices.replaceChildren();
       $('loot-discount').textContent = data.discount == null
@@ -35,6 +38,8 @@
         description.textContent = title;
         const hint = document.createElement('small');
         hint.textContent = data.discount == null ? 'Awaiting stats' : unit+' gems each';
+        const seen=last.rows?.[key];
+        if(seen) hint.textContent+=' · Last: '+seen.quantity+' × '+seen.price+' = '+seen.total;
         description.append(hint);
         label.append(box, description);
         cap.type = 'number';
@@ -71,6 +76,21 @@
       capped.onchange = () => { budget.disabled = !capped.checked; };
       capped.onchange();
       $('loot-used').textContent = data.reserved+' gems reserved today, including unconfirmed attempts. Resets at local midnight.';
+      function preview(){
+        const checked=[...choices.querySelectorAll('input:checked')];
+        let bound=0;
+        for(const box of checked){
+          const [qty, price]=box.closest('.loot-line').querySelectorAll('input[type=number]');
+          bound+=qty.valueAsNumber*price.valueAsNumber;
+        }
+        const remaining=capped.checked?Math.max(0,budget.valueAsNumber-data.reserved):Infinity;
+        $('loot-preview').textContent=!checked.length?'Free rewards only · No gems spent':
+          !Number.isFinite(bound)||Number.isNaN(remaining)?'Check your limits':
+          checked.length+' selected · Up to '+Math.min(bound,remaining)+' gems this run · '+
+          (capped.checked?remaining+' left today':'No daily limit');
+      }
+      $('loot-form').oninput=preview;
+      preview();
       dialog.showModal();
     } catch (e) { showToast(e.message,true); }
   };
@@ -80,6 +100,7 @@
     $('loot-capped').checked = true;
     budget.disabled = false;
     budget.value = 0;
+    budget.dispatchEvent(new Event("input",{bubbles:true}));
   };
   $('loot-form').onsubmit = async event => {
     event.preventDefault();

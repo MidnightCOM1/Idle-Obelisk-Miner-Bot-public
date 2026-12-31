@@ -253,6 +253,8 @@ def gem_stats_reset():
         from features.gem_statistics import get_gem_statistics
         gs = get_gem_statistics()
         gs.reset()
+        from features import reward_history
+        reward_history.reset()
         _push_log("[STATS] Gem statistics reset")
         return jsonify({"ok": True})
     except Exception as e:
