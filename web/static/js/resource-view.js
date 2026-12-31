@@ -1,7 +1,7 @@
 'use strict';
 const resourcePages={coalshop:'Coal upgrades',veins:'Vein zones',generator:'Fuel & generator',gild:'Gilding',tributes:'Fish tributes'};
 const resourceInputs={
-  veins:[['Screens cleared / h',1000],['Target veins',1000,1],['Legacy unlock (0 or 1)',0]],
+  veins:[['Screens cleared / h',1000],['Target units',1000,1],['Legacy unlock (0 or 1)',0],['Base units per find',1],['Zone card multiplier',1,1]],
   generator:[['Generator level',1,1],['Levels to gain',1,1],['Fuel on hand',0],['Coal on hand',0],['Gems available',0],['Gem reserve',0]],
   gild:[['Gems available',0],['Prestige points',0],['Gold available',0],['Gem reserve',0]],
   coalshop:[['Generator level',1,1],['Coal on hand',0],['Current upgrade level',0]],
@@ -33,25 +33,36 @@ function initResourcePlan(id,controls){
 function drawResourcePlan(id,values,s,h,{card,n,pct,eta}){
   const inv=progressInventory;
   if(id==='veins'){
-    const [rate,target,legacy]=values,i=Number($('veins-pick').value);
+    const [rate,target,legacy,base,cardMulti]=values,i=Number($('veins-pick').value);
     if(![0,1].includes(legacy)||!(s.ores_per_screen>0)||
       ![s.vein_researched_array,s.vein_2x_spawn_array].every(Number.isInteger)||
       !Number.isFinite(s.vein_spawn_rate_multi)){
       card('Check inputs','Use a compatible stats export and enter 0 or 1 for the legacy unlock.',[]);return;
     }
     const zone=Resources.vein(s,i,legacy);
+    const payout=Resources.veinYield(s,base,cardMulti);
+    if(!Number.isFinite(payout.mean))return card('Vein yield','Load an export with vein income and variant multipliers.',[]);
     const perHour=rate*zone.mean,expected=h*perHour;
     const ores=Progression.materials.filter((_,k)=>Resources.zone(k)===i);
     const status=r=>r.doubled?'Double spawn':r.unlocked?'Researched':'Locked';
     const info=card(Telescope.veins[i]+' · '+status(zone),'Assumes every rock belongs to this zone. Enter measured screen throughput including speed. The legacy flag applies only below Obelisk 19.',
       [['Ores',ores.join(', ')],['Spawn per rock',pct(zone.chance)],['At least one per screen',pct(zone.perScreen)],
-       ['Veins per screen',zone.mean],['Expected veins / h',perHour],['Time to target',eta(perHour?target*3600/perHour:Infinity)]]);
+       ['Veins per screen',zone.mean],['Expected finds / h',perHour],
+       ['Mean units per find',payout.mean],['Units / h',perHour*payout.mean],
+       ['Time to target units',eta(perHour*payout.mean>0?target*3600/(perHour*payout.mean):Infinity)]]);
+    if(!zone.unlocked){
+      const after=Resources.vein({...s,obelisk_level:Math.max(19,s.obelisk_level),vein_researched_array:i+1},i);
+      const units=rate*after.mean*payout.mean;
+      card('After unlock','Uses the current bonuses and screen rate. Research time is excluded.',
+        [['Units / h',units],['Time to target units',eta(units>0?target*3600/units:Infinity)]]);
+    }
     add(info,'a','Compare mining yields').href='#mining';
-    const chance=key=>Math.min(1,Math.floor(s[key+'_vein_chance']*10)/1000);
-    const gold=expected*chance('golden'),rainbow=gold*chance('rainbow');
-    card('Expected finds over '+n(h)+' h','Rainbow requires Golden. Gleaming rolls independently. Counts overlap and exclude forced conversions.',
-      [['All veins',expected],['Golden incl. Rainbow',gold],['Rainbow',rainbow],['Gleaming',expected*chance('gleaming')]]);
-    card('All 21 zones','Chance per rock and expected veins per hour at your entered rate.',
+    add(info,'br');
+    add(info,'a','Check research costs').href='#research';
+    const gold=expected*payout.golden,rainbow=expected*payout.rainbow;
+    card('Expected finds over '+n(h)+' h','Rainbow requires Golden. Gleaming rolls independently. Counts overlap and exclude forced conversions. Enter the card multiplier for the selected zone and the base yield before bonuses.',
+      [['Total inventory units',expected*payout.mean],['All finds',expected],['Golden incl. Rainbow',gold],['Rainbow',rainbow],['Gleaming',expected*payout.gleaming]]);
+    card('All 21 zones','Chance per rock and expected finds per hour before income multipliers.',
       Telescope.veins.map((name,j)=>{
         const r=Resources.vein(s,j,legacy);
         return [name+' · '+status(r),r.unlocked?pct(r.chance)+' · '+n(rate*r.mean)+'/h':'Research required'];

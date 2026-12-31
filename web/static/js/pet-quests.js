@@ -1,0 +1,150 @@
+'use strict';
+// Android v2.2.66 quest_update_vars and objMenu19Pets_Create_0.
+const PetQuests=(()=>{
+  const pets=[
+    {"name":"Crab","quest":"Trigger Battery Cap Increases","base":25,"growth":2,"rewards":[{"name":"Plenty Bomb Multiplier","value":0.5,"unit":"x"},{"name":"Exp Bomb Multiplier","value":0.5,"unit":"x"}]},
+    {"name":"Dwarf","quest":"Buy a World 2+ Base Upgrade","base":350,"growth":1.8,"rewards":[{"name":"Prestige Point Gain","value":12,"unit":"%"},{"name":"Floor Clear Requirement","value":-2,"unit":"%"}]},
+    {"name":"Duck","quest":"Deplete Void Portal Rainbow Veins","base":1000,"growth":2,"rewards":[{"name":"Vein Income Multiplier","value":2,"unit":"%"},{"name":"Golden Vein Multiplier","value":2,"unit":"%"}]},
+    {"name":"Rabbit","quest":"Complete Contracts at Contract 750+","base":650,"growth":1.8,"rewards":[{"name":"5x Contract Point Chance","value":1,"unit":"%"},{"name":"Contract Upgrade Cost","value":-2,"unit":"%"}]},
+    {"name":"Penguin","quest":"Clear Golden Rainbow Floors","base":2500,"growth":2,"rewards":[{"name":"Golden Floor Multiplier","value":2,"unit":"%"},{"name":"Rainbow Floor Chance","value":0.25,"unit":"%"}]},
+    {"name":"Axolotl","quest":"Gain Relic Chests","base":250,"growth":1.8,"rewards":[{"name":"Archaeology Fragment Gain","value":3,"unit":"%"},{"name":"Star Supernova Multi","value":3,"unit":"%"}]},
+    {"name":"Whale","quest":"Gain Gems via Gem Bomb","base":1000,"growth":2.9,"rewards":[{"name":"Gem Bomb Gem Chance","value":0.1,"unit":"%"},{"name":"Banked Lootbugs","value":1,"unit":""}]},
+    {"name":"Totem","quest":"Fill Drones With Fuel","base":325,"growth":1.8,"rewards":[{"name":"Drone Experience Gain","value":4,"unit":"%"},{"name":"Chain Drone Grade Cap","value":2,"unit":""}]},
+    {"name":"Happy-Bot","quest":"Level Up at Level 225+","base":150,"growth":1.5,"rewards":[{"name":"Poly Ore, Star, Vein Multis","value":2,"unit":"%"},{"name":"Banked Freebies","value":1,"unit":""}]},
+    {"name":"Leprechaun","quest":"Deplete Golden Ores on Galactic Rainbow Floors","base":6500,"growth":2.4,"rewards":[{"name":"Galactic Floor Multi","value":4,"unit":"%"},{"name":"Transmuter BoP Mark Chance","value":2,"unit":"%"}]},
+    {"name":"Starfish","quest":"Catch Supernova Supergiant Super Stars","base":125,"growth":1.6,"rewards":[{"name":"Novagiant Combo Multi","value":3,"unit":"%"},{"name":"Capricorn and Ophiuchus Cap","value":1,"unit":""}]},
+    {"name":"Dino","quest":"Clear Archaeology Stages 110+","base":925,"growth":1.8,"rewards":[{"name":"Astraeus and Chione Idol Cap","value":50,"unit":""},{"name":"Aphrodite and Tethys Idol Cap","value":30,"unit":""}]},
+    {"name":"Mr Nibbles","quest":"Gain Fishing Ticks from the Angler Drone","base":500,"growth":1.5,"rewards":[{"name":"Angler Drone Grade Cap","value":1,"unit":""},{"name":"Tier 2 Dock Power","value":5,"unit":"%"}]},
+    {"name":"Nagini","quest":"Deplete Golden Ores inside Golden Void Portals on Floor 91+","base":2500,"growth":1.85,"rewards":[{"name":"Golden Void Portal Chance","value":0.5,"unit":"%"},{"name":"Golden Void Portal Multi","value":5,"unit":"%"}]},
+    {"name":"Butterfly","quest":"Catch Golden Frogs","base":15,"growth":1.5,"rewards":[{"name":"Big Lootfrog Chance","value":0.25,"unit":"%"},{"name":"Prismatic Floor Multi","value":10,"unit":"%"}]},
+    {"name":"Rhino","quest":"Spawn Shiny Brittle Essence Blocks","base":30,"growth":1.65,"rewards":[{"name":"Essence Shiny Chance","value":0.5,"unit":"%"},{"name":"Arcanist Spell Power","value":1.5,"unit":"%"}]}
+  ];
+  const skins=[
+    [1000,1100,1200,1300,1400,1500,1600,1700,1800,1900,2000,3000,4500,6000,250000,1750000],
+    [1500,2000,2500,3000,3500,4000,4500,5000,5500,6000,8000,10000,12000,14000,350000,3250000]
+  ];
+  const multiplier=(tier,infernal)=>[1,.99,.98,.96,Math.max(.5,1-.04*infernal)][tier];
+  const cap=s=>s.fishing_legendary_tribute_levels_array?.[9]>=3?11:10;
+  function requirement(model,s,i,rank,multi){
+    const pet=pets[i];
+    const raw=Math.floor(pet.base*pet.growth**rank);
+    return Math.max(5,5*model.gameRound(raw*multi/5,s.obelisk_level));
+  }
+  function simulate(model,s,i,progress,extra,multi,target){
+    const limit=cap(s),rank=s.pet_quest_array[i],owned=!!s.pet_skin_set_b_array[i];
+    const end=target===0?Math.min(limit,rank+1):Math.max(rank,Math.min(limit,target));
+    let bank=owned?progress:0,total=0;
+    const steps=[];
+    for(let j=rank;j<limit;j++){
+      const cost=requirement(model,s,i,j,multi);
+      total+=cost;
+      steps.push({rank:j+1,cost,left:Math.max(0,total-bank)});
+    }
+    const needed=steps.find(step=>step.rank===end)?.left??0;
+    bank+=extra;
+    let projected=rank;
+    for(const step of steps){
+      if(bank<step.cost)break;
+      bank-=step.cost;
+      projected++;
+    }
+    if(projected===limit)bank=0;
+    const rewards=pets[i].rewards.map(({name,value,unit})=>({
+      name,unit,current:owned?value*(rank+1):0,goal:value*(end+1),projected:value*(projected+1)
+    }));
+    return {owned,limit,rank,end,steps,needed,bank,projected,rewards};
+  }
+  function budget(s){
+    const rows=pets.map(({name},i)=>{
+      const level=s.pet_array[i];
+      const costs=[s.pet_skin_set_a_array[i]?0:skins[0][i],s.pet_skin_set_b_array[i]?0:skins[1][i]];
+      return {name,level,costs,available:costs.map((v,k)=>level>=5*(k+1)?v:0)};
+    });
+    const sum=(field,k)=>rows.reduce((n,r)=>n+r[field][k],0);
+    return {rows,missing:[0,1].map(k=>sum('costs',k)),available:[0,1].map(k=>sum('available',k))};
+  }
+  return {pets,skins,multiplier,cap,requirement,simulate,budget};
+})();
+if(typeof module!=='undefined')module.exports=PetQuests;
+
+const petFields=[
+  ['Target rank (0 = next)',0],['Extra quest XP',0],['Quest XP per real hour',0],
+  ['Buns card tier (0 to 4)',0],['Gems available',0],['Gems to reserve',0],
+  ...PetQuests.pets.map(p=>[p.name+' XP in rank',0])
+];
+function initPetQuests(controls){
+  const label=add(controls,'label','Pet');
+  const select=add(label,'select');select.id='petquests-pick';
+  PetQuests.pets.forEach(({name},i)=>select.add(new Option(name,i)));
+  controls.prepend(label);
+  select.addEventListener('input',syncPetFields);
+  syncPetFields();
+}
+function syncPetFields(){
+  const i=Number($('petquests-pick').value);
+  progressFields('petquests').slice(6).forEach((field,j)=>field.parentElement.hidden=i!==j);
+}
+function petLink(panel,i,target=0){
+  const link=add(panel,'a','Plan '+PetQuests.pets[i].name+' quest');
+  link.href='#petquests';
+  link.onclick=()=>{
+    $('petquests-pick').value=i;
+    progressFields('petquests')[0].value=target;
+    $('petquests-pick').dispatchEvent(new Event('input'));
+  };
+}
+function drawPetQuests(s,values,{card,n,pct,eta}){
+  const [target,extra,rate,tier,gems,reserve,...xp]=values;
+  const i=Number($('petquests-pick').value);
+  syncPetFields();
+  const level=s.pet_array?.[i],rank=s.pet_quest_array?.[i];
+  const limit=PetQuests.cap(s);
+  if(![target,extra,tier,xp[i]].every(Number.isSafeInteger)||target>11||tier>4)
+    return card('Check inputs','Use whole XP values, a target from 0 to 11 and a Buns card tier from 0 to 4.',[]);
+  if(![s.pet_array,s.pet_quest_array,s.pet_skin_set_a_array,s.pet_skin_set_b_array].every(arr=>
+    PetQuests.pets.every((_,j)=>Number.isInteger(arr?.[j])&&arr[j]>=0))||
+    !Number.isInteger(s.fishing_legendary_tribute_levels_array?.[9])||rank>limit)
+    return card('Incomplete export','Refresh pet levels, skins, quest ranks and legendary tributes.',[]);
+  const misc=progressFields('infernal')[9].valueAsNumber;
+  const scale=s.infernal_card_multi*(1+.02*misc);
+  if(tier===4&&(!Number.isInteger(misc)||misc<0||misc>51||!(scale>0)))
+    return card('Check Infernal cards','Enter an Infernal Misc count from 0 to 51 and load a valid export.',[]);
+  const multi=PetQuests.multiplier(tier,scale),pet=PetQuests.pets[i];
+  const r=PetQuests.simulate(Models,s,i,xp[i],extra,multi,target);
+  const budget=PetQuests.budget(s),row=budget.rows[i];
+  const available=Math.max(0,gems-reserve);
+  const title=pet.name+' / rank '+rank+' of '+limit;
+  const state=r.owned?rank===limit?'Max rank':'Active':level<10?'Reach pet level 10 and buy skin B':'Requires skin B';
+  const importedRank=progressInventory?.petRanks[i];
+  const stale=importedRank!=null&&importedRank!==rank;
+  const msg=stale?'Imported rank differs from the export. Enter XP for the exported rank.':
+    r.owned?'Progress is XP within the current rank. Extra XP carries over until the cap.':'Forecast assumes you acquire skin B first. Without it, quest XP cannot accumulate.';
+  const current=card(title,msg,[
+    ['Quest',pet.quest],['Status',state],['Target rank',r.end],
+    ['XP to next rank',r.steps[0]?.left??0],['XP to target',r.needed],
+    ['Time to target',r.needed===0?'Reached':rate?eta(3600*r.needed/rate):'Enter XP / h'],
+    ['Rank after extra XP',r.projected],['XP carried forward',r.bank]
+  ]);
+  add(current,'a','Pet level estimates').href='#pets';
+  const format=(v,u)=>(v>0?'+':'')+n(v)+u;
+  card('Skin B bonuses','Current and target contributions. The export already includes active bonuses.',
+    r.rewards.map(b=>[b.name,format(b.current,b.unit)+' to '+format(b.goal,b.unit)]));
+  const costs=card('Quest requirements','The Buns card reduces costs. Melting Gibbous tribute 3 raises the rank cap to 11.',[
+    ['Buns',Cards.tiers[tier]],['XP reduction',pct(1-multi)],
+    ...r.steps.map(step=>['Rank '+step.rank,n(step.cost)+' XP / '+n(step.left)+' left in total'])
+  ]);
+  if(tier===4)add(costs,'a','Edit Infernal card counts').href='#infernal';
+  const status=k=>!row.costs[k]?'Owned':row.available[k]?'Level met':'Needs level '+(5*(k+1));
+  card('Skin prices','Skin A affects level-up odds. Skin B opens quests. Prices are in gems.',[
+    ['Pet level',level],['Skin A / '+status(0),row.costs[0]],['Skin B / '+status(1),row.costs[1]],
+    ['Gems short for B',Math.max(0,row.costs[1]-available)],
+    ['Skin A level-up bonus',pct(Rolls.skinBonus(s)/100)]
+  ]);
+  card('All 16 pets','Gems needed for missing skins. The eligible subtotal uses current pet levels.',[
+    ['Skin A / eligible',budget.available[0]],['Skin B / eligible',budget.available[1]],
+    ['Gems available after reserve',available],['Short for eligible skins',Math.max(0,budget.available[0]+budget.available[1]-available)],
+    ['All remaining A skins',budget.missing[0]],['All remaining B skins',budget.missing[1]]
+  ]);
+  card('Quest roster','Select any pet above for its requirements and rewards.',
+    budget.rows.map((pet,j)=>[pet.name,pet.costs[1]?'Skin B / '+n(pet.costs[1])+' gems':'Rank '+s.pet_quest_array[j]+' / '+limit]));
+}

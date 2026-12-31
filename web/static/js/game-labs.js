@@ -1,7 +1,7 @@
 'use strict';
 const labs={...arcanaPages,...worldPages,...obeliskPages,...digPages,...resourcePages,...progressPages,...catalogPages,
   stickers:'Sticker packs',gifts:'Gift rewards',golden:'Golden Gifts',rolls:'Card odds',cardbook:'Card effects',transmute:'Transmuter',grades:'Drone grades',combat:'Combat',mining:'Mining',docks:'Fishing',power:'Drones',sky:'Stars',
-  economy:'Contracts & chests',collection:'Collection',pets:'Pets',targets:'Goals & rates',supplies:'Buffs & supplies',impact:'Upgrade impact'
+  chests:'Item chests',vip:'Founder Lounge',recharge:'Bomb banks',items:'Item timers',report:'Progress report',frogs:'Lootfrogs',economy:'Contracts & chests',collection:'Collection',pets:'Pets',petquests:'Pet quests',targets:'Goals & rates',supplies:'Buffs & supplies',impact:'Upgrade impact'
 };
 const fields={...arcanaInputs,...worldInputs,...obeliskInputs,...digInputs,...resourceInputs,...progressInputs,...catalogInputs,
   stickers:[['Sticker packs',5],['Additional copies',1,1],['Golden Ore before items (%)',-1,-1]],
@@ -12,6 +12,17 @@ const fields={...arcanaInputs,...worldInputs,...obeliskInputs,...digInputs,...re
   cardbook:[['Value Pack 35 (0 or 1)',0],['Bar card 46 tier (0–4)',0]],
   transmute:[['Effective Transmuter casts',1],['Ordinary rocks',12,1],['Rock size',1,1],['Ore card, floor and portal factor',1,0.000001],['Bar card factor',1,0.000001],['Plenty already active (0 or 1)',0]],
   grades:[['Grades to gain',1,1],['XP toward next grade',0],['Banked fuel (game seconds)',0],['Coal per fuel',50],['Drone card tier (0–4)',0],['Additional cap levels',0]],
+  chests:[['Stored item chests',100],['Additional copies needed',1,1],['Target chance (%)',90]],
+  vip:[['Founder points',0],['Compare tier (0 = next)',0],['Elapsed drop time (min)',0],
+    ['Highest dig stage (0 = inactive)',0],['Fishing started (0 or 1)',0],['Auto-catch before Lootbug (%)',0]],
+  recharge:[['Skin 22 bonus (0 or 1)',0],['Item tick speed (0 = game speed)',0],['Capacity (0 = export)',0],
+    ...Models.bombNames.map(name=>[name+' charges',0]),['Shared Cherry pool',0],
+    ['Rotation interval (s)',600,10],['First run after (s)',0],
+    ['MEGABOMB unlocked (0 or 1)',1],['Transmuter unlocked (0 or 1)',1],['Founders unlocked (0 or 1)',1],
+    ['Miner skins owned',0],['Founder VIP tier (0–13)',0]],
+  report:[['Forecast hours',24]],
+  frogs:[['Frogs caught',100],['Catches per real hour',0],['Target chance (%)',90]],
+  petquests:petFields,
   pets:[['Eligible actions',1000],['Level cap',10,1]],
   supplies:[['Item rolls',1000],['Banked packs',0],['Banked Lootbugs',0],['Relic chance % / roll',0],['Skill Bit chance % / roll',0]],
   impact:[['Upgrade increase %',10]],
@@ -25,6 +36,11 @@ const fields={...arcanaInputs,...worldInputs,...obeliskInputs,...digInputs,...re
   targets:[['Start balance',0],['End balance',100],['Elapsed hours',1,.000001],['Goal',1000]]
 };
 const consumables=['Apple','Banana Coffee','Rock Cake','Primal Meat','Bread','Pike','Juicy Plums','Strawberries','Charge Magnet','Chaos Totem','Drone Juice','Eye of Newt','Skill Bit','Blue Cow','Hamburger','Starfruit','Rainbow Lollipop','Sushi','Lasagna','Ice Cream','Yummy Pizza','Time-Turner','Lootbug Lantern','Frogspawn','Forbidden Sushi','Gold Flake Steak','Cosmic Candy','Buttery Lobster','Frogurt','Sticker Pack'];
+fields.items=[['Item tick speed (0 = game speed)',0],...Models.timedItems.map(i=>[consumables[i]+' stock',0])];
+function syncItemStock(){
+  const pick=Number($('item-pick').value);
+  progressFields('items').slice(1).forEach((input,i)=>input.parentElement.hidden=i!==pick);
+}
 function initLabs(){
   for(const [id,{rows}] of Object.entries(arcanaShops)){
     shopCosts(id).forEach((item,j)=>arcanaInputs[id][1+rows.length+j][0]=item.name);
@@ -35,10 +51,10 @@ function initLabs(){
     document.querySelector('footer').before(section);
     const pane=add(section,'article','','panel');
     add(pane,'h2',title);
-    add(pane,'p',catalogNotes[id]||(id==='impact'?'Compare changes in output, then check upgrade costs in game.':
+    add(pane,'p',catalogNotes[id]||(id==='report'?'Compares the latest game export with the reference saved in this browser. Matching arrays only.':id==='impact'?'Compare changes in output, then check upgrade costs in game.':
       'Scenario inputs are examples. Replace them with your own values.'));
     const controls=add(pane,'div','','inputs');
-    if(id==='targets'){
+    if(id==='targets'||id==='report'){
       const jump=add(pane,'a','Stats viewer ↗');
       jump.href='/stats';jump.target='_blank';jump.rel='noopener';
     }
@@ -61,6 +77,62 @@ function initLabs(){
       });
       add(pane,'p','Save a reference in the Stats viewer and refresh data after a later export. Use cumulative counters for projections. Temporary boosts and resets can distort rates.');
     }
+    if(id==='frogs'){
+      const label=add(controls,'label','Target');
+      const select=add(label,'select');select.id='frog-pick';
+      Models.frogDrops({lootfrog_big_chance:0,lootfrog_massive_chance:0,lootfrog_golden_chance:0},0,.9)
+        .forEach((row,i)=>select.add(new Option(row.name,i)));
+      controls.prepend(label);
+    }
+    if(id==='recharge'){
+      const label=add(controls,'label','Bomb');
+      const select=add(label,'select');select.id='bomb-pick';
+      Models.bombNames.forEach((name,i)=>select.add(new Option(name,i)));
+      controls.prepend(label);
+      const sync=()=>progressFields('recharge').slice(3,3+Models.bombNames.length).forEach((input,i)=>input.parentElement.hidden=i!==Number(select.value));
+      select.addEventListener('input',sync);
+      sync();
+      const load=add(pane,'button','Read rotation interval');
+      load.type='button';load.id='rotation-read';
+      const note=add(pane,'p','Forecast only. The first run is immediate by default. Reading the interval does not change or start the workflow.');
+      note.setAttribute('role','status');
+      const interval=progressFields('recharge').at(-7);
+      interval.oninput=()=>{note.textContent='Using a manual interval.';};
+      load.onclick=async()=>{
+        load.disabled=true;
+        try{
+          const r=await fetch('/api/config/workflows/full',{cache:'no-store'});
+          if(!r.ok)throw Error();
+          const seconds=Models.phoneInterval((await r.json()).bomb_basic_rotation_all);
+          if(seconds===null){
+            note.textContent='Expected a fixed Gem → Cherry → Battery → D20 phone workflow. Interval unchanged.';
+            return;
+          }
+          interval.value=seconds;
+          note.textContent='Configured interval loaded · '+seconds+' seconds. Preview assumes successful runs even when paused.';
+          render();
+        }catch{note.textContent='Unable to read workflow configuration. Interval unchanged.';}
+        finally{load.disabled=false;}
+      };
+      add(pane,'p','Enter the current charges for each bomb. Set the skin bonus to 1 if Chaos Totem grants ×2.3 instead of ×2.');
+    }
+    if(id==='items'){
+      const label=add(controls,'label','Timed item');
+      const select=add(label,'select');select.id='item-pick';
+      Models.timedItems.forEach((item,i)=>select.add(new Option(consumables[item],i)));
+      controls.prepend(label);
+      select.addEventListener('input',syncItemStock);
+      syncItemStock();
+      add(pane,'p','The export supplies remaining timers. Enter stock for each item. Use a custom tick speed if your item timers run at a different rate.');
+    }
+    if(id==='chests'){
+      const label=add(controls,'label','Target item');
+      const select=add(label,'select');select.id='chest-item';
+      Rolls.chestPool.forEach(({id})=>select.add(new Option(consumables[id],id)));
+      select.value='13';
+      controls.prepend(label);
+    }
+    if(id==='petquests')initPetQuests(controls);
     if(id==='research')initResearch(controls);
     if(Object.hasOwn(arcanaPages,id))initArcana(id,controls);
     if(Object.hasOwn(obeliskPages,id))initObelisk(id,controls);
@@ -87,11 +159,52 @@ function initLabs(){
     const result=add(section,'div','','pair lab-results');result.id=id+'-results';
   }
 }
+let measuredExport;
+function readReference(){
+  try{return JSON.parse(localStorage.getItem('iom.stats.reference.v1'));}catch{return null;}
+}
+function drawReport(report,horizon,{card,n,pct}){
+  if(!report||report.error)return card('Waiting for measurements',report?.error??'Refresh data to load your latest export.',[]);
+  const {hours,sets,counter,frogs,gold,goldenShare}=report;
+  const signed=x=>(x>0?'+':'')+n(x);
+  const projected=r=>signed(r.delta)+' / '+(r.rate===null?'—':signed(r.rate*horizon));
+  const period=[report.from,report.to].map(t=>new Date(t*1000).toLocaleString()).join(' → ');
+  const summary=card('Measured over '+n(hours)+' real hours',period+'. Observed change / projected change over '+n(horizon)+' h. Projections include idle time and assume the same pace. A decrease suppresses the forecast.',[
+    ['Lootfrogs',frogs],['Golden frogs',gold],['Lanterns used',counter('lootfrog_lanterns_used')],
+    ['Pizza eaten',counter('pizzas_eaten')],['Steak eaten',counter('steak_eaten')],['Candy eaten',counter('candy_eaten')]
+  ].filter(([,r])=>r).map(([name,r])=>[name,projected(r)]));
+  if(goldenShare!==null)metric(summary,'Observed Golden share',pct(goldenShare));
+  if(frogs?.rate>0){
+    const link=add(summary,'a','Use '+n(frogs.rate)+' catches / h in Lootfrogs');
+    link.href='#frogs';
+    link.onclick=()=>{progressFields('frogs')[1].value=frogs.rate;};
+  }
+  const upgrades={regular_upgrades:'Base upgrades',contracts:'Contracts',workshop:'Workshop',gem_upgrades:'Gem upgrades',
+    skill_tree_nodes:'Skill nodes',challenge_upgrades:'Challenges',fishing_upgrades:'Fishing',stars_regular_upgrades:'Stars'};
+  const levels=Object.entries(upgrades).filter(([key])=>sets[key]).map(([key,title])=>[title,signed(sets[key].total)]);
+  if(levels.length)card('Upgrade levels','Net changes only. Respecs and resets can reduce totals.',levels);
+  const relics=[];for(const [id,name] of Catalog.relics)relics[id]=name;
+  const pets=PetQuests.pets.map(p=>p.name);
+  for(const [key,title,names,href] of [
+    ['stickers','Stickers',Gifts.names,'stickers'],['relics','Relics',relics,'relicbook'],
+    ['idols','Idols',Catalog.idols.map(r=>r[0]),'idolbook'],['pet','Pet levels',pets,'pets'],['pet_quest','Pet quest ranks',pets,'petquests']
+  ]){
+    const group=sets[key];if(!group)continue;
+    const rows=group.entries.flatMap((r,i)=>r.delta?[[names[i]??'Slot '+(i+1),n(r.start)+' → '+n(r.end)+' ('+signed(r.delta)+')']]:[]);
+    const panel=card(title+' · '+signed(group.total),rows.length?'Changed entries only.':'No changes.',rows);
+    if(group.rate>0&&['stickers','relics','idols'].includes(key)){
+      metric(panel,'Net gain per real hour',n(group.rate));
+      metric(panel,'At this pace over '+n(horizon)+' h',signed(group.rate*horizon));
+      add(panel,'p','Linear estimate before caps or unlocks.');
+    }
+    add(panel,'a','Open '+title.toLowerCase()).href='#'+href;
+  }
+}
 function populateTargets(data){
+  measuredExport=data;
   const select=$('target-source');
   select.replaceChildren(new Option('Manual measurements',''));
-  let ref;
-  try{ref=JSON.parse(localStorage.getItem('iom.stats.reference.v1'));}catch{}
+  const ref=readReference();
   const hours=(data.exported-ref?.exported)/3600;
   if(!ref?.stats||!(hours>0))return;
   const options=[];
@@ -115,10 +228,11 @@ function drawLab(id,s,h){
   if(id==='supplies'&&(values[3]>100||values[4]>100)){
     add(out,'p','Enter chances between zero and 100%.');return;
   }
-  if(!values.every(Number.isFinite)||!Number.isFinite(h)||!Number.isFinite(s.game_speed_multi)){
+  const shared=id==='items'?1:id==='recharge'?3:values.length;
+  if(!values.slice(0,shared).every(Number.isFinite)||!Number.isFinite(h)||!Number.isFinite(s.game_speed_multi)){
     add(out,'p','Enter valid scenario values.');return;
   }
-  if(!Object.keys(stats).length&&id!=='targets'&&!Object.hasOwn(digPages,id)){add(out,'p','Load an in-game export first.');return;}
+  if(!Object.keys(stats).length&&id!=='vip'&&id!=='targets'&&!Object.hasOwn(digPages,id)){add(out,'p','Load an in-game export first.');return;}
   const {prob,factor,attempts,chanceOf,timeTo,variants}=Models;
   const seconds=h*3600*s.game_speed_multi;
   const n=x=>Math.abs(x)>=1e9||Math.abs(x)>0&&Math.abs(x)<.01?Number.isFinite(x)?x.toExponential(3):'—':fmt(x);
@@ -129,6 +243,81 @@ function drawLab(id,s,h){
     for(const [k,v] of rows)metric(c,k,typeof v==='number'?n(v):v);
     if(note)add(c,'p',note);
     return c;
+  }
+  if(id==='chests'){
+    const [count,need,confidence]=values,id=Number($('chest-item').value);
+    const per=Models.chestRolls(s);
+    const plan=Rolls.chestPlan(per,count,id,need,confidence/100);
+    if(!plan)return card('Check inputs','Use whole chest counts, 1–10,000 copies and a chance above 0% and below 100%. Check the chest upgrade in your export.',[]);
+    const odds=p=>p>=.99995?'>99.99%':p<.00005&&p>0?'<0.01%':pct(p);
+    const selected=card(n(need)+' × '+consumables[id],'Stored chests already include acquisition bonuses. Each roll awards one item. The target counts new copies only.',[
+      ['Rolls per chest',per],['Total rolls',plan.rolls],['Per roll',pct(plan.p)],
+      ['Expected copies',plan.mean],['Chance to meet target',need>plan.rolls?'0%':odds(plan.hit)]]);
+    bar(selected,plan.hit);
+    const goal=card('Chest budget / '+n(confidence)+'%','Minimum whole chests at the selected probability. Assumes independent rolls from the complete Tier 1 pool.',[
+      ['Chests needed',plan.required],['Additional chests',plan.missing],
+      ['One chest fewer',odds(plan.previous)],['At budget',odds(plan.achieved)],
+      ['Expected distinct items',n(plan.distinct)+' / '+plan.rows.length]]);
+    add(goal,'a','Check timer shortages').href='#items';
+    card('Expected contents','Mean copies and chance of at least one per item across the entered chests.',plan.rows.map(row=>[
+      consumables[row.id],n(row.mean)+' · '+odds(row.hit)]));
+    return;
+  }
+  if(id==='vip'){
+    const [points,target,elapsed,stage,fishing,auto]=values;
+    const r=Models.founderPlan(points,target,elapsed,h);
+    if(!r)return add(out,'p','Enter whole points, a whole tier from 0 to 13 and valid times.');
+    const {tier,goal,current:a,future:b}=r;
+    const thresholds=Models.founderPoints;
+    const panel=card('Founder Lounge / '+(tier?'VIP '+tier:'Below VIP 1'),
+      'For eligible Founders. Enter the points shown in the Lounge. The stats export omits them.',[
+        ['Points',points],['VIP '+goal+' threshold',thresholds[goal]],['Points needed',r.gap]]);
+    bar(panel,Math.min(1,points/thresholds[goal]));
+    const loot=Models.founderLoot(s,r,stage,fishing,auto);
+    if(goal!==tier){
+      const other=Models.founderPlan(thresholds[goal],goal,elapsed,h);
+      if(!other)return add(out,'p','Check the elapsed timer.');
+      const projected=Models.founderLoot(s,other,stage,fishing,auto);
+      const result=(label,current,next)=>[label,tier?n(next)+' ('+(next>current?'+':'')+n(next-current)+')':n(next)];
+      const rows=[result('Cycles',r.cycles,other.cycles),result('Expected drops',r.drops,other.drops),
+        result('Golden drops',tier?r.drops*a.golden:0,other.drops*b.golden)];
+      if(projected)rows.push(result('Gems incl. bonuses',loot?.gems,projected.gems),
+        result('Relic chests incl. bonuses',loot?.relics,projected.relics),
+        result('Item chests',loot?.base[1].total,projected.base[1].total));
+      card('VIP '+goal+' forecast / '+n(h)+' h',(tier?'Change from VIP '+tier+' in parentheses. ':'')+
+        'Uses the same elapsed timer and unlocks. Only supply drops are compared.',rows);
+    }
+    if(tier){
+      const apply=add(panel,'button','Use VIP '+tier+' in Bomb banks');
+      apply.onclick=()=>{
+        const inputs=progressFields('recharge');
+        inputs.at(-3).value=1;inputs.at(-1).value=tier;
+        location.hash='recharge';
+      };
+      card('Supply drops / '+n(h)+' h','Online at current tier with prompt collection. The timer runs in real time. Estimates assume independent rolls.',[
+        ['Next cycle',r.next?eta(60*r.next):'Ready'],['Cycles',r.cycles],['Expected drops',r.drops],
+        ['Expected Golden drops',r.drops*a.golden],['At least one Golden',pct(r.goldChance)],
+        ['At least one sixfold',pct(r.sixChance)],['Next cycle after session',eta(60*r.after)]]);
+      if(loot){
+        card('Expected rewards / '+n(h)+' h','Includes rare rolls. These averages can exceed the usual result. Check fishing status and auto-catch before temporary Lootbug effects.',[
+          ['Gems before rare rolls',loot.base[0].total],['Gems incl. bonuses',loot.gems],
+          ['Relic chests before rare rolls',loot.base[2].total],['Relic chests incl. bonuses',loot.relics],
+          ...loot.base.filter((_,i)=>i!==0&&i!==2).map(row=>[row.name,row.total])]);
+        card('Per drop / regular → Golden','Before bonus rolls and any inventory limits. Enter your highest dig stage to include Archaeology.',loot.base.map(row=>[row.name,n(row.normal)+' → '+n(row.gold)]));
+        card('Rare bonuses / session','Chance of at least one hit over the selected hours. Each line shows the reward for one hit and its odds per drop.',loot.rare.map(row=>[
+          (row.amount===1?'':n(row.amount)+' × ')+row.name+' · 1 in '+n(row.oneIn),pct(row.chance)]));
+      }else card('Drop rewards','Load a complete game export and check dig stage, fishing status and auto-catch.',[]);
+      card('Drops per cycle','Double and triple can both trigger. Each drop has its own Golden roll.',[
+        ...r.rolls.map(([count,p])=>[count+'×',pct(p)]),['Mean per cycle',r.mean],['Mean per hour',r.mean*60/a.minutes]]);
+    }
+    const compare=(key,unit='%')=>[a,b].map(x=>x[key]==null?'—':n(x[key])+unit).join(' → ');
+    card('VIP '+tier+' → VIP '+goal,'Lounge bonuses only. Exported totals can already include them. Some features require separate unlocks.',[
+      ['Drop interval',compare('minutes',' min')],...['double','triple','golden'].map(key=>[key+' drop',pct(a[key])+' → '+pct(b[key])]),
+      ['Transmuter bars',compare('transmuter','×')],['10× craft',compare('craft')],['Bomb of Plenty',compare('plenty','×')],
+      ['Golden Lootbug',compare('lootbug')],['Freebie capacity',compare('freebieCap','')],['Gems per pack',compare('freebieGems','')],
+      ['Rainbow floor',compare('rainbow')],['Game speed',compare('speed')],['Gem Bomb chance',compare('gemChance')],['Stonks',compare('stonks')]]);
+    card('Tier thresholds','',thresholds.slice(1).map((x,i)=>['VIP '+(i+1)+' · '+n(x),points>=x?'Reached':n(x-points)+' left']));
+    return;
   }
   if(id==='stickers')return drawStickers(s,values,{card,n,pct});
   if(id==='gifts')return drawGifts(s,values,{card,n,pct});
@@ -200,6 +389,7 @@ function drawLab(id,s,h){
       [['Base rocks',rocks],['Triple-size rocks',rocks*prob(s.multi_rock_chance)],['Ore including floor tiers',total],['Gross sale value',total*price*s.ore_sell_price_multi],['Gleaming veins',veins*prob(s.gleaming_vein_chance)],['Vein units',veins*v*s.vein_income_multi*factor(s.gleaming_vein_chance,s.gleaming_vein_multi)],['Portal units',portals*portal*s.void_portal_base_multi]]);
     add(mining,'a','Find vein chances by zone').href='#veins';
   }
+  if(id==='petquests')return drawPetQuests(s,values,{card,n,pct,eta});
   if(id==='pets'){
     const [actions,cap]=values,skin=Rolls.skinBonus(s);
     const levels=s.pet_array||[],total=levels.reduce((a,b)=>a+b,0);
@@ -218,7 +408,8 @@ function drawLab(id,s,h){
       const odds=Models.petOdds(level,bases[i],s.pet_levelup_chance_multi,bonus);
       const rows=[['Base gem price',prices[i]],['Required total levels',gates[i]],['Levels short',Math.max(0,gates[i]-total)],['Quest rank',s.pet_quest_array?.[i]??0]];
       if(level>0&&level<cap)rows.push(['Estimated next level','1 in '+n(odds.denominator)],['Actions for 50% chance',odds.median],['Chance in selected actions',pct(chanceOf(actions,100/odds.denominator))]);
-      card(name+' · '+(level?'Lv '+level:'No levels'),triggers[i]+(level>=cap?' · At selected cap':''),rows);
+      const panel=card(name+' · '+(level?'Lv '+level:'No levels'),triggers[i]+(level>=cap?' · At selected cap':''),rows);
+      petLink(panel,i);
     });
   }
   if(id==='docks'){
@@ -354,6 +545,130 @@ function drawLab(id,s,h){
         [['Spawn events',count],['Chance before rotation',pct(chanceOf(rate*minutes/60,100*p*(kind==='star'?1:superP)))],['Stars after spawn bonuses',amount],['Expected Novagiants',both*amount],['Expected auto-catches',amount*prob(s.star_auto_catch_chance)],['Yield incl. variants',amount*bonus*s.all_star_multi],['Time to goal',eta(timeTo(goal,amount*bonus*s.all_star_multi/(3600*h)))]]);
     }
   }
+  if(id==='recharge'){
+    const [skin,tick,cap]=values;
+    const stocks=values.slice(3,3+Models.bombNames.length);
+    if(![0,1].includes(skin)||!Number.isSafeInteger(cap))
+      return card('Check inputs','Use 0 or 1 for the skin and a whole capacity.',[]);
+    const rows=Models.bombNames.map((name,i)=>Models.bombBank(s,i,h,stocks[i],skin,tick,cap));
+    const pick=Number($('bomb-pick').value),r=rows[pick];
+    if(!r)return card('Check inputs','Enter whole charges and load a current export with both timers.',[]);
+    const title=Models.bombNames[pick];
+    const panel=card(title+' / '+n(h)+' h','Natural recharge from export, no firing or new boosts. Starts at zero partial progress. Check that the bomb is unlocked and adjust special caps.',[
+      ['Initial charges',r.stock],['Capacity used for forecast',r.cap],['Seconds per charge now',1/r.initial],
+      ['After both boosts',n(1/r.steady)+'s'],['Time to full',r.full?eta(Math.ceil(r.full)):'Already full'],
+      ['New stored charges',r.stored-r.stock],['Ending stock',r.stored],['Blocked by capacity',r.overflow]]);
+    if(r.stock>r.cap)add(panel,'p','Existing excess is retained. No natural recharge until stock falls below capacity.');
+    const effects=card('Boost expiry','The current export includes active boosts. Other modifiers and game speed stay constant. Times assume uninterrupted play.',[
+      ['Chaos Totem ×'+(skin?'2.3':'2'),r.item?eta(r.item):'Inactive'],['Recharge ×10',r.bug?eta(r.bug):'Inactive'],
+      ['Generated before cap',r.whole],['If boosts lasted all run',r.constant],['Difference',r.constant-r.whole]]);
+    add(effects,'a','Check item timers').href='#items';
+    card('All bombs','Current → ending charges · time to full. Uses the same capacity setting across rows. Availability and temporary cooldown progress are not exported.',
+      rows.map((row,i)=>[Models.bombNames[i],row?n(row.stock)+' → '+n(row.stored)+' · '+(row.full?eta(Math.ceil(row.full)):'Full'):'Check stock']));
+    const [pool,interval,first,mega,transmuter,founders,skins,vip]=values.slice(-8);
+    const plan=Models.rotation(s,rows,h,interval,first,pool);
+    if(!plan)return card('Fire All forecast','Enter whole bank and Cherry pool counts, an interval of at least 10 seconds and valid export chances.',[]);
+    const order=card('Natural recharge / '+n(plan.runs)+' runs','Gem → Cherry → Battery → D20. Each successful action empties its bank. The next non-Cherry action with stock takes the shared Cherry charges. Skips empty banks.',[
+      ['First run after',eta(first)],['Interval',eta(interval)],['Free bomb chance',pct(s.bomb_free_chance/100)],
+      ['Cherry 3× chance',pct(s.bomb_cherry3x_chance/100)],['Expected Cherry gain',plan.produced],['Cherry pool at end',plan.cherry]]);
+    add(order,'p','Baseline assumes instant successful Fire All runs. See the Battery and D20 comparison below for extra charges. A capacity override keeps capacity fixed.');
+    card('Rotation / expected uses','Charges spent · mean uses including free and Cherry bonuses · Cherry contribution. These are uses, not rewards.',
+      plan.rows.map(row=>[Models.bombNames[row.id],n(row.spent)+' · '+n(row.hits)+' · '+n(row.bonus)]));
+    card('Rotation / remaining charges','Ending bank · blocked by cap · empty runs. Full banks stop accumulating partial progress.',
+      plan.rows.map(row=>[Models.bombNames[row.id],n(row.stock)+' · '+n(row.blocked)+' · '+n(row.empty)]));
+    const plus=Models.rotation(s,rows,h,interval,first,pool,{mega,transmuter,founders,tick,fixedCap:cap>0});
+    if(!plus)return card('Refill scenario','Set each bomb unlock to 0 or 1. Requires D20 workshop data.',[]);
+    const naturalGem=Models.gemBomb(s,skins,founders,vip,plan.rows[0].hits);
+    const refillGem=Models.gemBomb(s,skins,founders,vip,plus.rows[0].hits);
+    if(!refillGem){
+      card('Gem Bomb','Enter whole skin and VIP counts and load current quest, tribute, skill and statue levels.',[]);
+    }else if(!refillGem.unlocked){
+      const lock=card('Gem Bomb locked','The rotation assumes all four bombs are unlocked. The export lacks the Gem Bomb skill.',[]);
+      add(lock,'a','Check skill tree').href='#skills';
+    }else{
+      const g=refillGem;
+      const gemPanel=card('Gem Bomb / expected gems','Fire All rounds each batch randomly. Fixed bonuses throughout the run. Enter skin count and VIP tier if missing from the export.',[
+        ['Chance per effective use',n(g.chance)+'%'],['Natural recharge only',naturalGem.gems],
+        ['With Battery and D20',g.gems],['Extra from refills',g.gems-naturalGem.gems],
+        ['Mean per real hour',g.gems/h],['Whale XP with refills',g.whale?g.whaleXP:'Requires skin B']]);
+      petLink(gemPanel,6);
+      const factors=card('Gem chance breakdown','Add the percentage points, then apply the Glimmering Geoduck tribute multiplier. VIP requires Founder status.',[
+        ['Base','3%'],['Whale skin B','+'+n(g.whale)+'%'],['19 miner skins','+'+n(g.skinBonus)+'%'],
+        ['Founder VIP','+'+n(g.vipBonus)+'%'],['Nature statue','+'+n(g.nature)+'%'],
+        ['Tribute level 3','×'+n(g.multiplier)]]);
+      add(factors,'a','Plan fish tributes').href='#tributes';
+    }
+    const growth=Models.batteryCapacity(s,1);
+    const battery=card('Battery / refill forecast','One expected increase per 1,000 effective uses. Capacity follows rounded expected increases. Actual awards vary by run.',[
+      ['Effective uses',plus.rows[2].hits],['Expected cap increases',plus.increases],
+      ['Current Battery increases',s.bomb_battery_cap_increases],['Charges distributed',plus.batteryPool],
+      ['Next cap increase',growth===null||cap?'Fixed capacity':'+'+n(growth-s.bomb_capacity)],
+      ['Projected bank capacity',r.cap+plus.capGain],
+      ['Crab XP with skin B',s.pet_skin_set_b_array?.[0]?plus.increases:'Requires skin B']]);
+    petLink(battery,0);
+    card('D20 / refill forecast','Fire All rounds fractional groups randomly. Values are averages before recipient limits.',[
+      ['Effective uses',plus.rows[3].hits],['Mean groups of 20',plus.rows[3].hits/20],
+      ['Charges per group',20+s.workshop_array[11]],['Charges distributed',plus.d20Pool]]);
+    card('With refills / expected uses','Natural only → with refills · ending stock. This approximation feeds average shares into later actions. Small or nearly full banks may differ substantially.',
+      plus.rows.map((row,i)=>[Models.bombNames[row.id],n(plan.rows[i].hits)+' → '+n(row.hits)+' · '+n(row.stock)]));
+    card('Refill shares','Gross charges from both sources before capacity limits. Each source excludes itself. Assumes the four rotation bombs and all early bombs are unlocked. Veinmorpher follows skill 34.',
+      plus.allocated.map((amount,i)=>[Models.bombNames[i],amount]));
+    return;
+  }
+  if(id==='items'){
+    const [override,...stocks]=values;
+    const tick=override||s.game_speed_multi;
+    const rows=Models.timedItems.map((id,i)=>Models.itemCoverage(s,id,h,stocks[i],tick));
+    const pick=Number($('item-pick').value);
+    const current=rows[pick];
+    if(!current)return card('Check inputs','Use whole stock values and an export with item timers and duration.',[]);
+    const details=card(consumables[current.id]+' / '+n(h)+' h','From export time, assuming continuous play and one use at a time. Blue Cow drains on even seconds only. No items are used.',[
+      ['Timer speed',n(tick)+'×'],['Time left',eta(current.left)],['Time per unit',eta(current.perUse)],
+      ['Uses needed',current.needed],['Stock entered',current.stock],['Missing units',current.short],
+      ['Coverage with stock',pct(current.coverage)],['Uncovered time',eta(current.gap)]]);
+    if(Rolls.chestPool.some(row=>row.id===current.id)&&current.short>0&&current.short<=10000){
+      const plan=add(details,'button','Plan chests for '+n(current.short)+' missing');
+      plan.onclick=()=>{
+        $('chest-item').value=current.id;
+        progressFields('chests')[1].value=current.short;
+        location.hash='chests';
+      };
+    }
+    const available=rows.filter(Boolean);
+    const active=available.filter(r=>r.left>0).sort((a,b)=>a.left-b.left);
+    card('Active timers','Remaining real time at export, earliest first. Excludes stock.',
+      active.length?active.map(r=>[consumables[r.id],eta(r.left)+(r.left<h*3600?' · runs out':' · covered')]):[['Active items','None recorded']]);
+    for(const [label,group] of [['Tier 1',rows.slice(0,12)],['Other timed items',rows.slice(12)]]){
+      card(label+' / supply','Uses needed · stock · missing. Each item is an independent scenario.',group.map(r=>r?
+        [consumables[r.id],n(r.needed)+' · '+n(r.stock)+' · '+n(r.short)]:['Missing data','Check export or stock']));
+    }
+    return;
+  }
+  if(id==='report')return drawReport(Models.progressReport(readReference(),measuredExport),values[0],{card,n,pct});
+  if(id==='frogs'){
+    const [count,rate,confidence]=values;
+    if(!Number.isSafeInteger(count)||confidence<=0||confidence>=100)
+      return card('Check inputs','Use whole catches and confidence strictly between 0 and 100%.',[]);
+    if(![s.lootfrog_big_chance,s.lootfrog_massive_chance,s.lootfrog_golden_chance].every(Number.isFinite))
+      return card('Incomplete export','Refresh Lootfrog chances in the Stats viewer.',[]);
+    const rows=Models.frogDrops(s,count,confidence/100);
+    const target=rows[Number($('frog-pick').value)];
+    const catches=x=>Number.isFinite(x)?n(x):'Unavailable';
+    const when=x=>!Number.isFinite(x)?'Unavailable':rate?eta(Math.round(x*3600/rate)):'Enter catches / h';
+    card(target.name+' / '+n(count)+' catches','Assumes independent catches at your measured rate. A hit counts one drop, regardless of stack size.',[
+      ['Per catch',pct(target.p)],['Expected hits',target.hits],['At least one hit',pct(target.atLeastOne)],
+      ['Mean catches to first hit',catches(target.mean)],['Mean time to first hit',when(target.mean)],
+      [n(confidence)+'% chance by catch',catches(target.threshold)],['Time for that chance',when(target.threshold)]]);
+    if(target.variants)card('Base amounts','Before gem, size and loot multipliers, rounding and inventory caps. Each chance is per catch.',target.variants.map(v=>[
+      n(v.low)+(v.high===v.low?'':'–'+n(v.high))+' × '+target.name,pct(v.p)]));
+    const sizes=card('Special frogs','Chance of at least one in this run. Golden catches give Butterfly quest XP with skin B.',[
+      ...rows.filter(r=>!r.variants).map(r=>[r.name,pct(r.atLeastOne)]),
+      ['Lifetime catches',s.lootfrogs_caught],['Lifetime Golden',s.golden_lootfrogs_caught],['Capacity',s.lootfrog_capacity]]);
+    petLink(sizes,14);
+    card('Drop chances','Per catch / at least once in this run. All stack sizes of the same reward are combined.',
+      rows.filter(r=>r.variants).map(r=>[r.name,pct(r.p)+' / '+pct(r.atLeastOne)]));
+    return;
+  }
   if(id==='economy'){
     const [count,goal,chests,frogs]=values;
     const points=Contracts.rates(s).mean;
@@ -365,11 +680,14 @@ function drawLab(id,s,h){
       ['Cost reduction',s.contract_cost_reduction],['Upgrade discount',pct(1-s.contract_upgrade_cost_reduction)]]);
     add(contracts,'a','Plan contract upgrades').href='#contracts';
     const rolls=Models.chestRolls(s);
-    card('Item chests','Stored chests already include acquisition bonuses. Each opening uses the base roll plus the chest upgrade.',[['Rolls per chest',rolls],['Total rolls',rolls*chests],['Double chance when acquired',pct(s.chest_double_chance/100)]]);
+    const itemPanel=card('Item chests','Stored chests already include acquisition bonuses. Each opening uses the base roll plus the chest upgrade.',[['Rolls per chest',rolls],['Total rolls',rolls*chests],['Double chance when acquired',pct(s.chest_double_chance/100)]]);
+    const preview=add(itemPanel,'button','Preview chest contents');
+    preview.onclick=()=>{progressFields('chests')[0].value=chests;location.hash='chests';};
     const f=Models.lootfrogs(s,frogs);
-    card('Lootfrogs','Assumes immediate collection. Big frogs can become Massive. Golden is a separate roll.',
+    const frogPanel=card('Lootfrogs','Assumes immediate collection. Big frogs can become Massive. Golden is a separate roll.',
       [['Capacity',s.lootfrog_capacity],['Expected frogs',f.total],['Golden frogs',f.golden],
        ['Big including Massive',f.big],['Massive frogs',f.massive],['Base loot units',f.loot],['Caught so far',s.lootfrogs_caught]]);
+    add(frogPanel,'a','Explore Lootfrog drops').href='#frogs';
     const boost=s.lootbug_loot_multi;
     const partial=x=>{
       const v=x*boost,lo=Math.floor(v);
@@ -421,12 +739,13 @@ function drawLab(id,s,h){
         const e=Models.elixir(s,min);
         return [label,n(e.normal)+'s · mean '+n(e.mean)+'s'];
       }));
-    card('Recorded uptime','Values in export units, ordered by the internal item index.',consumables.flatMap((name,i)=>s.item_uptime_array?.[i]>0?[[name,s.item_uptime_array[i]]]:[]));
-    const buffs=[[0,90,80],[4,90,80],[10,90,80],[1,120,50],[5,120,50],[11,120,50],[2,150,25],[6,150,25],[9,150,25],[3,180,35/3],[7,180,35/3],[8,0,35/3],[13,600,1]].map(([i,t,w])=>[consumables[i],t,w*100/501]);
-    card('Longer buffs · units needed','Base durations from the installed game. Assumes fixed game speed and item duration multiplier.',[[14,600],[15,800],[16,1500],[18,800],[19,800],[20,800],[22,900],[25,500],[26,1200]].map(([i,t])=>[consumables[i],Math.ceil(seconds/(t*s.item_duration_multi))]));
-    card('Tier 1 · supply needed','Units for full coverage over the selected hours. Fixed speed, including any active boosts. Verify durations against your current version.',
-      buffs.filter(([,time])=>time>0).map(([name,time])=>[name,Math.ceil(seconds/(time*s.item_duration_multi))]));
-    card('Tier 1 · expected stock','All eligible candidates, 501 total weight. Each row gives the expected count and chance of at least one.',buffs.map(([name,time,p])=>[name,n(rolls*p/100)+' · '+pct(chanceOf(rolls,p))+' ≥ 1']));
+    const timers=card('Item supply','Open Item timers to compare active time and stock. Uses game speed and one item at a time.',Models.timedItems.map(i=>{
+      const r=Models.itemCoverage(s,i,h);
+      return [consumables[i],r?n(r.needed)+' needed · '+eta(r.left)+' left':'Timer unavailable'];
+    }));
+    add(timers,'a','Plan item supply').href='#items';
+    const buffs=Rolls.chestPool.map(({id,p})=>[consumables[id],p*100]);
+    card('Tier 1 · expected stock','All eligible candidates, 501 total weight. Each row gives the expected count and chance of at least one.',buffs.map(([name,p])=>[name,n(rolls*p/100)+' · '+pct(chanceOf(rolls,p))+' ≥ 1']));
   }
   if(id==='impact'){
     const increase=1+values[0]/100;
@@ -444,8 +763,7 @@ function drawLab(id,s,h){
     };
     const now=report(stats);
     card('Output at exported rates','Uses the original export with no scenario overrides.',Object.entries(now));
-    let ref;
-    try{ref=JSON.parse(localStorage.getItem('iom.stats.reference.v1'));}catch{}
+    const ref=readReference();
     if(ref?.stats&&Number.isFinite(ref.exported)){
       const old=report(ref.stats);
       card('Since reference · '+new Date(ref.exported*1000).toLocaleDateString(),'Relative output change at the two exported rates, including active buffs.',

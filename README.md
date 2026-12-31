@@ -19,6 +19,25 @@ The standard Stats viewer uses only the in-game export and needs no root access.
 
 Open **Farm planner** on the local dashboard or visit `/planner` for freebie and Lootbug
 forecasts, production, offline time, archaeology and event training.
+Choose a category to see its calculators or use **Jump to calculator** on any screen.
+Under **Activities**, **Pet quests** forecasts ranks, bonuses and skin costs.
+**Farming → Bomb banks** estimates when each bomb fills as recharge boosts expire.
+It compares the Gem, Cherry, Battery and D20 Fire All sequence with natural
+recharge alone and with estimated refills and Battery capacity increases.
+Gem Bomb estimates include Whale quest progress, Nature, fish tribute and
+manual skin and Founder VIP settings. Under **Planning → Founder Lounge**,
+enter the displayed points to compare tiers and forecast online supply drops.
+**Read rotation interval** copies the configured phone interval without starting a workflow.
+**Farming → Item timers** shows which active items expire during a run and
+how many more units you need after subtracting your stock. For Tier 1 shortages,
+send the missing amount to **Collection → Item chests**. Choose an item and
+a target probability to estimate the minimum number of stored chests.
+**Collection → Relic effects** lists eligible relics, remaining unlock
+requirements, rarity odds and chest budgets for the selected probability.
+Enter Mythic and Divine chest counts for separate discovery chances and
+a combined forecast that counts guaranteed rarity drops.
+Save a reference in the Stats viewer, then use **Planning → Progress report**
+after a later export to compare gains and send your catch rate to **Farming → Lootfrogs**.
 Obelisk roadmap compares pickaxe damage against the next victories and lists
 menu unlocks and claimable loot. Black Hole shows all 30 effects and the price
 range for the next upgrade. Both work from the in-game export.
@@ -28,7 +47,9 @@ and speed changes. Use -1 for unknown quest inputs.
 The skill tree prices prerequisite paths. Workshop shows bar costs by level.
 Challenges lists 100 objectives and separates the three upgrade currencies.
 Relic and idol effects use collection counts from the in-game export.
-Compare statue tiers, plan contract prerequisites and total fish or gems
+Compare statue effects and build odds, budget materials through the next
+tier and check which requirement blocks the next build. World 4 quests
+link to matching statue and vein budgets. Plan contract prerequisites and total fish or gems
 across fishing upgrade levels. Budget notice tokens, vein materials, stars
 and Super Stars separately. Bar crafting calculates ore needs by material.
 Drone grades estimate XP and fuel. Fuel & generator and Coal upgrades

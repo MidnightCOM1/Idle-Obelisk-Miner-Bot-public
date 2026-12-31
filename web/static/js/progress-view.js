@@ -9,7 +9,7 @@ const progressInputs={
     ...['Common','Rare','Epic','Legendary','Mythic','Divine'].map(name=>[name+' crafts',0])],
   infernal:Progression.categories.map(name=>[name,0])
 };
-const importPages=new Set([...Object.keys(worldPages),...Object.keys(obeliskPages),'stickers','gifts','golden','arch',...Object.keys(arcanaPages),...Object.keys(digPages),...Object.keys(resourcePages),...Object.keys(progressPages),'cardbook','rolls','docks','power','grades','relicbook','challenges','starlevels','fishboard','telescope','tackle','skills','contracts','workshop']);
+const importPages=new Set(['chests','vip','recharge','items','petquests','statues',...Object.keys(worldPages),...Object.keys(obeliskPages),'stickers','gifts','golden','arch',...Object.keys(arcanaPages),...Object.keys(digPages),...Object.keys(resourcePages),...Object.keys(progressPages),'cardbook','rolls','docks','power','grades','relicbook','challenges','starlevels','fishboard','telescope','tackle','skills','contracts','workshop']);
 function inventoryCost(total,stock,n){
   if(stock==null)return n(total);
   return n(total)+(stock>=total?' · Covered':' · Short '+n(total-stock));
@@ -19,6 +19,9 @@ let loadedFish=false,progressInventory=null;
 function loadProgressDefaults(stats){
   if(loadedFish)return;
   loadedFish=true;
+  const vip=progressFields('vip');
+  vip[4].value=Number(stats.fishing_rod_power>0&&stats.obelisk_level>=37);
+  vip[5].value=stats.star_auto_catch_chance??0;
   progressFields('gifts')[2].value=Number(stats.fishing_rod_power>0&&stats.obelisk_level>=37);
   progressFields('regular')[1].value=stats.worlds_unlocked??1;
   const inputs=progressFields('infernal');
@@ -26,11 +29,12 @@ function loadProgressDefaults(stats){
     if(Array.isArray(array))inputs[i].value=array.filter(level=>level>=4).length;
   }
 }
+let resetRankProgress=()=>{};
 function connectProgress(){
   const button=$('progress-import'),status=$('progress-status');
   let saved=null,controller=null;
   const all=()=>[...importPages].flatMap(progressFields);
-  const picks=['research-zone','research-double','research-world','bh-slot-0','bh-slot-1','bh-slot-2','stickers-pick',...Object.keys(arcanaPages).map(id=>id+'-pick'),'digshop-pick','veins-pick','tributes-pick','coalshop-pick','gild-card','roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
+  const picks=['chest-item','petquests-pick','statues-pick','research-zone','research-double','research-world','bh-slot-0','bh-slot-1','bh-slot-2','stickers-pick',...Object.keys(arcanaPages).map(id=>id+'-pick'),'digshop-pick','veins-pick','tributes-pick','coalshop-pick','gild-card','roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
   function fillGrade(){
     const i=Number($('grade-suit').value),inputs=progressFields('grades');
     inputs[4].value=progressInventory?.cardLevels.Drone[i]??0;
@@ -55,6 +59,15 @@ function connectProgress(){
   $('bar-material').addEventListener('input',()=>{
     if(progressInventory)fillMaterial();
   });
+  resetRankProgress=(previous,next)=>{
+    if(!previous)return;
+    const fields=saved?all():[];
+    progressFields('petquests').slice(6).forEach((input,i)=>{
+      if(previous[i]===next?.[i])return;
+      input.value=0;
+      if(saved)saved[fields.indexOf(input)]='0';
+    });
+  };
   function restore(){
     controller?.abort();
     if(saved)all().forEach((input,i)=>input.value=saved[i]);
@@ -83,6 +96,9 @@ function connectProgress(){
       saved??=all().map(input=>input.value);
       selections??=picks.map(id=>$(id).value);
       for(const id of Object.keys(arcanaPages))fillArcana(id,true);
+      fill('petquests',[null,null,null,v.inventory.cardLevels.Misc[46]??0,v.gems,null,
+        ...v.inventory.petXP.map((xp,i)=>v.inventory.petRanks[i]===stats.pet_quest_array?.[i]?xp??0:0)]);
+      importStatueStock(v.inventory);
       importWorlds(v.inventory,fill);
       importObelisk(v.inventory);
       fillStars();
@@ -102,7 +118,12 @@ function connectProgress(){
         fillBlockCards();
       }
       fill('gild',[v.gems,v.inventory.pp,v.inventory.Gold]);
+      fill('chests',[v.inventory.arcana.chests[3]]);
       fill('stickers',[v.inventory.arcana.items[29]]);
+      fill('vip',[null,null,v.inventory.founderFrames==null?null:v.inventory.founderFrames/3600,
+        arch.started===0?0:arch.highest,v.inventory.fishingStarted]);
+      fill('recharge',[null,null,null,...v.inventory.bombCharges.map(v=>v??0),v.inventory.cherryPool??0,null,null,...v.inventory.bombUnlocks,v.inventory.skinCount]);
+      fill('items',[null,...Models.timedItems.map(i=>v.inventory.arcana.items[i]??0)]);
       const skins=v.inventory.minerSkins;
       fill('gifts',[v.inventory.arcana.chests[4],v.inventory.arch.ascension,v.inventory.fishingStarted,
         skins.length?Number(skins.includes(0)):null,skins.length?Number(skins.includes(1)):null]);
@@ -117,7 +138,8 @@ function connectProgress(){
       fill('prestige',[v.level,v.xp,Math.min(stats.xp_level_cap??v.level+1,v.level+1)]);
       fill('gemshop',[v.gems]);
       fill('skills',[v.inventory.skills]);
-      fill('relicbook',[v.inventory.challenge]);
+      fill('relicbook',[v.inventory.challenge,v.inventory.skinCount,v.inventory.arcana.chests[0],null,
+        v.inventory.arcana.chests[1],v.inventory.arcana.chests[2]]);
       if(Number.isInteger(v.inventory.challenge)&&v.inventory.challenge<Catalog.goals.length){
         $('challenges-pick').value=v.inventory.challenge;
         fill('challenges',[v.inventory.challengeProgress??0]);
@@ -240,8 +262,9 @@ function drawProgress(id,values,s,{card,n,pct,eta}){
       card('Check inputs','Use whole counts and at most 6,000 earned chests.',[]);return;
     }
     const req=P.relicRequirement(earned),left=Math.max(0,req-meter);
-    card('Relic chest meter','Use your measured meter gain per real hour, including current multipliers.',
+    const meterPanel=card('Relic chest meter','Use your measured meter gain per real hour, including current multipliers.',
       [['Required',req],['Filled',pct(meter/req)],['Remaining',left],['Time to next',rate>0?eta(left/rate*3600):'Enter meter rate'],['Following threshold',P.relicRequirement(earned+1)]]);
+    add(meterPanel,'a','Check relic odds and unlocks').href='#relicbook';
     card('Tier 1 artifacts','Sum each owned artifact’s levels beyond its first level. This cost grows by one with each further upgrade.',
       [['Next level',10+upgrades],['Next 5 levels',5*(10+upgrades)+10],['Next 10 levels',10*(10+upgrades)+45]]);
     card('Idol summons','Enter prior crafts per rarity. These are raw price factors before any UI rounding. Each is capped at 999.',

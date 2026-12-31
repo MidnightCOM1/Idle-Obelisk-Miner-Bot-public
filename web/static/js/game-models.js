@@ -181,6 +181,322 @@ const Models = (() => {
     const loot=sized*s.lootfrog_loot_multi*factor(s.lootfrog_golden_chance,s.lootfrog_golden_multi);
     return {total,big,massive,golden:total*prob(s.lootfrog_golden_chance),loot};
   }
-  return {starYield,transmute,timedBoosts,boostRuntime,elixir,suits,gradeXP,gradePlan,coalCapacity,lootfrogs,requiredDamage,digXP,gameRound,floors,obelisk,suitSeconds,dockPower,dockTicks,rating,petOdds,chestRolls,prob,factor,attempts,chanceOf,timeTo,attack,variants,fish,sticker,fuel,trend};
+  // objFrog_Create_0, Android 2.2.66. Keep rare variants separate for the
+  // amount breakdown, but sum mutually exclusive weights for an item target.
+  const frogTable=[
+    ['Gems',350,65,115],['Fuel',200,15,30],['Relic chests',250,12,24],
+    ['Tier 2 items',40,4,8],['Lootbug Lantern',5,1,1],['Skill points',10,3,7],
+    ['Sushi',40,3,5],['Blue Cow',30,4,10],['Frogspawn',2,1,1],
+    ['Gems',20,170,330],['Relic chests',10,100,150],['Gems',10,1000,3000],
+    ['Sushi',10,15,30],['Frogurt',1,1,1]
+  ];
+  const frogWeight=frogTable.reduce((sum,row)=>sum+row[1],0);
+  function frogOdds(p,catches,confidence){
+    return {p,hits:catches*p,atLeastOne:-Math.expm1(catches*Math.log1p(-p))||0,
+      mean:p?1/p:Infinity,threshold:p===1?1:p?Math.ceil(Math.log1p(-confidence)/Math.log1p(-p)):Infinity};
+  }
+  function frogDrops(s,catches,confidence){
+    const drops=new Map();
+    for(const [name,weight,low,high] of frogTable){
+      const row=drops.get(name)??{name,weight:0,variants:[]};
+      row.weight+=weight;
+      row.variants.push({low,high,...frogOdds(weight/frogWeight,catches,confidence)});
+      drops.set(name,row);
+    }
+    const big=prob(s.lootfrog_big_chance);
+    return [...Array.from(drops.values(),r=>({...r,...frogOdds(r.weight/frogWeight,catches,confidence)})),
+      {name:'Golden',...frogOdds(prob(s.lootfrog_golden_chance),catches,confidence)},
+      {name:'Big incl. Massive',...frogOdds(big,catches,confidence)},
+      {name:'Massive',...frogOdds(big*prob(s.lootfrog_massive_chance),catches,confidence)}];
+  }
+  function progressReport(ref,current){
+    if(!ref?.stats||!Number.isFinite(ref.exported))return {error:'Save a reference in the Stats viewer first.'};
+    if(!current?.stats||!Number.isFinite(current.exported))return {error:'Refresh the latest game export.'};
+    const hours=(current.exported-ref.exported)/3600;
+    if(!Number.isFinite(hours)||hours<=0)return {error:'Refresh data after an export newer than your reference.'};
+    const before=ref.stats,after=current.stats;
+    function change(a,b){
+      if(![a,b].every(v=>Number.isSafeInteger(v)&&v>=0))return null;
+      const delta=b-a;
+      return {start:a,end:b,delta,rate:delta<0?null:delta/hours};
+    }
+    const counter=key=>change(before[key],after[key]);
+    const sets={};
+    for(const key of ['stickers','relics','idols','pet','pet_quest','regular_upgrades','contracts','workshop',
+      'gem_upgrades','skill_tree_nodes','challenge_upgrades','fishing_upgrades','stars_regular_upgrades']){
+      const a=before[key+'_array'],b=after[key+'_array'];
+      if(!Array.isArray(a)||!Array.isArray(b)||!a.length||a.length!==b.length)continue;
+      const entries=b.map((value,i)=>change(a[i],value));
+      if(entries.some(v=>!v))continue;
+      const total=entries.reduce((sum,v)=>sum+v.delta,0);
+      sets[key]={total,entries,rate:entries.some(v=>v.delta<0)?null:total/hours};
+    }
+    const frogs=counter('lootfrogs_caught'),gold=counter('golden_lootfrogs_caught');
+    const goldenShare=frogs?.delta>0&&gold?.delta>=0&&gold.delta<=frogs.delta?gold.delta/frogs.delta:null;
+    return {hours,sets,counter,frogs,gold,goldenShare,from:ref.exported,to:current.exported};
+  }
+  // Timed items in funSetItemInfo. Instant-use items have no coverage.
+  const itemSeconds={0:90,1:120,2:150,3:180,4:90,5:120,6:150,7:180,9:150,10:90,11:120,
+    13:600,14:600,15:800,16:1500,18:800,19:800,20:800,22:900,25:500,26:1200};
+  const timedItems=Object.keys(itemSeconds).map(Number);
+  function itemCoverage(s,id,hours,stock=0,tickSpeed=s.game_speed_multi){
+    const active=s.item_uptime_array?.[id],base=itemSeconds[id]*s.item_duration_multi;
+    if(![active,base,tickSpeed,hours].every(Number.isFinite)||active<0||base<1||tickSpeed<=0||
+       hours<=0||!Number.isSafeInteger(stock)||stock<0)return null;
+    // Blue Cow decrements only on even secondsPlayed. Assume steady speed.
+    const drain=tickSpeed/(id===13?2:1);
+    const left=active/drain;
+    const target=hours*3600;
+    const perUse=gameRound(base,s.obelisk_level);
+    const needed=Math.max(0,Math.ceil((target*drain-active)/perUse));
+    const withStock=(active+stock*perUse)/drain;
+    return {id,left,stock,needed,short:Math.max(0,needed-stock),perUse:perUse/drain,
+      withStock,gap:Math.max(0,target-withStock),coverage:Math.min(1,withStock/target)};
+  }
+  const bombSeconds={Basic:30,Chain:60,Plenty:110,Exp:120,MEGABOMB:120,Infinity:160,
+    Transmuter:250,Gem:315,Cherry:330,Battery:345,D20:400,Founders:540,Veinmorpher:570};
+  const bombNames=Object.keys(bombSeconds);
+  // Current recharge already incorporates Chaos Totem and the Lootbug effect.
+  // Integrate in real seconds, retaining partial progress across both cutoffs.
+  function bombBank(s,id,hours,stock=0,skin=false,itemTick=0,capacity=0){
+    const base=bombSeconds[bombNames[id]],cap=capacity||s.bomb_capacity;
+    const speed=s.game_speed_multi,recharge=s.bomb_recharge_speed;
+    const item=s.item_uptime_array?.[9]/(itemTick||speed),bug=boostRuntime(s,2);
+    if(![base,hours,speed,recharge,cap].every(n=>Number.isFinite(n)&&n>0)||
+      ![item,bug].every(n=>Number.isFinite(n)&&n>=0)||!Number.isSafeInteger(cap)||
+      !Number.isSafeInteger(stock)||stock<0)return null;
+    const seconds=hours*3600,space=Math.max(0,cap-stock);
+    const factors=[[item,skin?2.3:2],[bug,10]].filter(([end])=>end>0).sort((a,b)=>a[0]-b[0]);
+    const initial=recharge*speed/base;
+    function earned(t){
+      let sum=0,prev=0,perSecond=initial;
+      for(const [until,mult] of factors){
+        sum+=Math.max(0,Math.min(t,until)-prev)*perSecond;
+        prev=until;
+        perSecond/=mult;
+      }
+      return sum+Math.max(0,t-prev)*perSecond;
+    }
+    let rate=initial,start=0,full=space?Infinity:0,remaining=space;
+    for(const [end,factor] of [...factors,[Infinity,1]]){
+      const size=(end-start)*rate;
+      if(remaining>0&&remaining<=size)full=start+remaining/rate;
+      remaining-=size;
+      start=end;
+      rate/=factor;
+    }
+    const whole=Math.floor(earned(seconds)+1e-9);
+    return {item,bug,cap,stock,initial,earned,steady:rate,full,whole,stored:stock+Math.min(space,whole),
+      overflow:Math.max(0,whole-space),constant:Math.floor(initial*seconds+1e-9)};
+  }
+  function phoneInterval(wf){
+    const steps=wf?.steps?.filter?.(step=>!step._disabled);
+    if(wf?.inactive||!Number.isFinite(wf?.interval_s)||wf.interval_s<10||wf.interval_variance_pct||
+       steps?.length!==3||steps[0].template!=='phone_bomb_closed'||steps[2].template!=='phone_bomb_open')return null;
+    const branch=steps[1].branches?.[0];
+    if(steps[1].type!=='if'||steps[1].branches?.length!==1||steps[1].else_steps?.length||
+      branch?.condition?.kind!=='template_visible'||branch.condition.template!=='bomb_interface/mode/fireall_mode_tpl')return null;
+    const sequence=['bomb_interface/gem_bomb_tpl','phone_cherry','bomb_interface/Battery_bomb_tpl','bomb_interface/D20_bomb_tpl']
+      .flatMap(name=>[name,'phone_fire_all']);
+    return branch.steps?.length===sequence.length&&sequence.every((name,i)=>{
+      const step=branch.steps[i];
+      return !step._disabled&&!step.optional&&step.type==='click_template'&&step.template===name&&step.clicks===(i%2?2:1);
+    })?wf.interval_s:null;
+  }
+  // funBombAddRandomChargesMultiple excludes the source and redistributes
+  // missing gem unlocks across Basic, Chain, Plenty, Exp and Infinity.
+  function refillWeights(s,source,mega,transmuter,founders,elapsed,tick){
+    if(![9,10].includes(source)||![mega,transmuter,founders].every(v=>v===0||v===1))return null;
+    const missing=2-mega-transmuter;
+    const unlocked=Array(13).fill(true);
+    unlocked[4]=mega;
+    unlocked[6]=transmuter;
+    unlocked[11]=!!founders;
+    unlocked[12]=s.skill_tree_nodes_array?.[33]>0;
+    const early=[0,1,2,3,5];
+    const weights=unlocked.map((active,i)=>!active||i===source?0:early.includes(i)?1+missing/5:1);
+    const cow=s.item_uptime_array?.[13]-elapsed*tick/2;
+    if(unlocked[12]&&founders&&cow>604800*s.game_speed_multi)weights[11]=.3;
+    const total=weights.reduce((a,b)=>a+b,0);
+    return weights.map(w=>w/total);
+  }
+  // Founder Lounge thresholds and supply rolls, Android 2.2.66.
+  const founderPoints=[0,960,1440,2080,2880,3920,5360,7440,9920,12480,16000,21600,28800,40000];
+  function founderBenefits(tier){
+    const from=(start,base,step)=>tier<start?0:base+(tier-start)*step;
+    return {
+      minutes:tier?62-2*tier:null, double:from(2,12,6)/100, triple:from(7,16,8)/100,
+      golden:from(11,10,2)/100, gemChance:from(12,.5,.25),
+      transmuter:from(2,2,1), craft:from(3,2,1), plenty:from(4,2,1),
+      lootbug:from(5,6,3), freebieCap:from(6,4,2), freebieGems:from(8,2,1),
+      rainbow:from(9,1,1), speed:from(10,10,1), stonks:from(13,.25,0)
+    };
+  }
+  function founderPlan(points,target,elapsed,hours){
+    const max=founderPoints.length-1;
+    if(![points,target].every(x=>Number.isSafeInteger(x)&&x>=0)||target>max||
+      ![elapsed,hours].every(x=>Number.isFinite(x)&&x>=0))return null;
+    const tier=founderPoints.findLastIndex(x=>points>=x);
+    const goal=target||Math.min(max,tier+1);
+    const current=founderBenefits(tier),future=founderBenefits(goal);
+    const result={tier,goal,gap:Math.max(0,founderPoints[goal]-points),current,future};
+    if(!tier)return result;
+    const {minutes,double:d,triple:t,golden:g}=current;
+    const total=hours*60+elapsed,cycles=Math.floor(total/minutes);
+    if(!Number.isSafeInteger(cycles))return null;
+    const rolls=[[1,(1-d)*(1-t)],[2,d*(1-t)],[3,t*(1-d)],[6,d*t]];
+    const mean=(1+d)*(1+2*t);
+    const noGold=rolls.reduce((sum,[count,p])=>sum+p*(1-g)**count,0);
+    return {...result,cycles,rolls,mean,drops:mean*cycles,next:Math.max(0,minutes-elapsed),
+      after:minutes-total%minutes,goldChance:g?1-Math.min(1,noGold)**cycles:0,
+      sixChance:1-(1-d*t)**cycles};
+  }
+  // objSupplyDrop_Alarm_0. Rare checks precede the Golden multiplier.
+  function founderLoot(s,r,stage,fishing,auto){
+    const w=s.worlds_unlocked,o=s.obelisk_level,bh=s.black_hole_level;
+    if(!r?.tier||![w,o,stage,bh].every(x=>Number.isSafeInteger(x)&&x>=0)||
+      w<1||w>5||![0,1].includes(fishing)||!Number.isFinite(auto)||auto<0||
+      ![s.vein_researched_array,s.workshop_array?.[6],s.stars_regular_upgrades_array?.[0]].every(Number.isFinite)||
+      (fishing&&!(Number.isFinite(s.fishing_tick_speed)&&s.fishing_tick_speed>0)))return null;
+    const g=r.current.golden,base=[],rare=[];
+    function grant(name,normal,gold=normal*5){
+      base.push({name,normal,gold,total:r.drops*((1-g)*normal+g*gold)});
+    }
+    function bonus(name,oneIn,amount){
+      const miss=r.rolls.reduce((sum,[count,p])=>sum+p*(1-1/oneIn)**count,0);
+      const total=r.drops*amount/oneIn;
+      rare.push({name,oneIn,amount,total,chance:1-Math.min(1,miss)**r.cycles});
+      return total;
+    }
+    grant('Gems',10*w);
+    grant('Item chests',2*w);
+    grant('Relic chests',w);
+    grant('2× ore (min)',5*w);
+    grant('2× game speed (min)',5*w);
+    if(s.vein_researched_array>=1)grant('3× veins (min)',5*w);
+    if(s.workshop_array[6]>=1)grant('Cherry charges',Math.max(50,5*o*w),Math.max(50,25*o*w));
+    if(o>=18)grant('Fuel',w);
+    if(s.stars_regular_upgrades_array[0]>=1){
+      grant('2× stars (min)',4*w);
+      if(auto<100)grant('Auto-catch (min)',8*w);
+      else grant('3× XP (min)',5*w);
+    }
+    if(stage)grant('Archaeology ticks',50+3*stage);
+    if(fishing){
+      const ticks=150*w/(s.fishing_tick_speed/60);
+      grant('Fishing ticks',gameRound(ticks,o),gameRound(5*ticks,o));
+    }
+    const factor=[0,1,2,4,25,100][w];
+    const jackpot=99*100*7;
+    const divine=bonus('Divine chest + 500 relic chests + 5,000 gems',jackpot,1);
+    bonus('Mythic chest',2000,1);
+    const extraRelics=bonus('Relic chests',500,(10+3*o)*factor);
+    const extraGems=bonus('Gems',100,(50+10*o)*factor*(o>=70?3:1));
+    bonus('Crackers',1234,10);
+    bonus('Buttery Lobster',1500,5);
+    if(bh>=1)bonus('Frogspawn',500,5);
+    if(fishing)bonus('Sushi',750,100);
+    if(o>=70)bonus('Frogurt',1111,10);
+    if(o>=60)bonus('Cosmic Candy',1414,10);
+    bonus('Sticker Pack',3333,1);
+    return {base,rare,gems:base[0].total+extraGems+5000*divine,
+      relics:base[2].total+extraRelics+500*divine};
+  }
+  function gemBomb(s,skins,founder,vip,uses){
+    const rank=s.pet_quest_array?.[6],whaleB=s.pet_skin_set_b_array?.[6];
+    const tribute=s.fishing_legendary_tribute_levels_array?.[6];
+    const levels=Array.from({length:9},(_,i)=>s['statue_'+i+'_set3']);
+    const skill=s.skill_tree_nodes_array?.[16];
+    if(![skins,vip,rank,tribute,skill,whaleB,...levels].every(x=>Number.isSafeInteger(x)&&x>=0)||
+      ![0,1].includes(founder)||vip>=founderPoints.length||!Number.isFinite(uses)||uses<0)return null;
+    const whale=whaleB ? .1*(rank+1):0;
+    const skinBonus=skins>=19?1:0;
+    const vipBonus=founder?founderBenefits(vip).gemChance:0;
+    const nature=levels.filter(x=>x>0).length*(levels[3]>=2 ? .05 : levels[3] ? .04 : 0);
+    const multiplier=tribute>=3?1.25:1;
+    const chance=(3+whale+skinBonus+vipBonus+nature)*multiplier;
+    const gems=skill?uses*chance/100:0;
+    return {unlocked:skill>0,whale,skinBonus,vipBonus,nature,multiplier,chance,gems,whaleXP:whaleB?gems:0};
+  }
+  function batteryCapacity(s,count){
+    const multi=s.bomb_cap_multiplier;
+    if(!(Number.isFinite(multi)&&multi>=1&&Number.isSafeInteger(s.bomb_capacity)))return null;
+    const base=Math.round(s.bomb_capacity/multi);
+    if(gameRound(base*multi,s.obelisk_level)!==s.bomb_capacity)return null;
+    return gameRound((base+count)*multi,s.obelisk_level);
+  }
+  function rotation(s,banks,hours,interval,first,cherry,options=null){
+    const free=s.bomb_free_chance/100,triple=s.bomb_cherry3x_chance/100;
+    if(![free,triple,hours,interval,first].every(Number.isFinite)||free<0||free>=1||triple<0||triple>1||
+       first<0||interval<10||hours<=0||hours>168||!Number.isSafeInteger(cherry)||cherry<0)return null;
+    const ids=[7,8,9,10],end=hours*3600;
+    if(ids.some(id=>!banks[id]))return null;
+    const rows=ids.map(id=>({id,stock:banks[id].stock,spent:0,hits:0,bonus:0,blocked:0,empty:0,partial:0}));
+    const workshop=s.workshop_array?.[11];
+    if(options&&(!Number.isSafeInteger(workshop)||workshop<0||![options.mega,options.transmuter,options.founders].every(v=>v===0||v===1)))return null;
+    let last=0,runs=0,produced=0,capGain=0,increases=0,batteryPool=0,d20Pool=0;
+    const allocated=Array(13).fill(0);
+    function refill(source,amount,time){
+      const weights=refillWeights(s,source,options.mega,options.transmuter,options.founders,time,options.tick||s.game_speed_multi);
+      weights.forEach((weight,i)=>{allocated[i]+=weight*amount;});
+      for(const row of rows){
+        const room=Math.max(0,banks[row.id].cap+capGain-row.stock);
+        const share=amount*weights[row.id];
+        row.stock+=Math.min(room,share);
+        row.refilled=(row.refilled||0)+Math.min(room,share);
+        if(share>=room)row.partial=0;
+      }
+    }
+    function advance(time,fire){
+      for(const row of rows){
+        const bank=banks[row.id];
+        const amount=row.partial+bank.earned(time)-bank.earned(last);
+        const whole=Math.floor(amount+1e-9);
+        const room=Math.max(0,bank.cap+capGain-row.stock);
+        row.stock+=Math.min(whole,room);
+        row.blocked+=Math.max(0,whole-room);
+        row.partial=whole>=room?0:Math.max(0,amount-whole);
+      }
+      // Recharge all banks before distributing any same-run refills.
+      if(fire)for(const row of rows){
+        if(!row.stock){row.empty++;continue;}
+        // fireAllBombs rolls fractional bonus uses once for each bank.
+        const effective=row.stock/(1-free);
+        row.spent+=row.stock;
+        row.stock=0;
+        row.hits+=effective;
+        if(row.id===8){
+          const extra=effective*(1+2*triple);
+          cherry+=extra;
+          produced+=extra;
+        }else{
+          const uses=effective+cherry;
+          if(options&&row.id===9){
+            increases+=uses/1000;
+            const cap=batteryCapacity(s,Math.round(increases));
+            if(cap!==null&&!options.fixedCap)capGain=cap-s.bomb_capacity;
+            batteryPool+=2*uses;
+            refill(9,2*uses,time);
+          }
+          if(options&&row.id===10){
+            const amount=uses/20*(20+workshop);
+            d20Pool+=amount;
+            refill(10,amount,time);
+          }
+          row.hits+=cherry;
+          row.bonus+=cherry;
+          cherry=0;
+        }
+      }
+      last=time;
+    }
+    for(let time=first;time<=end;time=first+runs*interval){
+      advance(time,true);
+      runs++;
+    }
+    advance(end,false);
+    return {runs,rows,cherry,produced,capGain,increases,batteryPool,d20Pool,allocated};
+  }
+  return {founderLoot,founderPlan,founderPoints,gemBomb,refillWeights,batteryCapacity,rotation,phoneInterval,bombBank,bombNames,bombSeconds,itemCoverage,timedItems,progressReport,frogDrops,starYield,transmute,timedBoosts,boostRuntime,elixir,suits,gradeXP,gradePlan,coalCapacity,lootfrogs,requiredDamage,digXP,gameRound,floors,obelisk,suitSeconds,dockPower,dockTicks,rating,petOdds,chestRolls,prob,factor,attempts,chanceOf,timeTo,attack,variants,fish,sticker,fuel,trend};
 })();
 if(typeof module!=='undefined')module.exports=Models;

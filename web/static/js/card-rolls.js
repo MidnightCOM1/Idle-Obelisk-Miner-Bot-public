@@ -97,32 +97,55 @@ const Rolls=(()=>{
     const target=f=>p===1?1:Math.ceil(Math.log1p(-f)/Math.log1p(-p));
     return {p,hit:rolls===0?0:-Math.expm1(rolls*Math.log1p(-p)),mean:1/p,median:target(.5),high:target(.95)};
   }
-  // Probability of at least k hits. Evaluate the smaller tail directly
-  // when subtracting the failure probability would lose precision.
+  // Binomial tails. Start at the boundary nearest the mode, in log space,
+  // so large targets still work when the zero-hit probability underflows.
   function atLeast(k,p,n){
     if(k<=0)return 1;
     if(n<k||p<=0)return 0;
     if(p>=1)return 1;
+    if(k===1)return -Math.expm1(n*Math.log1p(-p));
+    const upper=n*p<k;
+    const start=upper?k:k-1;
+    let log=(n-start)*Math.log1p(-p);
+    for(let i=1;i<=start;i++)log+=Math.log((n-i+1)*p/i);
     const q=1-p;
-    if(n*p<k){
-      let term=Math.exp((n-k)*Math.log1p(-p));
-      for(let j=1;j<=k;j++)term*=((n-j+1)*p)/j;
-      let sum=term;
-      for(let j=k+1;j<=n;j++){
-        term*=((n-j+1)*p)/(j*q);
-        if(sum+term===sum)break;
-        sum+=term;
-      }
-      return Math.min(1,sum);
-    }
-    let term=Math.exp(n*Math.log1p(-p)),sum=term;
-    for(let j=1;j<k;j++){
-      term*=((n-j+1)*p)/(j*q);
+    let term=Math.exp(log),sum=term;
+    for(let j=start;upper?j<n:j>0;j+=upper?1:-1){
+      term*=upper?(n-j)*p/((j+1)*q):j*q/((n-j+1)*p);
+      if(sum+term===sum)break;
       sum+=term;
     }
-    return Math.max(0,1-sum);
+    return Math.max(0,Math.min(1,upper?sum:1-sum));
   }
-  return {skinBonus,pets,sizes,denominator,estimate,atLeast};
+  // funSetOdds selects the rarity, get_item_chest_candidates supplies its pool.
+  const chestPool=[[240,[0,4,10]],[150,[1,5,11]],[75,[2,6,9]],[35,[3,7,8]],[1,[13]]]
+    .flatMap(([weight,ids])=>ids.map(id=>({id,p:weight/(501*ids.length)})));
+  function requiredChests(need,p,confidence,perChest=1){
+    if(!Number.isSafeInteger(need)||need<1||need>10000||!Number.isSafeInteger(perChest)||perChest<1||
+       !(p>0&&p<=1&&confidence>0&&confidence<1))return null;
+    const reach=count=>atLeast(need,p,count*perChest);
+    let lo=0,hi=Math.ceil(need/(p*perChest));
+    while(Number.isSafeInteger(hi*perChest)&&reach(hi)<confidence)hi*=2;
+    if(!Number.isSafeInteger(hi*perChest))return null;
+    while(hi-lo>1){
+      const mid=Math.floor((lo+hi)/2);
+      if(reach(mid)>=confidence)hi=mid;
+      else lo=mid;
+    }
+    return hi;
+  }
+  function chestPlan(perChest,chests,id,need,confidence){
+    const item=chestPool.find(row=>row.id===id);
+    if(!item||![perChest,chests,need,chests*perChest].every(Number.isSafeInteger)||
+       chests<0||perChest<1||need<1||need>10000||!(confidence>0&&confidence<1))return null;
+    const {p}=item,rolls=chests*perChest;
+    const hi=requiredChests(need,p,confidence,perChest);
+    const reach=count=>atLeast(need,p,count*perChest);
+    const rows=chestPool.map(({id,p})=>({id,p,mean:rolls*p,hit:atLeast(1,p,rolls)}));
+    return {p,rolls,rows,mean:p*rolls,hit:reach(chests),required:hi,previous:reach(hi-1),
+      achieved:reach(hi),missing:Math.max(0,hi-chests),distinct:rows.reduce((sum,r)=>sum+r.hit,0)};
+  }
+  return {requiredChests,chestPool,chestPlan,skinBonus,pets,sizes,denominator,estimate,atLeast};
 })();
 if(typeof module!=='undefined')module.exports=Rolls;
 
@@ -134,7 +157,7 @@ function cardPicker(controls,id,sizes){
     Rune:['Ash','Brine','Chasm','Drift','Echo','Flora','Ghost'],
     Spell:['Runic Surge','Rainbow Rift','Manaflow','Radiancy','Prismism','Veinboyant','Diggy Diggy Hole',
       'Blue Giant','Draconic Hoard','Rainbow Road','Party Fever',"Bomb's Blessing",'Bug Magnet'],
-    Bomb:['Basic','Chain','Plenty','Exp','MEGABOMB','Infinity','Transmuter','Gem','Cherry','Battery','D20','Founders','Veinmorpher'],
+    Bomb:Models.bombNames,
     Arch:Dig.cardNames,Pet:Rolls.pets,Ore:Progression.materials,Bar:Progression.materials,Fish:Tackle.species,
     Drone:Models.suits,Vein:Telescope.veins,Star:Milestones.stars.map(r=>r.name),'Legendary fish':Cards.legendary.map(r=>r[0])};
   for(const [key,count] of Object.entries(sizes)){

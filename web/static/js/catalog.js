@@ -392,6 +392,104 @@ const Catalog=(()=>{
     if([22,23,24,25].includes(index)&&Number.isSafeInteger(zeus)&&zeus>=0)return base+zeus;
     return base;
   }
-  return {relicCap,goals,skills,challenges,workshop,relics,idols,skillPlan,workshopPlan,challengePlan};
+  // get_relic_struct constructors 84–114. Minimum Obelisk and total
+  // copies owned in this rarity, indexed by export buff index.
+  const relicGates={
+    16:[0,100],17:[0,500],18:[10,500],19:[18,1500],20:[0,100],21:[0,500],
+    22:[19,150],23:[23,300],24:[16,75],25:[23,125],29:[50,250],
+    26:[23,3],27:[25,6],28:[37,10],30:[64,30]
+  };
+  const rarityNames=['Common','Rare','Epic','Legendary','Mythic','Divine'];
+  // Propagate paths on which the target has not appeared yet. Only rivals
+  // capable of reaching their cap before the final draw need a counter.
+  function exactSpecialHit(candidates,targets,count,rivals){
+    if(count>200)return null;
+    let stride=1;
+    const counters=rivals.map(r=>{
+      const room=r.cap-r.owned;
+      const counter={start:r.missing,room,stride};
+      stride*=room+1;
+      return counter;
+    });
+    let paths=new Map([[0,1]]),hit=0,work=0;
+    for(let draw=0;draw<count;draw++){
+      work+=paths.size;
+      if(work>15000)return null;
+      const active=counters.filter(r=>r.start<=draw);
+      const pool=candidates.filter(r=>r.missing<=draw).length;
+      const hits=targets.filter(r=>r.missing<=draw).length;
+      const stable=pool-active.length-hits;
+      const next=new Map();
+      for(const [key,probability] of paths){
+        const open=active.filter(r=>Math.floor(key/r.stride)%(r.room+1)<r.room);
+        const each=probability/(stable+open.length+hits);
+        hit+=each*hits;
+        if(stable)next.set(key,(next.get(key)??0)+stable*each);
+        for(const r of open){
+          const state=key+r.stride;
+          next.set(state,(next.get(state)??0)+each);
+        }
+      }
+      paths=next;
+    }
+    return Math.min(1,hit);
+  }
+  // The draw which completes a gate cannot award its newly unlocked relic.
+  // Keep rivals eligible after hypothetical caps for a conservative estimate.
+  // Group identical pools so runtime does not depend on the batch size.
+  function dedicatedHit(rows,target,count,obelisk){
+    const candidates=rows.filter(r=>!r.capped&&r.ob<=obelisk&&r.missing<count);
+    // A null target asks for any previously unseen relic in this rarity.
+    const targets=candidates.filter(r=>target===null?!r.owned:r===target);
+    if(!targets.length)return {chance:0,lower:false};
+    const first=Math.min(...targets.map(r=>r.missing));
+    const starts=[...new Set([first,...candidates.map(r=>r.missing).filter(k=>k>first),count])].sort((a,b)=>a-b);
+    let logMiss=0;
+    for(let i=0;i<starts.length-1;i++){
+      const size=candidates.filter(r=>r.missing<=starts[i]).length;
+      const hits=targets.filter(r=>r.missing<=starts[i]).length;
+      logMiss+=(starts[i+1]-starts[i])*Math.log1p(-hits/size);
+    }
+    const rivals=candidates.filter(r=>!targets.includes(r)&&r.cap>0&&r.missing+r.cap-r.owned<count);
+    if(!rivals.length||logMiss===-Infinity)return {chance:-Math.expm1(logMiss),lower:false};
+    const exact=exactSpecialHit(candidates,targets,count,rivals);
+    return {chance:exact??-Math.expm1(logMiss),lower:exact===null};
+  }
+  function relicDrops(s,completed,skins,chests,cthulhu,mythic=0,divine=0){
+    const challenge=s.challenge_upgrades_array?.[35],levels=s.relics_array;
+    if(![completed,skins,chests,cthulhu,mythic,divine,chests+mythic+divine,s.obelisk_level,challenge].every(x=>Number.isSafeInteger(x)&&x>=0)||
+       !relics.every(([id])=>Number.isSafeInteger(levels?.[id])&&levels[id]>=0)||
+       (completed>=50&&!(Number.isSafeInteger(s.idols_array?.[16])&&s.idols_array[16]>=0)))return null;
+    const divineExtra=cthulhu+(challenge>=1?2:0);
+    // Normal roll in 1..100000. Only the Mythic / Legendary boundary moves.
+    const extra=10*Math.min(7,skins);
+    const weights=[47996,30000,14000,7000-extra,1000+extra,4];
+    const tiers=rarityNames.map((name,tier)=>{
+      const entries=relics.filter(row=>row[4]===tier);
+      const total=entries.reduce((sum,[id])=>sum+levels[id],0);
+      const p=weights[tier]/100000;
+      const rows=entries.map(([id,label,unit,base])=>{
+        const cap=tier===5&&base?base+divineExtra:relicCap(s,id,base,completed);
+        const [ob,required]=relicGates[id]??[0,0];
+        const missing=Math.max(0,required-total),owned=levels[id];
+        const capped=cap>0&&owned>=cap;
+        const eligible=!capped&&s.obelisk_level>=ob&&!missing;
+        return {id,label,unit,owned,cap,ob,required,missing,capped,eligible};
+      });
+      const pool=rows.filter(row=>row.eligible).length;
+      const unseen=rows.filter(row=>row.eligible&&!row.owned).length;
+      const dedicated=tier===4?mythic:tier===5?divine:0;
+      for(const row of rows){
+        row.remaining=Math.max(0,row.missing-dedicated);
+        row.specialHit=dedicatedHit(rows,row,dedicated,s.obelisk_level);
+      }
+      return {name,total,p,pool,rows,perItem:pool?p/pool:0,newChance:pool?p*unseen/pool:0,
+        discovery:dedicatedHit(rows,null,dedicated,s.obelisk_level),
+        dedicated,expected:p*chests,combined:p*chests+dedicated,
+        atLeastOne:dedicated?1:-Math.expm1(chests*Math.log1p(-p))};
+    });
+    return {tiers,divineExtra,newChance:tiers.reduce((sum,row)=>sum+row.newChance,0)};
+  }
+  return {relicDrops,relicCap,goals,skills,challenges,workshop,relics,idols,skillPlan,workshopPlan,challengePlan};
 })();
 if(typeof module!=='undefined')module.exports=Catalog;

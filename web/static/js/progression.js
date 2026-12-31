@@ -186,6 +186,10 @@ const Progression=(()=>{
         return {name:categories[i],value:s.infernal_card_multi*value,gain:(local+global)/value};
       });
   }
+  function skinTotal(event,miner,pack){
+    if(event.length!==12||miner.length!==13||![...event,...miner,pack].every(v=>Number.isSafeInteger(v)&&v>=0))return null;
+    return event.filter(v=>v>0).length+miner.reduce((sum,v)=>sum+v,0)+Number(pack>=1);
+  }
   function readProgress(rows){
     const data=new Map(rows.map(([section,key,v])=>[section+'.'+key,v]));
     const number=(section,key)=>{
@@ -221,7 +225,7 @@ const Progression=(()=>{
       coins:['','Extreme','Divine'].map(suffix=>optional('single_vars','challengeCoins'+suffix)),
       orionCard:optional('cards','cardsStar_13'),challenge:optional('single_vars','challengeID'),
       arch:{level:optional('arch','arch_lvl'),xp:optional('arch','arch_xp_gained'),
-        stage:optional('arch','arch_current_stage'),highest:optional('arch','arch_highest_stage_ever'),
+        started:optional('arch','arch_is_started'),stage:optional('arch','arch_current_stage'),highest:optional('arch','arch_highest_stage_ever'),
         ascension:optional('arch','arch_ascension_lvl'),points:series('arch','arch_stat_point_allocation_',7),
         upgrades:series('arch','lvl_arch_upg_',51),fragments:series('arch','fragment_',6)},
       fishingStarted:optional('fish','fish_is_started'),
@@ -229,6 +233,13 @@ const Progression=(()=>{
         .map(([section,key])=>number(section,key)),
       blackHole:{level:optional('stars','lvlBlackHole'),indices:series('stars','BH_RES_INDEX_',3),
         variance:series('stars','BH_VARIANCE_',3)},
+      skinCount:skinTotal(series('event','eventSuit_',12),series('skins','is_new_skin_unlocked_',13),
+        optional('valuepacks','valuePack_10')),
+      bombUnlocks:[optional('gem_unlocks','gemUnlock_1'),optional('gem_unlocks','gemUnlock_2'),optional('single_vars','isFounder')],
+      founderFrames:optional('single_vars','founder_counter'),
+      cherryPool:optional('single_vars','bombCherryCount'),
+      bombCharges:series('bomb_stuff','bombCharges_',13),
+      petXP:series('pets','pets_quest_exp_',16),petRanks:series('pets','pets_quest_lvl_',16),
       unlockedFloor:optional('single_vars','screensUnlocked'),questCount:optional('single_vars','quests_complete_w4'),
       questDone:optional('single_vars','is_current_w4_quest_complete'),
       goldenGifts:optional('single_vars','golden_gifts'),
@@ -284,6 +295,6 @@ const Progression=(()=>{
       upgrades:artifactCost(levels)-10,
       crafts:Array.from({length:6},(_,i)=>number('arch','idol_crafts_of_this_rarity_'+i))};
   }
-  return {oreCost,upgradeCost,materials,upgradeList,categories,cardCaps,gate,infernal,xpThreshold,prestige,gemShop,relicRequirement,artifactCost,idolCost,readProgress};
+  return {skinTotal,oreCost,upgradeCost,materials,upgradeList,categories,cardCaps,gate,infernal,xpThreshold,prestige,gemShop,relicRequirement,artifactCost,idolCost,readProgress};
 })();
 if(typeof module!=='undefined')module.exports=Progression;

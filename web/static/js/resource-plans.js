@@ -14,6 +14,20 @@ const Resources=(()=>{
     const perScreen=-Math.expm1(ores*Math.log1p(-chance));
     return {unlocked,doubled,chance,perScreen,mean:chance*ores};
   }
+  // funVeinGetVein applies partial rounding after all multipliers.
+  function veinYield(s,base,card){
+    const chance=key=>Math.max(0,Math.min(1,Math.floor(s[key+'_vein_chance']*10)/1000));
+    const golden=chance('golden'),rainbow=golden*chance('rainbow'),gleaming=chance('gleaming');
+    const roll=x=>Math.floor(x)+Math.floor((x%1)*10000)/10000;
+    let mean=0;
+    for(const [p,m] of [[1-golden,1],[golden-rainbow,s.golden_vein_multi],
+        [rainbow,s.golden_vein_multi*s.rainbow_vein_multi]]){
+      const amount=base*card*m;
+      mean+=p*((1-gleaming)*roll(amount*s.vein_income_multi)+
+        gleaming*roll(amount*s.gleaming_vein_multi*s.vein_income_multi));
+    }
+    return {mean,golden,rainbow,gleaming};
+  }
   function gild(key,i){
     let gems,pp;
     switch(key){
@@ -119,6 +133,6 @@ const Resources=(()=>{
     const d=Math.floor(150000/bonus);
     return {ready,percent,m,d,p:ready===4?m/d:0};
   }
-  return {tributes,legend,upgrades,upgrade,zone,vein,gild,price,generator,tributeCosts};
+  return {veinYield,tributes,legend,upgrades,upgrade,zone,vein,gild,price,generator,tributeCosts};
 })();
 if(typeof module!=='undefined')module.exports=Resources;

@@ -28,26 +28,38 @@ function selectPage(){
   }
   $('progress-tools').hidden=!importPages.has(active);
   $('jump').value=active;
-  $('scenario').hidden=Object.hasOwn(worldPages,active)||Object.hasOwn(obeliskPages,active)||Object.hasOwn(arcanaPages,active)||Object.hasOwn(catalogPages,active)||Object.hasOwn(progressPages,active)||['arch','event','transmute','collection','stickers','gifts','golden','economy','impact','pets','cardbook','rolls','gild','tributes','coalshop','digskills','digshop','blocks'].includes(active);
-  $('speed').parentElement.hidden=['offline','mining','veins','sky','targets'].includes(active);
+  for(const [title,ids] of Object.entries(groups)){
+    const selected=ids.includes(active);
+    const category=$('category-'+ids[0]);
+    category.setAttribute('aria-pressed',selected);
+    if(selected)category.dataset.last=active;
+    $('group-'+ids[0]).hidden=!selected;
+  }
+  $('scenario').hidden=Object.hasOwn(worldPages,active)||Object.hasOwn(obeliskPages,active)||Object.hasOwn(arcanaPages,active)||Object.hasOwn(catalogPages,active)||Object.hasOwn(progressPages,active)||['chests','arch','event','transmute','collection','stickers','gifts','golden','economy','frogs','report','impact','pets','petquests','cardbook','rolls','gild','tributes','coalshop','digskills','digshop','blocks'].includes(active);
+  $('speed').parentElement.hidden=['offline','mining','veins','sky','targets','vip'].includes(active);
   render();
 }
 const groups={
-  'Farming':['rewards','rates','smithing','transmute','mining','veins','economy','supplies','offline'],
+  'Farming':['rewards','rates','recharge','smithing','transmute','mining','veins','economy','frogs','supplies','items','offline'],
   'Upgrades':['regular','gemshop','workshop','contracts','skills','coalshop','prestige','impact'],
-  'Collection':['collection','stickers','gifts','golden','cardbook','rolls','gild','statues','relicplan','relicbook','idolbook','infernal'],
-  'Activities':['combat',...Object.keys(worldPages),...Object.keys(obeliskPages),'docks','tributes','tackle','power','generator','grades','sky','pets'],
+  'Collection':['collection','chests','stickers','gifts','golden','cardbook','rolls','gild','statues','relicplan','relicbook','idolbook','infernal'],
+  'Activities':['combat',...Object.keys(worldPages),...Object.keys(obeliskPages),'docks','tributes','tackle','power','generator','grades','sky','pets','petquests'],
   'Arcanist':Object.keys(arcanaPages),
   'Archaeology':['arch','digskills','digshop','blocks'],
-  'Planning':['challenges','telescope','starlevels','fishboard','targets','event']
+  'Planning':['report','vip','challenges','telescope','starlevels','fishboard','targets','event']
 };
 const assigned=new Set(Object.values(groups).flat());
 const other=Object.keys(pages).filter(id=>!assigned.has(id));
 if(other.length)groups.Other=other;
 for(const [title,ids] of Object.entries(groups)){
+  const category=add($('categories'),'button',title);
+  category.id='category-'+ids[0];
+  category.onclick=()=>location.hash=category.dataset.last??ids[0];
   const group=add($('tabs'),'div','','calculator-group');
-  const label=add(group,'span',title);
-  label.id='group-'+ids[0];group.setAttribute('role','group');group.setAttribute('aria-labelledby',label.id);
+  group.id='group-'+ids[0];
+  group.setAttribute('role','group');
+  group.setAttribute('aria-labelledby',category.id);
+  category.setAttribute('aria-controls',group.id);
   const options=add($('jump'),'optgroup');options.label=title;
   for(const id of ids){
     const btn=add(group,'button',pages[id]);btn.dataset.id=id;btn.onclick=()=>location.hash=id;
@@ -168,10 +180,14 @@ function render(){
   }
   if(active==='rates'){
     const el=clear('bombs');
-    for(const [name,time] of Object.entries({Basic:30,Chain:60,Plenty:110,Exp:120,MEGABOMB:120,Infinity:160,Transmuter:250,Gem:315,Cherry:330,Battery:345,D20:400,Founder:540,Veinmorpher:570})){
+    for(const [name,time] of Object.entries(Models.bombSeconds)){
       const sec=time/s.bomb_recharge_speed/s.game_speed_multi;
       const tr=add(el,'tr');
       for(const value of [name,fmt(sec)+'s',fmt(3600/sec),fmt(Math.min(s.bomb_capacity,Math.floor(h*3600/sec))),duration(sec*s.bomb_capacity)])add(tr,'td',value);
+    }
+    if(!$('recharge-link')){
+      const link=add(el.closest('article'),'a','Include current charges and boost expiry');
+      link.href='#recharge';link.id='recharge-link';
     }
     const fish=clear('fishing'),stars=val('floors')*h*Math.min(1,s.star_spawn_rate/50);
     metric(fish,'Base fishing ticks',fmt(h*3600*s.game_speed_multi*60/s.fishing_tick_speed));
@@ -220,6 +236,7 @@ async function load(){
     const combatLevel=progressFields('combat')[3];
     if(!Object.keys(stats).length||combatLevel.valueAsNumber===stats.obelisk_level)
       combatLevel.value=data.stats.obelisk_level??0;
+    resetRankProgress(stats.pet_quest_array,data.stats.pet_quest_array);
     stats=data.stats;setTributeFields('changed');populateTargets(data);loadProgressDefaults(stats);
     $('keeper').checked=!!stats.skill_tree_nodes_array?.[15];$('asof').textContent=data.version+' · Exported '+new Date(data.exported*1000).toLocaleString()+' · Scenarios stay in this tab';
     reset();
@@ -230,5 +247,11 @@ document.querySelector('main').addEventListener('input',render);
 window.addEventListener('hashchange',()=>{
   selectPage();
   if(matchMedia('(max-width: 850px)').matches)$('jump').scrollIntoView({block:'start'});
+});
+window.addEventListener('storage',e=>{
+  if(measuredExport&&(e.key===null||e.key==='iom.stats.reference.v1')){
+    populateTargets(measuredExport);
+    if(['impact','report'].includes(active))render();
+  }
 });
 connectProgress();selectPage();load();

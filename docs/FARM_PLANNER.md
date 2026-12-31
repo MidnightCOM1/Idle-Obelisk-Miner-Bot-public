@@ -5,6 +5,40 @@ a new in-game export. Edits are local scenarios. No calculator sends game
 inputs. The game version is shown above the calculators. The implementation
 uses local JavaScript, the in-game stats export, and optional manual inputs.
 
+## Founder Lounge
+
+Under **Planning**, enter the points displayed in the Lounge for an eligible
+Founder account. Tier 0 means the first threshold has not been reached.
+The Android 2.2.66 tier lookup (0x21e9d14, 0x21ea544) ends at VIP 13.
+The comparison shows the Lounge contribution alone. The button copies
+the current tier and Founder flag into the local Bomb banks scenario.
+
+Supply drops use real minutes. At VIP 1 the interval is 60 minutes and
+each further tier removes two minutes. The controller (0x26c2ea8)
+rolls double and triple independently. For each of the four possible
+batch sizes, weight the probability of no Golden drop by the batch
+probability before combining cycles. The forecast assumes active play,
+a fixed tier and prompt collection. The optional Experimental import
+reads elapsed frames from founder_counter and divides by 3600 for minutes.
+Points always remain manual. The target tier forecast holds elapsed time,
+unlocks and session length fixed. Parentheses show changes from the current
+tier. Below tier 1, the comparison only previews the target.
+
+The collection handler (objSupplyDrop Alarm 0, 0x104e650) checks rare
+rewards before setting the Golden multiplier to five. World scales the
+regular rewards except Archaeology. Apply the Cherry minimum and fishing
+rounding separately to each drop type. Enter the highest dig stage and
+check fishing status and star auto-catch before Lootbug bonuses. Fishing
+defaults to an estimate from Obelisk level and rod power. The optional
+import reads the actual fishing and Archaeology flags and highest stage.
+
+The extra gem roll uses (50 + 10 × Obelisk) with a further factor of three
+from Obelisk 70. Extra relic chests use (10 + 3 × Obelisk). Both use
+world factors 1, 2, 4, 25 and 100. The Divine bundle requires successive
+1/99, 1/100 and 1/7 checks. Session odds average the probability of
+missing every drop over the four batch sizes before combining cycles.
+The estimates describe gross rewards before inventory limits.
+
 ## Sticker packs and gifts
 
 - The Android build uses get_eligible_stickers (0x1f7b928) and
@@ -137,6 +171,18 @@ compute expected outcomes. They do not predict the next random draw.
 
 ### Rewards and supplies
 
+- **Item timers** reads 21 active-duration entries from `item_uptime_array`.
+  `funSetItemInfo` (0x1fe4b84–0x1ff0b80) sets base seconds.
+  `funUseItem` rounds the duration after applying the multiplier at
+  0x1ff6da0. The forecast assumes individual uses. Inventory Step
+  (0x264f210–0x264f558) consumes the item tick rate, with item 13
+  (Blue Cow) ticking only on even seconds played. This is modeled as
+  half speed. The separate tick rate is absent from the export, so the
+  planner defaults to game speed and accepts a manual override.
+  Remaining time starts at export. Enter inventory manually or enable
+  the experimental progress import and request a read. No game inputs
+  are sent. Instant-use items are omitted.
+
 - `objMenu7_Mouse_53` (0xf16010) separates pack claims, loot rolls, Stonks
   and refresh. Base Stonks amounts are 200, 20 and 10 (0xf21dc4, 0xf21e50,
   0xf21edc), followed by partial rounding. Super and Ultra are nested.
@@ -159,6 +205,17 @@ compute expected outcomes. They do not predict the next random draw.
   75, 35 and 1, then picks a candidate in the group. The estimate assumes
   the full eligible pool. `funSetItemInfo` (0x1fe4354) defines durations.
   The instant Charge Magnet has no coverage forecast. Skill Bits are excluded.
+- **Collection → Item chests** uses the candidate list assembled by
+  objMenu5 Create (0xeaf758) from the item eligibility flags (0x1ff11b4).
+  Within each of the first four groups the weight is split equally across
+  three items. Blue Cow has the last group to itself. For additional copies
+  the calculator uses a binomial tail over independent rolls. It searches
+  whole chest counts for the first budget that reaches the requested odds.
+  The UI supports targets from 1 to 10,000 copies. The expected number
+  of distinct types sums the per-item probabilities of one or more hits.
+  The timer shortcut copies only the shortage. The optional Experimental
+  import reads the stored count from chests.chests. These are projections,
+  and the calculator does not open any chests.
 
 ### World monuments and quests
 
@@ -224,7 +281,55 @@ compute expected outcomes. They do not predict the next random draw.
   apply separate 2, 3, 5, 10, 20 and 100 rolls. Enter the selected material's
   card factor. `funCraftAll` (0x28cebcc) uses continuous average factors and
   floors the total. Inventory limits and individual production rounding
-  can change actual results. Bomb banks assume no firing and constant boosts.
+  can change actual results. The Production table assumes empty banks, no firing and constant boosts.
+- **Bomb banks** integrates natural recharge over the current timers.
+  Android v2.2.66 `funSetBombs` sets 13 base times (0x1b66658–0x1b6c4dc).
+  `funUpdateBank` (0x1e492a8–0x1e4949c) already applies Chaos Totem
+  (item 9, ×2 or ×2.3 with the skin bonus) and Lootbug recharge
+  (effect 2, ×10). Remove each factor on expiry, keeping partial progress
+  across intervals. Other rates stay fixed. Item tick speed defaults to
+  game speed. Set the skin bonus and special capacity manually. The model
+  assumes unlocked bombs, no firing, zero starting cooldown progress and
+  no bonus charges. Optional progress import uses `bomb_stuff.bombCharges_0`
+  through `bombCharges_12`. An over-cap balance stays intact.
+- The separate **Fire All** forecast in Bomb banks previews the phone
+  sequence Gem → Cherry → Battery → D20. Read rotation interval checks
+  the saved workflow definition with a GET and copies only a matching
+  fixed interval. It never schedules a run. First run defaults to zero.
+  The simulation includes a run exactly at the chosen horizon. Each
+  nonempty bank is cleared. Android `fireAllBombs` (0x1b7f19c–0x1b7f3a0)
+  averages fractional uses as stock / (1 − free chance). Cherry generates
+  one plus twice the triple probability per effective use in expectation
+  (0x1b80700, 0x1b80ea0–0x1b80f30, 0x1b81334–0x1b81428).
+  The next successful non-Cherry action spends the shared pool
+  (0x1b82614–0x1b826f0). Enter it manually or use the optional import
+  of `single_vars.bombCherryCount`. Both forecasts ignore action delays.
+- **With refills** compares the natural baseline with a mean projection.
+  `fireAllBombs` gives Battery 0.001 expected increases per effective use
+  (0x1b7f6dc) and distributes twice the uses (0x1b820c0). Each increase
+  adds one before capacity multiplication and rounding (0x1e56d34,
+  0x1e57308). The projection rounds cumulative expected increases and
+  holds manual caps fixed. D20 averages one payout per 20 effective uses
+  (0x1b80c2c), worth 20 plus Workshop index 11 (0x1e20828–0x1e20890).
+  `funBombAddRandomChargesMultiple` (0x1b7bda0) excludes the source.
+  Missing MEGABOMB and Transmuter weight goes to Basic, Chain, Plenty,
+  Exp and Infinity. Founders has weight 0.3 with Veinmorpher unlocked
+  and Blue Cow above 604800 times game speed. Set the three unlock
+  flags manually or use the experimental import. Gross shares precede
+  limits. Mean shares feed the four rotation banks in order, so small
+  or nearly full banks can diverge from actual randomized rounding.
+- **Gem Bomb** requires skill index 16 (0x1b6aab4). In Android v2.2.66,
+  `funUpdateBank` (0x1e58110–0x1e5861c) starts at 3%. Add 0.1 percentage
+  points per Whale quest rank plus one starting increment with skin B,
+  one point for at least 19 miner skins and 0.5/0.75 points for
+  Founder VIP tier 12/13. Nature contributes 0.04 or 0.05 points per
+  owned World 4 statue. Multiply the sum by 1.25 at legendary tribute
+  index 6 level 3. Fire All applies fractional rounding to the batch
+  (0x1b80f78–0x1b81084) and credits Whale quest XP (0x1b82568).
+  The estimate holds quest ranks fixed. Enter VIP manually. Skin count
+  also accepts the experimental import using `funGetNumOfSkinsOwned`
+  (0x1ecf938), counting positive event suits, new skin levels and one
+  bonus for Value Pack index 10. Missing fields leave manual values intact.
 - `funContractGetReward` (0x1bdea0c) applies four separate point rolls.
   Expected contract counts include overshoot. For each positive remaining
   balance, add one contract to the probability-weighted mean of the counts
@@ -426,8 +531,33 @@ compute expected outcomes. They do not predict the next random draw.
   The displayed contribution multiplies copies by the listed unit bonus.
   `funSetupIdols` (0x1fb96ac) supplies 37 idol entries. After 50 completed challenges, Zeus raises the caps at
   relic indices 22–25 (`funUpdateBank` and the four relic update methods).
-  Divine limits are base values. These pages describe the export
-  without applying collection bonuses to total stats a second time.
+  The four capped Divine relics use five plus Cthulhu's card effect
+  and two more if challenge upgrade 35 is owned (0x1e34150–0x1e342f0).
+  For Infernal Cthulhu, check collection counts under Infernal cards.
+  These pages show contributions already included in exported totals.
+- **Collection → Relic effects** uses the ordinary draw at 0x1a29174.
+  On a 1–100,000 roll the upper thresholds from Divine down to Common
+  are 4, 1,004 + 10 × min(skins, 7), 8,004, 22,004, 52,004 and 100,000.
+  The skin bonus transfers probability from Legendary to Mythic.
+  The game selects a uniform index in the current rarity pool.
+  The pool filter (update_relic_droptable, 0x1a1a0f4) checks Obelisk,
+  same-rarity ownership and individual caps. Capped relics contribute
+  to ownership. The six rarity panels show the next ordinary roll.
+- Mythic and Divine chests call roll_for_rarity (0x1a2de2c) in the
+  single and batch handlers (0xec0f5c, 0xec11b0, 0xebd878, 0xebdab4).
+  Count each as one guaranteed copy of its rarity. The combined forecast
+  excludes other preset rewards. The budget gives the minimum ordinary
+  chests for a copy gate after accounting for the special chests.
+  Obelisk requirements still apply. The Experimental import fills all
+  three chest counts, completed challenges and miner skins.
+- Dedicated batches assume special chests are opened first. A relic
+  enters the pool on the draw after its copy gate is met. For each
+  target, track paths with no hit so far, merging identical counts of
+  rivals that can cap. For discovery, treat all initially unseen relics
+  as one target group. This avoids counting overlapping events twice.
+  If a rival can cap and the calculation exceeds 200 draws or 15,000
+  visited states per target, use a labeled lower bound. Keeping rivals
+  in the pool after their caps can only reduce the target probability.
 
 ### Statues and activity budgets
 
@@ -436,8 +566,26 @@ compute expected outcomes. They do not predict the next random draw.
   the number built and the number at least gilded. Previewing a tier
   recalculates those counts for all nine statues. Miner skins are manual.
   `get_statue_effect_w4` (0x21e1d54) checks levels above zero and one.
-  Set 3 uses its gilded effects for any higher tier. The preview does not
-  predict which statue will be awarded or when a tier unlocks.
+  Set 3 ends at gilded. World 4 quest links include the regular builds
+  required before any gilding begins.
+- `get_statue_struct` (0x201fa90) supplies 72 prices in eight tiers.
+  World 1 regular and gilded builds use the zero-based purchase number
+  k from 0 through 17. Veins cost floor(500 x 1.3^k), bars cost
+  floor(10,000,000 x 1.45^k) and gems cost 300 + 100k. Remaining
+  tiers use explicit price tables. `getCurrencyAmount` (0x1dd8a30)
+  maps the resource slots to stars, bars, veins and gems.
+  Construction normally requires victory 19. The legacy flag bypasses
+  this menu requirement. World 1 platinum needs victory 35, later sets
+  need their respective monuments and World 4 gilding needs victory 70.
+- The active selection routine (0x201c4fc) chooses among the lowest
+  tiers in one set. The model approximates the seeded integer roll as
+  uniform. For n eligible statues, the target's position is uniform
+  from 1 to n. A higher target waits for all earlier tiers to finish.
+  Mean gem cost weights each payment by the probability of reaching
+  that step. The stock budget instead covers the requested number of
+  builds in order. It stops at the set cap and shows the first unmet
+  requirement. Inventory and the legacy flag can be entered manually
+  or loaded with the optional progress import.
 - `funContractsCreateEvent` (0x1f3aa90) defines 34 upgrades. The damage
   rows use price tables through level six and linear pricing afterwards.
   Other rows use exponential growth. The exported cost factor multiplies
@@ -473,6 +621,28 @@ compute expected outcomes. They do not predict the next random draw.
   available from the optional progress import. The export does not identify
   the active floor rotation.
 
+### Progress report
+
+The Stats viewer reference and the latest in-game export provide the real
+elapsed time, including idle periods. Planning → Progress report shows
+changes in counters, upgrade levels and named collection entries. Arrays
+must have matching lengths and nonnegative integer values. Negative changes
+remain visible but suppress the affected rate forecast. Collection rates
+are net changes and ignore future caps. Use exports from the same player.
+The link to Lootfrogs fills catches per real hour only on request.
+
+### Lootfrogs
+
+Under Farming, choose Lootfrogs and enter actual catches and your measured
+catches per real hour. Android v2.2.66 `objFrog_Create_0` builds 14 rows
+(0x2893350–0x2893fc8), sums 978 weight units and draws from zero through
+the sum minus one (0x2894274–0x2894548). Add weights for alternative
+stack sizes. Base ranges exclude the separate gem multiplier and later
+modifiers. For independent catches with probability p, the first-hit
+threshold for confidence c is ceil(log(1−c)/log(1−p)). Massive requires
+the Big roll. Golden catches advance Butterfly with skin B (0x289b9d4).
+Catches differ from spawn events in Contracts & chests.
+
 ### Progress and planning
 
 - `funPetGetPrice`, `funPetGetTotalLevelReq` and `funPetGetLevelUpChance`
@@ -480,6 +650,16 @@ compute expected outcomes. They do not predict the next random draw.
   gates and action denominators. Enter the cap. The skin A bonus includes
   15%, active Leto and upgrade index 69 (0x1e50654). The probability
   model assumes repeated eligible actions at the current level.
+- Pet quests use 16 base XP values, growth factors and reward pairs from
+  0x2763f60 and both skin price lists from 0x2b6f070 and 0x2b720d4.
+  At 0x20ad65c, skin B enables XP carryover up to rank 10, or 11 with
+  legendary tribute 10 at level 3. Each reward scales with rank + 1.
+  Floor base XP times growth raised to the current rank, apply the Buns
+  multiplier, then round to the nearest five with a minimum of five.
+  Buns (Misc index 46, 0x1e1fda4) reduces XP by 0/1/2/4 percent or
+  4 percent times the Infernal Misc multiplier, capped at 50 percent.
+  Enter XP within rank and Buns tier manually or use the optional save
+  import. A rank change clears old progress. Time estimates use your XP rate.
 - `funArchGetXpForLevelX` (0x23b3488) uses ceil(10 × 1.2^level).
   `funArchCheckForLevelUp` requests the next level. Each level is rounded
   separately. The skill comparison uses the five base attributes in

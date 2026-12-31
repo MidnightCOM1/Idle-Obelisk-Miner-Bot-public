@@ -30,6 +30,7 @@
 <script defer src="/static/js/card-rolls.js"></script>
 <script defer src="/static/js/cards.js"></script>
 <script defer src="/static/js/gifts.js"></script>
+<script defer src="/static/js/pet-quests.js"></script>
 <script defer src="/static/js/game-labs.js"></script>
 <script defer src="/static/js/planner.js"></script></head>
 <body><header><a href="/">← Dashboard</a><a href="/stats">Stats viewer ↗</a></header>
@@ -38,7 +39,10 @@
 <div id="progress-tools" hidden>
 <button type="button" id="progress-import" hidden>Read progress from Z:</button>
 <span id="progress-status" role="status"></span></div>
-<label class="jump">Jump to calculator <select id="jump"></select></label>
+<div class="calculator-nav">
+<nav id="categories" aria-label="Calculator categories"></nav>
+<label class="jump"><span>Jump to calculator</span><select id="jump" aria-label="Jump to calculator"></select></label>
+</div>
 <nav id="tabs" aria-label="Calculators"></nav>
 <section id="scenario" class="panel">
   <div class="line"><label>Hours <input id="hours" type="number" value="8" min=".25" max="168" step=".25"></label>

@@ -177,6 +177,36 @@ function drawWorldQuests(values,s,{card,n,pct}){
     list.slice(start,start+5).forEach((row,j)=>{
       rows.push([(start+j+1)+'. '+row.quest,progress(row)],['Reward',row.reward]);
     });
-    card('Quests '+(start+1)+' to '+(start+5),start===0?'Prestige checks the highest unlocked floor. Frog quests require a catch during that quest.':'',rows);
+    const block=card('Quests '+(start+1)+' to '+(start+5),start===0?'Prestige checks the highest unlocked floor. Frog quests require a catch during that quest.':'',rows);
+    list.slice(start,start+5).forEach((row,j)=>{
+      if(row.complete||!row.remaining)return;
+      const number=start+j+1;
+      if(row.kind==='petQuest'){
+        petLink(block,14,row.min);
+        add(block,'br');
+      }
+      if(row.kind==='research'){
+        const link=add(block,'a','Quest '+number+' / plan vein research');
+        link.href='#research';
+        link.onclick=()=>{
+          $('research-zone').value=row.min;
+          $('research-double').value=0;
+          $('research-world').value=4;
+        };
+        add(block,'br');
+      }
+      if(row.kind==='statues'||row.kind==='gilded'){
+        const levels=Statues.read(s,2);
+        if(!levels)return;
+        const count=row.remaining+(row.kind==='gilded'?levels.filter(v=>v===0).length:0);
+        const link=add(block,'a','Quest '+number+' / budget '+count+(count===1?' build':' builds'));
+        link.href='#statues';
+        link.onclick=()=>{
+          $('statues-pick').value=18+levels.indexOf(Math.min(...levels));
+          progressFields('statues')[1].value=count;
+        };
+        add(block,'br');
+      }
+    });
   }
 }

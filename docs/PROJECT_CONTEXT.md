@@ -488,11 +488,15 @@ config/live_stats.json. The local /stats viewer compares the latest in-game
 export with a reference export kept in the current browser. Pause stops
 new inputs. The worker defers when the game screen is unavailable.
 
-The local /planner reads the same export. See [Farm planner](FARM_PLANNER.md)
+The local /planner reads the same export. Its category bar shows one group at a time.
+Narrow screens use the grouped calculator selector. Pet quests use exported ranks
+and skins plus manual or optionally imported XP and Buns tier. See [Farm planner](FARM_PLANNER.md)
 for formulas and limits. Obelisk and Black Hole models live in
 `web/static/js/obelisk.js`. World monument budgets and World 4 quests use `worlds.js` and
 `world-view.js`. The latter also draws the research budget from
 `vein-research.js` and links to the yield estimates in `resource-view.js`.
-Their views accept manual scenarios. Optional
+The statue calculator in `statues.js` and `catalog-view.js` estimates
+upgrade odds, prices and stock coverage from the three sets.
+These views accept manual scenarios. Optional
 save progress uses the Experimental progress switch and an explicit import.
 Disabling it restores the manual inputs and removes imported results.
