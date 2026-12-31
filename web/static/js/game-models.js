@@ -647,6 +647,22 @@ const Models = (() => {
     if(gameRound(base*multi,s.obelisk_level)!==s.bomb_capacity)return null;
     return gameRound((base+count)*multi,s.obelisk_level);
   }
+  function rotationForecast(s,h,values){
+    const [skin,tick,cap]=values;
+    const [pool,interval,first,mega,transmuter,founders,skins,vip]=values.slice(-8);
+    if(values.length!==11+bombNames.length||![0,1].includes(skin)||!Number.isSafeInteger(cap)||
+       !values.every(x=>Number.isFinite(x)&&x>=0))return null;
+    const rows=bombNames.map((_,i)=>bombBank(s,i,h,values[3+i],skin,tick,cap));
+    const plus=rotation(s,rows,h,interval,first,pool,{mega,transmuter,founders,tick,fixedCap:cap>0});
+    const refillGem=plus?gemBomb(s,skins,founders,vip,plus.rows[0].hits):null;
+    return {rows,plus,refillGem};
+  }
+  function superStarCatches(s,clears){
+    const events=clears*Math.min(1,s.star_spawn_rate/50)*prob(s.super_star_spawn_multi);
+    const count=events*factor(s.super_star_triple_chance,3)*factor(s.super_star_10x_chance,10);
+    const novagiants=count*starYield(s,'super_star').both;
+    return {events,count,novagiants};
+  }
   function rotation(s,banks,hours,interval,first,cherry,options=null){
     const free=s.bomb_free_chance/100,triple=s.bomb_cherry3x_chance/100;
     if(![free,triple,hours,interval,first].every(Number.isFinite)||free<0||free>=1||triple<0||triple>1||
@@ -719,6 +735,6 @@ const Models = (() => {
     advance(end,false);
     return {runs,rows,cherry,produced,capGain,increases,batteryPool,d20Pool,allocated};
   }
-  return {rockHits,fuelSave,refillStock,refuels,fishingTicks,fleet,descent,founderLoot,founderPlan,founderPoints,gemBomb,refillWeights,batteryCapacity,rotation,phoneInterval,bombBank,bombNames,bombSeconds,itemCoverage,timedItems,progressReport,frogDrops,starYield,transmute,timedBoosts,boostRuntime,elixir,suits,gradeXP,gradePlan,coalCapacity,lootfrogs,requiredDamage,digXP,gameRound,floors,obelisk,suitSeconds,dockPower,dockTicks,rating,petOdds,chestRolls,prob,factor,attempts,chanceOf,timeTo,attack,variants,fish,sticker,fuel,trend};
+  return {rotationForecast,superStarCatches,rockHits,fuelSave,refillStock,refuels,fishingTicks,fleet,descent,founderLoot,founderPlan,founderPoints,gemBomb,refillWeights,batteryCapacity,rotation,phoneInterval,bombBank,bombNames,bombSeconds,itemCoverage,timedItems,progressReport,frogDrops,starYield,transmute,timedBoosts,boostRuntime,elixir,suits,gradeXP,gradePlan,coalCapacity,lootfrogs,requiredDamage,digXP,gameRound,floors,obelisk,suitSeconds,dockPower,dockTicks,rating,petOdds,chestRolls,prob,factor,attempts,chanceOf,timeTo,attack,variants,fish,sticker,fuel,trend};
 })();
 if(typeof module!=='undefined')module.exports=Models;

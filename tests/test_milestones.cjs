@@ -58,3 +58,25 @@ test('telescope costs use named veins, extra currency, overrides and expanded ca
     assert.ok(Object.values(costs).every(v=>v>0&&Number.isFinite(v)));
   }
 });
+test('hand-ins share stock, maximize tokens and round each slot separately',()=>{
+  const offers=[{id:2,amount:54,difficulty:0},{id:3,amount:70,difficulty:1},{id:3,amount:70,difficulty:1}];
+  const result=M.handIns(1.05,1,offers,[0,0,649,418]);
+  assert.equal(result.tokens,43);
+  assert.deepEqual(result.fish.map(r=>r.left),[595,278]);
+  const limited=M.handIns(1.05,1,offers,[0,0,649,100]);
+  assert.equal(limited.tokens,27);
+  assert.deepEqual(limited.slots,[1,2]);
+  assert.equal(limited.fish[1].missing,40);
+});
+test('a pair can beat the highest individual payout and ties conserve fish',()=>{
+  const offers=[{id:24,amount:20,difficulty:2},{id:24,amount:8,difficulty:1},{id:24,amount:10,difficulty:1}];
+  assert.deepEqual(M.handIns(1,2,offers,{24:20}).slots,[2,3]);
+  assert.deepEqual(M.handIns(1,2,offers,{24:10}).slots,[2]);
+  assert.deepEqual(M.handIns(1,2,offers,{24:0}).slots,[]);
+  assert.equal(M.handIns(1,1,offers,{24:20}),null);
+  assert.equal(M.handIns(1,2,offers,{}),null);
+  offers[0].difficulty=4;
+  assert.equal(M.handIns(1,2,offers,{24:20}),null);
+  offers[0].amount=0;
+  assert.equal(M.handIns(1,2,offers,{24:20}).total,30);
+});

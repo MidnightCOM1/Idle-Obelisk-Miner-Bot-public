@@ -9,7 +9,7 @@ const catalogInputs={
     ...Catalog.rarityNames.flatMap(name=>[[name+' paid summons',0],[name+' fragments',0]]),
     ...['Completed challenges','Items used','Generator level','Pinnaclite bar','Orion','Cetus','Neon vein','FrozenAra','Void Drone'].map((name,i)=>[name+(i>=3?' card tier':''),-1,-1])]};
 const catalogNotes={
-  petquests:'Enter current XP and a measured XP rate for your selected pet. Buns is Misc card 47. Use tier 0 if missing, 1 for Regular, 2 for Gilded, 3 for Polychrome or 4 for Infernal.',
+  petquests:'Enter XP within rank. Leave XP / h at zero to use a linked activity estimate where available. Each pet keeps its own manual rate. Buns is Misc card 47. Use tier 0 if missing, 1 for Regular, 2 for Gilded, 3 for Polychrome or 4 for Infernal.',
   research:'Use the two export counters as the starting point. Enter your inventory under Veins and bars in stock. Opening this budget from a monument copies its gem and vein inputs.',
   worldquests:'Use -1 for unknown fields. Card tiers run from 0 (missing) to 4 (Infernal). Wonderland includes Chronite, Hattium, Pishalvite and Teatimium.',
   monuments:'Enter current stock. Obelisk victories and built monuments come from the in-game export.',

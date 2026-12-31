@@ -89,3 +89,32 @@ test('legendary fish rolls check four cards, power rounding and Angler status',(
   s.is_drone_angler_equipped_and_fueled=true;
   assert.equal(R.legend(s,0,1000,100).p,9/125000);
 });
+
+const portalStats={void_portal_chance:30,void_portal_base_multi:1.1,void_portal_multi:12,
+  is_drone_void_equipped_and_fueled:true,all_void_portal_multi:9,
+  golden_void_portal_chance:0,golden_void_portal_multi:2,
+  rainbow_void_portal_chance:50,rainbow_void_portal_multi:3,
+  galactic_void_portal_chance:50,galactic_void_portal_multi:4};
+test('Void fuel only multiplies the portal share and uses the exported state by default',()=>{
+  const r=R.portals(portalStats);
+  assert.ok(Math.abs(r.mean-4.66)<1e-12);
+  assert.equal(r.off,1.03);
+  assert.equal(R.portals({...portalStats,is_drone_void_equipped_and_fueled:false}).mean,r.off);
+  assert.ok(Math.abs(R.portals(portalStats,50).mean-2.845)<1e-12);
+  assert.equal(R.portals({...portalStats,void_portal_chance:0}).mean,1);
+  for(const x of [101,-2,NaN])assert.equal(R.portals(portalStats,x),null);
+  assert.equal(R.portals({...portalStats,is_drone_void_equipped_and_fueled:null}),null);
+});
+test('exclusive portal colors and multiplicative payouts sum across nested tiers',()=>{
+  const r=R.portals({...portalStats,void_portal_chance:50,golden_void_portal_chance:50,
+    void_portal_base_multi:1},0);
+  assert.deepEqual(r.tiers.map(t=>t.only),[.25,.125,.0625,.0625]);
+  assert.equal(r.mean,.5+.25+.125*2+.0625*6+.0625*24);
+  assert.equal(r.branches.reduce((a,b)=>a+b.p,0),1);
+});
+test('vein partial rounding follows each portal and fuel outcome',()=>{
+  const s={...portalStats,void_portal_chance:100,void_portal_base_multi:1,void_portal_multi:2,
+    golden_vein_chance:0,rainbow_vein_chance:0,gleaming_vein_chance:0,vein_income_multi:1};
+  const r=R.veinYield(s,1.00009,1,R.portals(s,50));
+  assert.ok(Math.abs(r.mean-1.50005)<1e-12);
+});

@@ -5,6 +5,25 @@ a new in-game export. Edits are local scenarios. No calculator sends game
 inputs. The game version is shown above the calculators. The implementation
 uses local JavaScript, the in-game stats export, and optional manual inputs.
 
+## Find a calculator
+
+Use **Jump to calculator** to search the grouped list, or pick a category.
+[Compare two exports](PHONE.md#stats-viewer) to measure your own progress.
+Example rates are editable and may differ from your play.
+
+| Category | Start here |
+| --- | --- |
+| Farming | [Rewards and supplies](#rewards-and-supplies), [bomb banks](#combat-and-production), [vein zones](#vein-zones-and-fuel-budgets) |
+| Upgrades | [Prestige, artifacts and gem budgets](#prestige-and-upgrade-costs), [skills and Workshop](#skill-tree-workshop-and-collections) |
+| Collection | [Stickers and gifts](#sticker-packs-and-gifts), [cards](#card-odds-and-effects), [statues](#statues-and-activity-budgets) |
+| Activities | [Worlds](#world-monuments-and-quests), [combat](#combat-and-production), [fishing](#fishing-stars-and-offline), [pet quests](#progress-and-planning) |
+| Arcanist | [Spells, mana, wizard resets and runes](#arcanist) |
+| Archaeology | [Digging and event training](#progress-and-planning) |
+| Planning | [Progress report](#progress-report), [Founder Lounge](#founder-lounge), [notice hand-ins](#crafting-notices-and-stars) |
+
+The [phone guide](PHONE.md) covers the in-game export and [optional imports](#optional-root-data).
+See [formula checks](#formula-checks-for-android-v2266) for the calculation details.
+
 ## Founder Lounge
 
 Under **Planning**, enter the points displayed in the Lounge for an eligible
@@ -150,12 +169,8 @@ also enforces loopback access on the viewer endpoints.
   event coins, wave or training levels.
 
 - **Show progress import in Farm planner** adds an explicit import button
-  to Prestige, Upgrades, Gem shop, Relics & idols, Infernal cards, Workshop,
-  Bar crafting, Contract upgrades, Skill tree, Fishing upgrades, Fishing notices,
-  Constellations, Star upgrades, Challenges, Relic effects, Drones and Drone
-  grades, Card effects, Card odds, Gilding, Fishing, Fish tributes, Vein
-  zones, Fuel & generator, Coal upgrades, Archaeology, Dig attributes,
-  Dig upgrades and Dig blocks. One read supplies inventory,
+  to supported calculators, including Pet quests, Notice hand-ins,
+  Miner skins, Floor progress and Fuel coverage. One read supplies inventory,
   card levels, shards, fuel, XP, challenge state and balances
   to these pages together. The import is held in the
   open tab only. Disabling restores prior inputs and drops inventory data.
@@ -306,8 +321,17 @@ The rate is measured in credited clears per real hour, with boosts included.
   separately from Rainbow floors. Galactic follows Rainbow and Prismatic
   follows Galactic. Multi-rock success triples size. Rainbow ore payout
   requires Golden. Gleaming veins roll independently of Golden and Rainbow.
-  Throughput, zone chance and unit values are user inputs. Portal and vein
-  units are shown separately from gross ore sales.
+  Throughput, zone chance and unit values are user inputs.
+- Void portal rolls (0x20b84d8–0x20b8b0c) nest Golden, Rainbow and
+  Galactic. The portal base is multiplied by the fueled Void factor
+  only while active and fueled, then by the applicable color factors
+  (0x20c1244–0x20c1884). No additional all-portal factor is applied
+  at payout. Both ore and veins use this multiplier. The vein handler
+  receives it as argument two (0x20c2fbc, 0x21cef80) before partial
+  rounding. Mining and Vein zones use -1 for the exported fuel state
+  or a manual percentage of portal contacts. The comparison holds
+  spawn chances and throughput fixed. Upgrade impact compares the
+  average factor over all rocks, including non-portals at 1x.
 - `funNormalCraft` (0x28ccb8c) and the menu craft handler (0x28c4ff8)
   apply separate 2, 3, 5, 10, 20 and 100 rolls. Enter the selected material's
   card factor. `funCraftAll` (0x28cebcc) uses continuous average factors and
@@ -761,6 +785,14 @@ The rate is measured in credited clears per real hour, with boosts included.
   increases above indices 8, 12, 16, 20, 36, 44, 56 and 64. The crafting
   menu floors the result after the exported cost factor. The target budget
   uses the Craft All average and a manual card multiplier.
+- **Planning → Notice hand-ins** compares all eight subsets per tier.
+  Enter the displayed quantities after discounts and one stock per fish.
+  The optional progress import reads both sets of three slots and shared
+  inventory. `complete_selected_notice` (0x24ff7fc) uses the displayed
+  fish and quantity and rounds the token payout up per slot. The plan
+  maximizes tokens, then minimizes fish spent. It ignores item rewards
+  and replacement offers. Include only accessible slots. Tiny chance
+  comes from the export (0x1df5254 rolls ten times that value in 1,000).
 - Fishing notices have 23 permanent upgrades. The mouse handler at 39849280
   checks the previous level even between tiers. Costs are floored per level.
   Legendary tribute 10 at level 2 contributes five levels to non-fixed caps.
@@ -815,7 +847,26 @@ Catches differ from spawn events in Contracts & chests.
   Buns (Misc index 46, 0x1e1fda4) reduces XP by 0/1/2/4 percent or
   4 percent times the Infernal Misc multiplier, capped at 50 percent.
   Enter XP within rank and Buns tier manually or use the optional save
-  import. A rank change clears old progress. Time estimates use your XP rate.
+  import. A rank change clears old progress. Each pet has its own hourly
+  rate. A positive manual rate overrides the activity estimate.
+- Quest pace uses one XP per event with skin B. Penguin needs a Golden
+  Rainbow floor (0x20b73f0). Leprechaun gets a roll per Golden ore on
+  a Galactic floor (0x20c21d4). The shared floor gate applies once per
+  screen when computing the chance of any XP. Duck needs a Rainbow vein
+  in any Void portal (0x20c26e8). Nagini needs Golden ore in a Golden
+  portal at floor 91 or above (0x20c297c). Butterfly uses Golden catches
+  (0x289b9d4). Duck reads the zone and rate in Vein zones. Butterfly uses
+  catches per hour from Lootfrogs. The others use Mining throughput and
+  the exported floor. Replace example rates with real measurements.
+  The 90% threshold is for the first XP, assuming independent screens
+  or catches. Rank times use the mean rate and exclude forced conversions.
+- The session preview for Crab and Whale uses the Bomb banks rotation
+  with refills. Battery capacity increases (0x1b81f30) and Gem Bomb gems
+  (0x1b82568) count toward their respective quests. Starfish counts one
+  XP per caught Novagiant Super Star (0x104acc4). The Stars scenario
+  assumes every eligible spawn is caught. These previews require skin B
+  to earn XP and use the selected scenario hours. They do not extrapolate
+  starting bomb balances into a repeatable hourly rate.
 - `funArchGetXpForLevelX` (0x23b3488) uses ceil(10 × 1.2^level).
   `funArchCheckForLevelUp` requests the next level. Each level is rounded
   separately. The skill comparison uses the five base attributes in

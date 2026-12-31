@@ -1,6 +1,7 @@
 'use strict';
-const progressPages={skins:'Miner skins',meters:'Chest meters',descent:'Floor progress',smithing:'Bar crafting',prestige:'Prestige',artifacts:'Artifacts',regular:'Upgrades',gemshop:'Gem shop',relicplan:'Relics & idols',infernal:'Infernal cards'};
+const progressPages={handins:'Notice hand-ins',skins:'Miner skins',meters:'Chest meters',descent:'Floor progress',smithing:'Bar crafting',prestige:'Prestige',artifacts:'Artifacts',regular:'Upgrades',gemshop:'Gem shop',relicplan:'Relics & idols',infernal:'Infernal cards'};
 const progressInputs={
+  handins:[],
   skins:[['Miner skins owned',0],['Target total (0 = next bonus)',0],['Ordinary relic chests',100]],
   meters:[['Item fills this run',0],['Item meter',0],['Lifetime relic fills',0],['Relic meter',0],
     ['Measured meter gain / hour',0],['Forecast hours',1],['Eligible damage / hit (0 = measured)',0],
@@ -115,7 +116,7 @@ function connectProgress(){
   const button=$('progress-import'),status=$('progress-status');
   let saved=null,controller=null;
   const all=()=>[...importPages].flatMap(progressFields);
-  const picks=[...gemSelects,'fleet-pick','chest-item','petquests-pick','statues-pick','research-zone','research-double','research-world','bh-slot-0','bh-slot-1','bh-slot-2','stickers-pick',...Object.keys(arcanaPages).map(id=>id+'-pick'),'digshop-pick','veins-pick','tributes-pick','coalshop-pick','gild-card','roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
+  const picks=[...noticeSelects,...gemSelects,'fleet-pick','chest-item','petquests-pick','statues-pick','research-zone','research-double','research-world','bh-slot-0','bh-slot-1','bh-slot-2','stickers-pick',...Object.keys(arcanaPages).map(id=>id+'-pick'),'digshop-pick','veins-pick','tributes-pick','coalshop-pick','gild-card','roll-card','roll-stage','challenges-pick','grade-suit','bar-material','starlevels-pick','contracts-pick','skills-pick','fishboard-pick','tackle-pick','telescope-pick','workshop-pick'];
   function fillGrade(){
     const i=Number($('grade-suit').value),inputs=progressFields('grades');
     inputs[4].value=progressInventory?.cardLevels.Drone[i]??0;
@@ -143,7 +144,7 @@ function connectProgress(){
   resetRankProgress=(previous,next)=>{
     if(!previous)return;
     const fields=saved?all():[];
-    progressFields('petquests').slice(6).forEach((input,i)=>{
+    progressFields('petquests').slice(5,5+PetQuests.pets.length).forEach((input,i)=>{
       if(previous[i]===next?.[i])return;
       input.value=0;
       if(saved)saved[fields.indexOf(input)]='0';
@@ -158,6 +159,7 @@ function connectProgress(){
       clear('arch-skills');clear('arch-levels');
     }
     selections=null;saved=null;progressInventory=null;
+    syncNoticeFish();
     setTributeFields(false);
     status.textContent='';
     if(importPages.has(active))render();
@@ -177,7 +179,7 @@ function connectProgress(){
       saved??=all().map(input=>input.value);
       selections??=picks.map(id=>$(id).value);
       for(const id of Object.keys(arcanaPages))fillArcana(id,true);
-      fill('petquests',[null,null,null,v.inventory.cardLevels.Misc[46]??0,v.gems,null,
+      fill('petquests',[null,null,v.inventory.cardLevels.Misc[46]??0,v.gems,null,
         ...v.inventory.petXP.map((xp,i)=>v.inventory.petRanks[i]===stats.pet_quest_array?.[i]?xp??0:0)]);
       importStatueStock(v.inventory);
       importWorlds(v.inventory,fill);
@@ -234,6 +236,7 @@ function connectProgress(){
       }
       fill('contracts',[v.inventory.contracts]);
       fill('fishboard',v.inventory.tokens);
+      importNotices(v.inventory);
       fill('fleet',[null,null,null,null,...v.inventory.fish.map(n=>n??0)]);
       fill('regular',[v.level]);
       fill('idolbook',[arch.ascension,arch.level,v.inventory.arcana.exchange[14],null,v.inventory.arcana.lucky,
@@ -255,6 +258,7 @@ function connectProgress(){
 }
 function drawProgress(id,values,s,{card,n,pct,eta}){
   const P=Progression;
+  if(id==='handins')return drawHandIns(s,card,n);
   if(id==='skins'){
     const [owned,target,chests]=values;
     const plan=Catalog.skinPlan(owned,target,chests);

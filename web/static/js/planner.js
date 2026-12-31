@@ -46,7 +46,7 @@ const groups={
   'Activities':['combat','rockhits',...Object.keys(worldPages),...Object.keys(obeliskPages),'docks','fleet','tributes','tackle','power','refuels','generator','grades','sky','pets','petquests'],
   'Arcanist':Object.keys(arcanaPages),
   'Archaeology':['arch','digskills','digshop','blocks'],
-  'Planning':['report','vip','challenges','telescope','starlevels','fishboard','targets','event']
+  'Planning':['report','vip','challenges','telescope','starlevels','fishboard','handins','targets','event']
 };
 const assigned=new Set(Object.values(groups).flat());
 const other=Object.keys(pages).filter(id=>!assigned.has(id));

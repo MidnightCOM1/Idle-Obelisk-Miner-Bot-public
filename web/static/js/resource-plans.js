@@ -14,17 +14,54 @@ const Resources=(()=>{
     const perScreen=-Math.expm1(ores*Math.log1p(-chance));
     return {unlocked,doubled,chance,perScreen,mean:chance*ores};
   }
+  // funRollRocks nests the three colors. funClickRock applies the
+  // fueled multiplier on top of the portal base before color bonuses.
+  function portals(s,coverage=-1){
+    const active=s.is_drone_void_equipped_and_fueled;
+    const fueled=coverage===-1?([true,false,1,0].includes(active)?Number(active):NaN):coverage/100;
+    const valid=x=>Number.isFinite(x)&&x>=0;
+    if(!valid(fueled)||fueled>1||!valid(s.void_portal_chance))return null;
+    const chance=Math.min(1,s.void_portal_chance/100);
+    const tiers=[];
+    let p=chance,m=s.void_portal_base_multi;
+    if(chance&&(!valid(m)||!valid(s.void_portal_multi)))return null;
+    tiers.push({name:'Standard',p,m:chance?m:0});
+    for(const name of ['golden','rainbow','galactic']){
+      const key=name+'_void_portal_',c=s[key+'chance'];
+      if(p&&!valid(c))return null;
+      p=p?p*Math.min(1,Math.floor(c*10)/1000):0;
+      m=p?m*s[key+'multi']:0;
+      if(p&&!valid(m))return null;
+      tiers.push({name,p,m});
+    }
+    const branches=[{p:1-chance,m:1}];
+    let weighted=0;
+    for(const [i,tier] of tiers.entries()){
+      tier.only=tier.p-(tiers[i+1]?.p??0);
+      if(!tier.only)continue;
+      weighted+=tier.only*tier.m;
+      if(fueled<1)branches.push({p:tier.only*(1-fueled),m:tier.m});
+      if(fueled>0)branches.push({p:tier.only*fueled,m:tier.m*s.void_portal_multi});
+    }
+    const off=1-chance+weighted,on=1-chance+(chance?weighted*s.void_portal_multi:0);
+    if(![on,off].every(valid))return null;
+    return {chance,fueled,tiers,branches,off,on,mean:off*(1-fueled)+on*fueled};
+  }
   // funVeinGetVein applies partial rounding after all multipliers.
-  function veinYield(s,base,card){
+  function veinYield(s,base,card,portal){
     const chance=key=>Math.max(0,Math.min(1,Math.floor(s[key+'_vein_chance']*10)/1000));
-    const golden=chance('golden'),rainbow=golden*chance('rainbow'),gleaming=chance('gleaming');
+    const golden=chance('golden'),rainbow=golden===0?0:golden*chance('rainbow'),gleaming=chance('gleaming');
     const roll=x=>Math.floor(x)+Math.floor((x%1)*10000)/10000;
     let mean=0;
     for(const [p,m] of [[1-golden,1],[golden-rainbow,s.golden_vein_multi],
         [rainbow,s.golden_vein_multi*s.rainbow_vein_multi]]){
-      const amount=base*card*m;
-      mean+=p*((1-gleaming)*roll(amount*s.vein_income_multi)+
-        gleaming*roll(amount*s.gleaming_vein_multi*s.vein_income_multi));
+      if(p===0)continue;
+      for(const branch of portal?.branches??[{p:1,m:1}]){
+        if(branch.p===0)continue;
+        const amount=branch.m*base*card*m;
+        if(gleaming!==1)mean+=p*branch.p*(1-gleaming)*roll(amount*s.vein_income_multi);
+        if(gleaming!==0)mean+=p*branch.p*gleaming*roll(amount*s.gleaming_vein_multi*s.vein_income_multi);
+      }
     }
     return {mean,golden,rainbow,gleaming};
   }
@@ -156,6 +193,6 @@ const Resources=(()=>{
     if(!(p>0&&p<=1&&confidence>0&&confidence<1))return null;
     return p===1?1:Math.ceil(Math.log1p(-confidence)/Math.log1p(-p));
   }
-  return {veinYield,tributes,legend,legendSteps,legendTrials,upgrades,upgrade,zone,vein,gild,price,generator,tributeCosts};
+  return {portals,veinYield,tributes,legend,legendSteps,legendTrials,upgrades,upgrade,zone,vein,gild,price,generator,tributeCosts};
 })();
 if(typeof module!=='undefined')module.exports=Resources;

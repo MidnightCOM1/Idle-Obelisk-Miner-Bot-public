@@ -28,7 +28,7 @@ const fields={...arcanaInputs,...worldInputs,...obeliskInputs,...digInputs,...re
   impact:[['Upgrade increase %',10]],
   rockhits:[['Rock HP',1e20,1],['Pickaxe boost %',0],['Fleet hits / real second',0]],
   combat:[['Target HP',1e20,1],['Base armor',0],['Bomb stock',100],['Obelisks defeated',0],['Pickaxe boost %',0]],
-  mining:[['Screens cleared / h',1000],['Base vein chance %',1],['Base ore / rock',1],['Base sell price',1]],
+  mining:[['Screens cleared / h',1000],['Base vein chance %',1],['Base ore / rock',1],['Base sell price',1],['Void fueled % (-1 = export)',-1,-1]],
   fleet:[['Docks to include (0 = all open)',0],['Drones to reserve',0],['Use fisher (0 or 1)',1],['Levels to buy',1,1],
     ...Tackle.species.map(name=>[name,0])],
   docks:[['Dock power',100],['Fish rating',100,1],['Ticks per cycle',5,1],['Fish goal',1000],['Drones assigned',0],['Fisher assigned (0 or 1)',1]],
@@ -153,6 +153,7 @@ function initLabs(){
       controls.prepend(label);
       add(pane,'p','Assumes uninterrupted fuel use below your grade cap. Check your in-game cap and coal price before budgeting.');
     }
+    if(id==='handins')initHandIns(controls);
     if(id==='gemshop')initGemPlan(controls);
     if(id==='artifacts')initArtifacts(controls);
     if(id==='smithing'){
@@ -311,7 +312,11 @@ function drawLab(id,s,h){
     inputs[7].parentElement.hidden=!fixed;
     values[fixed?4:7]=0;
   }
-  const shared=id==='fleet'?3:id==='items'?1:id==='recharge'?3:values.length;
+  if(id==='petquests'){
+    syncPetFields();
+    progressFields(id).forEach((input,i)=>{if(input.parentElement.hidden)values[i]=0;});
+  }
+  const shared=id==='handins'?0:id==='fleet'?3:id==='items'?1:id==='recharge'?3:values.length;
   if(!values.slice(0,shared).every(Number.isFinite)||!Number.isFinite(h)||!Number.isFinite(s.game_speed_multi)){
     add(out,'p','Enter valid scenario values.');return;
   }
@@ -481,22 +486,30 @@ function drawLab(id,s,h){
     }
   }
   if(id==='mining'){
-    const [rate,chance,ore,price]=values;
+    const [rate,chance,ore,price,coverage]=values;
+    const portal=Resources.portals(s,coverage);
+    if(!portal)return card('Check Void settings','Use -1 for the exported fuel state or 0 to 100 for the share of portal rocks mined while fueled. Check the portal stats in the export.',[]);
     const screens=h*rate,rocks=screens*s.ores_per_screen;
     const veins=rocks*prob(chance*s.vein_spawn_rate_multi);
-    const v=tiers('vein',veins,['golden','rainbow']);
+    tiers('vein',veins,['golden','rainbow']);
     const o=tiers('ore',rocks,['golden','rainbow']);
     const floor=Models.floors(s,screens),f=floor.average;
     card('Floor rolls','Golden rolls separately. Galactic requires Rainbow, and Prismatic requires Galactic.',
       [['Golden',floor.gold],...floor.rows.map(r=>[r.name,r.count]),['Mean multiplier',n(f)+'×']]);
-    const portals=rocks*prob(s.void_portal_chance);
-    const portal=tiers('void_portal',portals,['golden','rainbow','galactic']);
-    const total=rocks*ore*s.ore_income_multi*o*f*factor(s.multi_rock_chance,3);
-    const mining=card('Yield scenario','Assumes independent floor and rock bonuses. Portal and vein yields shown separately, before zone adjustments.',
-      [['Base rocks',rocks],['Triple-size rocks',rocks*prob(s.multi_rock_chance)],['Ore including floor tiers',total],['Gross sale value',total*price*s.ore_sell_price_multi],['Gleaming veins',veins*prob(s.gleaming_vein_chance)],['Vein units',veins*v*s.vein_income_multi*factor(s.gleaming_vein_chance,s.gleaming_vein_multi)],['Portal units',portals*portal*s.void_portal_base_multi]]);
+    const plain=rocks*ore*s.ore_income_multi*o*f*factor(s.multi_rock_chance,3);
+    const total=plain*portal.mean;
+    const voidCard=card('Void portals','Counts are exclusive. Fuel coverage is the share of portal rocks mined with the Void drone active and fueled. The export supplies a snapshot. All other bonuses stay fixed.',[
+      ['Portal rocks',rocks*portal.chance],...portal.tiers.map(t=>[t.name+' only',rocks*t.only]),
+      ['Fueled share',pct(portal.fueled)],['Mean factor across all rocks',n(portal.mean)+'x'],
+      ['Ore without fuel',plain*portal.off],['Ore fully fueled',plain*portal.on],
+      ['Extra ore from fuel',plain*(portal.mean-portal.off)]]);
+    add(voidCard,'a','Check fuel coverage').href='#refuels';
+    const mining=card('Yield scenario','Includes portals in both yields. Assumes independent floor and rock bonuses. Ore uses continuous averages. Veins assume a base yield and card factor of one. Use Vein zones for specific yields.',
+      [['Base rocks',rocks],['Triple-size rocks',rocks*prob(s.multi_rock_chance)],['Ore including floor tiers',total],['Gross sale value',total*price*s.ore_sell_price_multi],['Gleaming veins',veins*prob(s.gleaming_vein_chance)],['Vein units',veins*Resources.veinYield(s,1,1,portal).mean]]);
     add(mining,'a','Plan floor unlocks').href='#descent';
     add(mining,'br');
     add(mining,'a','Find vein chances by zone').href='#veins';
+    for(const i of [4,9,13]){add(mining,'br');petLink(mining,i);}
   }
   if(id==='petquests')return drawPetQuests(s,values,{card,n,pct,eta});
   if(id==='pets'){
@@ -662,19 +675,20 @@ function drawLab(id,s,h){
     add(links,'a','Telescope and Super Star upgrades').href='#telescope';
     const p=Math.min(1,s.star_spawn_rate/50);
     const events=h*rate*p,superP=prob(s.super_star_spawn_multi);
-    for(const [kind,count,multi] of [['star',events,factor(s.star_double_spawn_chance,2)*factor(s.star_triple_spawn_chance,3)],['super_star',events*superP,factor(s.super_star_triple_chance,3)*factor(s.super_star_10x_chance,10)]]){
-      const amount=count*multi;
+    const superStars=Models.superStarCatches(s,h*rate);
+    add(links,'br');petLink(links,10);
+    for(const [kind,count,amount] of [['star',events,events*factor(s.star_double_spawn_chance,2)*factor(s.star_triple_spawn_chance,3)],['super_star',superStars.events,superStars.count]]){
       const {mean:bonus,both}=Models.starYield(s,kind);
       card(kind==='star'?'Regular stars':'Super stars','On eligible floors. The goal assumes all stars are collected and variant bonuses multiply.',
         [['Spawn events',count],['Chance before rotation',pct(chanceOf(rate*minutes/60,100*p*(kind==='star'?1:superP)))],['Stars after spawn bonuses',amount],['Expected Novagiants',both*amount],['Expected auto-catches',amount*prob(s.star_auto_catch_chance)],['Yield incl. variants',amount*bonus*s.all_star_multi],['Time to goal',eta(timeTo(goal,amount*bonus*s.all_star_multi/(3600*h)))]]);
     }
   }
   if(id==='recharge'){
-    const [skin,tick,cap]=values;
-    const stocks=values.slice(3,3+Models.bombNames.length);
-    if(![0,1].includes(skin)||!Number.isSafeInteger(cap))
+    const [skin,,cap]=values;
+    const rotation=Models.rotationForecast(s,h,values);
+    if(!rotation)
       return card('Check inputs','Use 0 or 1 for the skin and a whole capacity.',[]);
-    const rows=Models.bombNames.map((name,i)=>Models.bombBank(s,i,h,stocks[i],skin,tick,cap));
+    const {rows,plus,refillGem}=rotation;
     const pick=Number($('bomb-pick').value),r=rows[pick];
     if(!r)return card('Check inputs','Enter whole charges and load a current export with both timers.',[]);
     const title=Models.bombNames[pick];
@@ -689,7 +703,7 @@ function drawLab(id,s,h){
     add(effects,'a','Check item timers').href='#items';
     card('All bombs','Current → ending charges · time to full. Uses the same capacity setting across rows. Availability and temporary cooldown progress are not exported.',
       rows.map((row,i)=>[Models.bombNames[i],row?n(row.stock)+' → '+n(row.stored)+' · '+(row.full?eta(Math.ceil(row.full)):'Full'):'Check stock']));
-    const [pool,interval,first,mega,transmuter,founders,skins,vip]=values.slice(-8);
+    const [pool,interval,first,,,founders,skins,vip]=values.slice(-8);
     const plan=Models.rotation(s,rows,h,interval,first,pool);
     if(!plan)return card('Fire All forecast','Enter whole bank and Cherry pool counts, an interval of at least 10 seconds and valid export chances.',[]);
     const order=card('Natural recharge / '+n(plan.runs)+' runs','Gem → Cherry → Battery → D20. Each successful action empties its bank. The next non-Cherry action with stock takes the shared Cherry charges. Skips empty banks.',[
@@ -700,10 +714,8 @@ function drawLab(id,s,h){
       plan.rows.map(row=>[Models.bombNames[row.id],n(row.spent)+' · '+n(row.hits)+' · '+n(row.bonus)]));
     card('Rotation / remaining charges','Ending bank · blocked by cap · empty runs. Full banks stop accumulating partial progress.',
       plan.rows.map(row=>[Models.bombNames[row.id],n(row.stock)+' · '+n(row.blocked)+' · '+n(row.empty)]));
-    const plus=Models.rotation(s,rows,h,interval,first,pool,{mega,transmuter,founders,tick,fixedCap:cap>0});
     if(!plus)return card('Refill scenario','Set each bomb unlock to 0 or 1. Requires D20 workshop data.',[]);
     const naturalGem=Models.gemBomb(s,skins,founders,vip,plan.rows[0].hits);
-    const refillGem=Models.gemBomb(s,skins,founders,vip,plus.rows[0].hits);
     if(!refillGem){
       card('Gem Bomb','Enter whole skin and VIP counts and load current quest, tribute, skill and statue levels.',[]);
     }else if(!refillGem.unlocked){
@@ -882,7 +894,8 @@ function drawLab(id,s,h){
         'Fish ticks / h':Models.fishingTicks(x,3600).ticks,
         'Bars / paid craft':attempts(Farm.craft(x),x.free_craft_chance),
         'Coal cycles / h':3600*x.game_speed_multi/x.coal_generation_seconds,
-        'Ore sale factor':x.ore_income_multi*x.ore_sell_price_multi,
+        'Ore sale factor before portals':x.ore_income_multi*x.ore_sell_price_multi,
+        'Void factor across rocks':Resources.portals(x)?.mean??NaN,
         'XP multiplier':x.experience_multi,'Prestige multiplier':x.prestige_point_multi};
     };
     const now=report(stats);
@@ -899,6 +912,8 @@ function drawLab(id,s,h){
       'Damage / paid bomb':['bomb_damage','bomb_free_chance','bomb_crit_chance','bomb_super_crit_chance','bomb_ultra_crit_chance'],
       'Bars / paid craft':['bar_output_multi','free_craft_chance','double_craft_chance','triple_craft_chance','craft_5x_chance','craft_10x_chance','craft_20x_chance','craft_100x_chance'],
       'Fish ticks / h':['fishing_double_tick_chance','fishing_triple_tick_chance','fishing_5x_tick_chance'],
+      'Void factor across rocks':['void_portal_chance','void_portal_base_multi','void_portal_multi',
+        ...['golden','rainbow','galactic'].flatMap(t=>[t+'_void_portal_chance',t+'_void_portal_multi'])],
       'Lootbugs / h':['game_speed_multi','lootbug_spawn_rate','lootbug_triple_chance']
     })){
       const rows=keys.map(k=>{

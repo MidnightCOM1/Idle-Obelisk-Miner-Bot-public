@@ -54,6 +54,53 @@ const PetQuests=(()=>{
     }));
     return {owned,limit,rank,end,steps,needed,bank,projected,rewards};
   }
+  // The floor roll is shared by all rocks on a screen. Quest XP counts
+  // qualifying events, never the number of inventory units awarded.
+  function activity(resources,s,i,rate,zone=0,legacy=0){
+    if(!Number.isFinite(rate)||rate<0)return null;
+    const chance=x=>Math.min(1,x/100);
+    let trials=s.ores_per_screen,gate=1,p,reason='';
+    if(i===2){
+      if(!Number.isInteger(zone)||zone<0||zone>=21||![0,1].includes(legacy)||
+         ![s.vein_researched_array,s.vein_2x_spawn_array,s.obelisk_level].every(Number.isInteger))return null;
+      const v=resources.vein(s,zone,legacy);
+      if(!v.unlocked)reason='Research this zone first';
+      p=v.chance*chance(s.void_portal_chance)*Math.min(1,Math.floor(s.golden_vein_chance*10)/1000)*
+        Math.min(1,Math.floor(s.rainbow_vein_chance*10)/1000);
+    }else if(i===4){
+      trials=1;
+      p=chance(s.golden_floor_chance)*chance(s.rainbow_floor_chance);
+    }else if(i===9){
+      gate=chance(s.rainbow_floor_chance)*chance(s.galactic_floor_chance);
+      p=chance(s.golden_ore_chance);
+    }else if(i===13){
+      if(!Number.isInteger(s.current_floor))return null;
+      if(s.current_floor<91){gate=0;reason='Requires floor 91 or higher';}
+      p=chance(s.golden_ore_chance)*chance(s.void_portal_chance)*Math.min(1,Math.floor(s.golden_void_portal_chance*10)/1000);
+    }else if(i===14){
+      trials=1;
+      p=chance(s.lootfrog_golden_chance);
+    }else return null;
+    if(!Number.isSafeInteger(trials)||trials<1||![gate,p].every(x=>Number.isFinite(x)&&x>=0&&x<=1))return null;
+    const mean=gate*trials*p,hit=gate*(-Math.expm1(trials*Math.log1p(-p)));
+    if(!Number.isFinite(rate*mean))return null;
+    const first90=hit===1?1:hit>0?Math.ceil(Math.log(.1)/Math.log1p(-hit)):Infinity;
+    return {mean,hit,first90,rate,xp:rate*mean,reason:reason||(hit===0?'No eligible rolls at current chances':'')};
+  }
+  function session(model,s,i,h,inputs){
+    if(!(Number.isFinite(h)&&h>0&&h<=168))return null;
+    let events;
+    if(i===10){
+      events=model.superStarCatches(s,h*inputs[0]).novagiants;
+    }else if(i===0||i===6){
+      const run=model.rotationForecast(s,h,inputs);
+      if(!run?.plus)return null;
+      if(i===6&&!run.refillGem?.unlocked)return null;
+      events=i===0?run.plus.increases:run.refillGem.gems;
+    }
+    if(!Number.isFinite(events)||events<0)return null;
+    return {events,earned:s.pet_skin_set_b_array?.[i]?events:0};
+  }
   function budget(s){
     const rows=pets.map(({name},i)=>{
       const level=s.pet_array[i];
@@ -63,14 +110,15 @@ const PetQuests=(()=>{
     const sum=(field,k)=>rows.reduce((n,r)=>n+r[field][k],0);
     return {rows,missing:[0,1].map(k=>sum('costs',k)),available:[0,1].map(k=>sum('available',k))};
   }
-  return {pets,skins,multiplier,cap,requirement,simulate,budget};
+  return {session,activity,pets,skins,multiplier,cap,requirement,simulate,budget};
 })();
 if(typeof module!=='undefined')module.exports=PetQuests;
 
 const petFields=[
-  ['Target rank (0 = next)',0],['Extra quest XP',0],['Quest XP per real hour',0],
+  ['Target rank (0 = next)',0],['Extra quest XP',0],
   ['Buns card tier (0 to 4)',0],['Gems available',0],['Gems to reserve',0],
-  ...PetQuests.pets.map(p=>[p.name+' XP in rank',0])
+  ...PetQuests.pets.map(p=>[p.name+' XP in rank',0]),
+  ...PetQuests.pets.map(p=>[p.name+' XP / real hour',0])
 ];
 function initPetQuests(controls){
   const label=add(controls,'label','Pet');
@@ -82,7 +130,7 @@ function initPetQuests(controls){
 }
 function syncPetFields(){
   const i=Number($('petquests-pick').value);
-  progressFields('petquests').slice(6).forEach((field,j)=>field.parentElement.hidden=i!==j);
+  progressFields('petquests').slice(5).forEach((field,j)=>field.parentElement.hidden=i!==j%PetQuests.pets.length);
 }
 function petLink(panel,i,target=0){
   const link=add(panel,'a','Plan '+PetQuests.pets[i].name+' quest');
@@ -94,9 +142,9 @@ function petLink(panel,i,target=0){
   };
 }
 function drawPetQuests(s,values,{card,n,pct,eta}){
-  const [target,extra,rate,tier,gems,reserve,...xp]=values;
+  const [target,extra,tier,gems,reserve,...xp]=values;
   const i=Number($('petquests-pick').value);
-  syncPetFields();
+  const rate=xp[PetQuests.pets.length+i];
   const level=s.pet_array?.[i],rank=s.pet_quest_array?.[i];
   const limit=PetQuests.cap(s);
   if(![target,extra,tier,xp[i]].every(Number.isSafeInteger)||target>11||tier>4)
@@ -119,13 +167,49 @@ function drawPetQuests(s,values,{card,n,pct,eta}){
   const stale=importedRank!=null&&importedRank!==rank;
   const msg=stale?'Imported rank differs from the export. Enter XP for the exported rank.':
     r.owned?'Progress is XP within the current rank. Extra XP carries over until the cap.':'Forecast assumes you acquire skin B first. Without it, quest XP cannot accumulate.';
+  const source=i===2?'veins':i===14?'frogs':'mining';
+  const fields=progressFields(source),zone=Number($('veins-pick').value);
+  const pace=fields[i===14?1:0];
+  const forecast=PetQuests.activity(Resources,s,i,pace.validity.valid?pace.valueAsNumber:NaN,
+    zone,source==='veins'?fields[2].valueAsNumber:0);
+  const hours=t=>t>=10000?n(t)+' h':eta(Math.ceil(t*3600));
+  const effective=rate||forecast?.xp;
   const current=card(title,msg,[
     ['Quest',pet.quest],['Status',state],['Target rank',r.end],
     ['XP to next rank',r.steps[0]?.left??0],['XP to target',r.needed],
-    ['Time to target',r.needed===0?'Reached':rate?eta(3600*r.needed/rate):'Enter XP / h'],
+    ['Rate used',r.needed===0?'Target met':rate?'Manual XP / h':forecast?'Activity estimate':'Manual rate required'],
+    ['Time to target',r.needed===0?'Reached':effective?hours(r.needed/effective):forecast?.reason||'Enter XP / h'],
     ['Rank after extra XP',r.projected],['XP carried forward',r.bank]
   ]);
   add(current,'a','Pet level estimates').href='#pets';
+  if(rank<limit&&[2,4,9,13,14].includes(i)){
+    const unit=i===14?'catch':'screen',name=i===2?Telescope.veins[zone]+' zone':i===14?'Lootfrogs':'Mining';
+    const panel=card(name+' / quest pace',
+      'Assumes skin B, independent natural rolls and constant throughput. One XP per qualifying event until capped. Manual XP per hour overrides this forecast. Target time uses the average rate.',
+      forecast?[
+        [i===14?'Catches / real hour':'Screens / real hour',forecast.rate],
+        ['XP per '+unit,forecast.mean],
+        ['At least one XP per '+unit,pct(forecast.hit)],
+        ['Expected XP / h',forecast.xp],
+        ['90% chance of first XP',forecast.reason||n(forecast.first90)+' '+(i===14?'catches':'screens')],
+        ['Estimated time for 90%',forecast.reason||(forecast.rate?hours(forecast.first90/forecast.rate):'Enter a rate')]
+      ]:[['Forecast','Check activity inputs and export']]);
+    add(panel,'a','Edit '+name+' assumptions').href='#'+source;
+  }
+  if(rank<limit&&[0,6,10].includes(i)){
+    const stars=i===10,id=stars?'sky':'recharge',h=val('hours');
+    const inputs=progressFields(id).map(el=>el.validity.valid?el.valueAsNumber:NaN);
+    const session=PetQuests.session(Models,{...s,game_speed_multi:val('speed')},i,h,inputs);
+    const name=stars?'Stars':'Bomb banks';
+    const note=stars?'Assumes every Novagiant Super Star is caught on eligible floors.':
+      'Includes initial charges, temporary boosts and estimated refills. Starting stock cannot be counted again in later runs.';
+    const panel=card(name+' / quest forecast',note+' Uses the linked scenario. XP is an average before the rank cap. Extra XP and manual rates are separate.',session?[
+      ['Hours',h],[{0:'Battery cap increases',6:'Gem Bomb gems',10:'Novagiant catches'}[i],session.events],
+      ['Expected quest XP',r.owned?session.earned:'Requires skin B'],
+      ...(r.owned&&r.needed?[['Target XP covered',pct(Math.min(1,session.earned/r.needed))]]:[])
+    ]:[['Forecast','Check inputs and unlocks']]);
+    add(panel,'a','Edit '+name+' scenario').href='#'+id;
+  }
   const format=(v,u)=>(v>0?'+':'')+n(v)+u;
   card('Skin B bonuses','Current and target contributions. The export already includes active bonuses.',
     r.rewards.map(b=>[b.name,format(b.current,b.unit)+' to '+format(b.goal,b.unit)]));

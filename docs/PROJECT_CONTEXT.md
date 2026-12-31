@@ -11,7 +11,8 @@ The Python bot automates the Android game **Idle Obelisk Miner** through ADB,
 primarily on Windows with MEmu or MuMu. It captures screenshots, detects game
 elements, and performs clicks and drag scrolling. The Flask dashboard controls
 features and workflows and displays status, logs, screenshots and statistics.
-According to the README, the project is unpublished and used privately.
+The [README](../README.md) links to the [installation guide](SETUP.md),
+[dashboard](DASHBOARD.md), [workflow editor](WORKFLOWS.md) and [phone profile](PHONE.md).
 
 Detection primarily uses OpenCV template matching within fixed regions of
 interest (ROIs), without an OCR library. Levels are assembled from digit
@@ -437,7 +438,7 @@ checked against the new validator without overwriting their files.
 
 - Multiple processes are supported for multiple emulators. Use separate project
   directories, distinct WebUI ports and fixed DEVICE values with
-  ADB_AUTO_CONNECT=false to prevent fallback switching. See the README FAQ.
+  ADB_AUTO_CONNECT=false to prevent fallback switching. See [multiple devices](SETUP.md#adb-and-multiple-emulator-instances).
   Command dispatch, ADB selection/reconnection, hard process termination,
   workflow swipe repetitions and the screenshot capture pipeline are retained.
 - Workflow action waits ignore scheduler wake events; master cancellation and
@@ -501,6 +502,15 @@ for formulas and limits. Obelisk and Black Hole models live in
 `web/static/js/obelisk.js`. World monument budgets and World 4 quests use `worlds.js` and
 `world-view.js`. The latter also draws the research budget from
 `vein-research.js` and links to the yield estimates in `resource-view.js`.
+Pet quest forecasts in `pet-quests.js` read Mining, Vein zones and
+Lootfrogs inputs. Each pet has an independent hourly override.
+Crab, Whale and Starfish previews share the Bomb banks and Stars
+session models. Their forecasts use the selected scenario duration.
+Mining, Vein zones and Upgrade impact share the Void portal branches
+in `resource-plans.js`. Manual coverage overrides are local to each page.
+Fishing notice hand-ins use the shared species balances in
+`milestone-view.js` and the subset search in `milestones.js`. The two
+tiers use independent rewards and the optional progress import.
 Rock damage in `game-models.js` and `game-labs.js` uses exported attack
 stats and an optional measured fleet rate against a single rock.
 Miner skins in `progress-view.js` use the shared ordinary relic weights

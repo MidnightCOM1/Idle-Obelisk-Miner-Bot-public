@@ -4,7 +4,7 @@ const resourceInputs={
   refuels:[['Generator level',1,1],['Coal on hand',0],['Fuel on hand',0],['Gems on hand',0],['Gem reserve',0],
     ['Cycle elapsed (game s)',0],['Coverage target (%)',95],
     ...Models.suits.map(name=>[name+' loaded (game s)',0])],
-  veins:[['Screens cleared / h',1000],['Target units',1000,1],['Legacy unlock (0 or 1)',0],['Base units per find',1],['Zone card multiplier',1,1]],
+  veins:[['Screens cleared / h',1000],['Target units',1000,1],['Legacy unlock (0 or 1)',0],['Base units per find',1],['Zone card multiplier',1,1],['Void fueled % (-1 = export)',-1,-1]],
   generator:[['Generator level',1,1],['Levels to gain',1,1],['Fuel on hand',0],['Coal on hand',0],['Gems available',0],['Gem reserve',0]],
   gild:[['Gems available',0],['Prestige points',0],['Gold available',0],['Gem reserve',0]],
   coalshop:[['Generator level',1,1],['Coal on hand',0],['Current upgrade level',0]],
@@ -110,7 +110,9 @@ function drawResourcePlan(id,values,s,h,{card,n,pct,eta}){
       card('Check inputs','Use a compatible stats export and enter 0 or 1 for the legacy unlock.',[]);return;
     }
     const zone=Resources.vein(s,i,legacy);
-    const payout=Resources.veinYield(s,base,cardMulti);
+    const portal=Resources.portals(s,values[5]);
+    if(!portal)return card('Check Void settings','Use -1 for the exported fuel state or 0 to 100 for the share of portal finds while fueled. Check exported portal stats.',[]);
+    const payout=Resources.veinYield(s,base,cardMulti,portal);
     if(!Number.isFinite(payout.mean))return card('Vein yield','Load an export with vein income and variant multipliers.',[]);
     const perHour=rate*zone.mean,expected=h*perHour;
     const ores=Progression.materials.filter((_,k)=>Resources.zone(k)===i);
@@ -130,6 +132,13 @@ function drawResourcePlan(id,values,s,h,{card,n,pct,eta}){
     add(info,'br');
     add(info,'a','Check research costs').href='#research';
     const gold=expected*payout.golden,rainbow=expected*payout.rainbow;
+    const units=coverage=>perHour*Resources.veinYield(s,base,cardMulti,Resources.portals(s,coverage)).mean;
+    const panel=card('Void portal veins','Assumes independent vein and portal rolls. Higher portal tiers count toward lower ones. The comparison holds all other stats fixed.',[
+      ['Portal finds',expected*portal.chance],['Rainbow veins in portals',rainbow*portal.chance],
+      ['Rainbow veins in Rainbow portals',rainbow*portal.tiers[2].p],
+      ['Fueled share',pct(portal.fueled)],['Units / h without fuel',units(0)],['Units / h fully fueled',units(100)]]);
+    add(panel,'a','Check fuel coverage').href='#refuels';
+    add(panel,'br');petLink(panel,2);
     card('Expected finds over '+n(h)+' h','Rainbow requires Golden. Gleaming rolls independently. Counts overlap and exclude forced conversions. Enter the card multiplier for the selected zone and the base yield before bonuses.',
       [['Total inventory units',expected*payout.mean],['All finds',expected],['Golden incl. Rainbow',gold],['Rainbow',rainbow],['Gleaming',expected*payout.gleaming]]);
     card('All 21 zones','Chance per rock and expected finds per hour before income multipliers.',

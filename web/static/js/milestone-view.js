@@ -73,14 +73,85 @@ function drawMilestone(id,pick,values,s,card,n){
     ['Route to next level',r.path.map(([i,l])=>'#'+i+' Lv '+l).join(' → ')||'Maxed'],
     ['Tier 1 total / missing',n(r.spend[0])+' / '+n(short[0])],
     ['Tier 2 total / missing',n(r.spend[1])+' / '+n(short[1])],['Selected row to cap',r.remaining]]);
-  card('Notice rewards','Tokens per completion and hand-ins needed for each tier if you repeat one difficulty.',
+  const rewardsPanel=card('Notice rewards','Tokens per completion and hand-ins needed for each tier if you repeat one difficulty.',
     M.rewards(s.fishing_token_multi).map((reward,i)=>[
       ['Easy','Medium','Hard','Expert'][i]+' · '+reward+' tokens',
       'T1 × '+n(Math.ceil(short[0]/reward))+' · T2 × '+n(Math.ceil(short[1]/reward))]));
+  add(rewardsPanel,'a','Plan current hand-ins').href='#handins';
   for(const tier of [1,2]){
     card('Tier '+tier+' upgrades','Current level / cap and next price. Locked rows require earlier upgrades.',
       rows.flatMap((item,i)=>M.notices[i].tier===tier?[
         ['#'+(i+1)+' · '+M.notices[i].name,item.level+' / '+item.cap+' · '+(item.next?n(item.next)+(item.path.length>1?' locked':''):'Maxed')]
       ]:[]));
+  }
+}
+const noticeSelects=Array.from({length:6},(_,i)=>['species-'+i,'difficulty-'+i]).flat();
+function initHandIns(controls){
+  controls.classList.add('notice-slots');
+  const pane=controls.parentElement;
+  pane.querySelector('p').textContent='Enter the displayed fish requirements, including any Tiny discount. Use zero for an empty slot. Each species shares one balance across offers.';
+  const input=(parent,name,id)=>{
+    const field=add(add(parent,'label',name),'input');
+    Object.assign(field,{id,type:'number',step:'any',min:0,value:0,required:true});
+  };
+  for(let i=0;i<6;i++){
+    const slot=add(controls,'div');
+    const fish=add(add(slot,'label','Tier '+(i<3?1:2)+' / Slot '+(i%3+1)),'select');
+    fish.id='species-'+i;
+    Tackle.species.forEach((name,id)=>{
+      if((i<3)===(id<24))fish.add(new Option(name,id));
+    });
+    const difficulty=add(add(slot,'label','Difficulty'),'select');
+    difficulty.id='difficulty-'+i;
+    ['Easy','Medium','Hard','Expert'].forEach((label,j)=>difficulty.add(new Option(label,j)));
+    input(slot,'Fish required','amount-'+i);
+  }
+  add(pane,'h3','Available fish').id='notice-stock-title';
+  const inventory=add(pane,'div','','inputs');
+  Tackle.species.forEach((name,id)=>input(inventory,name,'onhand-'+id));
+  controls.addEventListener('input',syncNoticeFish);
+  syncNoticeFish();
+}
+function syncNoticeFish(){
+  const selected=new Set();
+  for(let i=0;i<6;i++)if(val('amount-'+i)>0)selected.add(Number($('species-'+i).value));
+  Tackle.species.forEach((_,id)=>$('onhand-'+id).parentElement.hidden=!selected.has(id));
+  $('notice-stock-title').hidden=!selected.size;
+}
+function importNotices(inv){
+  inv.offers.forEach(({id,amount,difficulty},i)=>{
+    const fish=$('species-'+i),rank=$('difficulty-'+i);
+    fish.value=id;rank.value=difficulty;
+    const valid=fish.selectedIndex>=0&&rank.selectedIndex>=0&&amount!=null;
+    if(!valid){fish.selectedIndex=0;rank.selectedIndex=0;}
+    $('amount-'+i).value=valid?amount:0;
+  });
+  inv.fish.forEach((value,i)=>$('onhand-'+i).value=value??'');
+  syncNoticeFish();
+}
+function drawHandIns(s,card,n){
+  const stock=Tackle.species.map((_,id)=>val('onhand-'+id));
+  const prizes=Milestones.rewards(s.fishing_token_multi);
+  if(!prizes.every(x=>Number.isSafeInteger(x)&&x>0))
+    return card('Missing rewards','Load a valid fishing token multiplier.',[]);
+  const summary=card('Tokens per hand-in','Offers are absent from the stats export. Only include unlocked slots. New rolls after a hand-in are excluded.',[
+    ...['Easy','Medium','Hard','Expert'].map((label,i)=>[label,prizes[i]]),
+    ['Tiny chance on eligible rolls',Number.isFinite(s.fishing_tiny_notice_chance)?n(s.fishing_tiny_notice_chance)+'%':'Unknown']]);
+  add(summary,'a','Check notice upgrade prices').href='#fishboard';
+  for(const tier of [1,2]){
+    const offers=Array.from({length:3},(_,j)=>{
+      const i=j+(tier-1)*3;
+      return {id:Number($('species-'+i).value),amount:val('amount-'+i),difficulty:Number($('difficulty-'+i).value)};
+    });
+    const plan=Milestones.handIns(s.fishing_token_multi,tier,offers,stock);
+    const title='Tier '+tier;
+    if(!plan){card(title,'Check fish balances and whole required quantities.',[]);continue;}
+    if(!plan.entries.length){card(title,'Enter a fish requirement to plan this tier.',[]);continue;}
+    card(title+' · '+n(plan.tokens)+' tokens now','Maximizes tokens using current stock. Ties use fewer fish. No hand-ins are performed.',[
+      ['Recommended slots',plan.slots.join(', ')||'None ready'],
+      ['All listed rewards',plan.total],
+      ...plan.entries.map(r=>['#'+r.slot+' '+Tackle.species[r.id],n(r.amount)+' fish / '+n(r.tokens)+' tokens']),
+      ...plan.fish.flatMap(r=>[[Tackle.species[r.id]+' after plan',r.left],
+        [Tackle.species[r.id]+' missing for all',r.missing]])]);
   }
 }

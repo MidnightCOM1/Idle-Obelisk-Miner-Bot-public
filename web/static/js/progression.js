@@ -452,6 +452,11 @@ const Progression=(()=>{
       fuel:series('drone','droneFuelSecondsLeft_',11),droneXP:series('drone','droneExp_',11),
       stars:series('stars','starsCollected_',23),superStars:optional('stars','starsSuper'),
       veins:series('veins','vein_',21),fish:series('fish','fish_',44),
+      offers:['','t2_'].flatMap(suffix=>Array.from({length:3},(_,i)=>({
+        id:optional('fish','notice_fish_id_'+suffix+i),
+        amount:optional('fish','notice_fish_amount_'+suffix+i),
+        difficulty:optional('fish','notice_difficulty_'+suffix+i)
+      }))),
       tokens:[optional('fish','fish_tokens'),optional('fish','fish_tokens_t2')],
       skills:optional('single_vars','skillpoints'),contracts:optional('single_vars','contractPoints')};
     for(const [section,key] of rows){

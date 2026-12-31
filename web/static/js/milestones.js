@@ -123,6 +123,42 @@ const Milestones=(()=>{
   function rewards(multiplier){
     return [10,15,25,75].map(base=>Math.ceil(base*multiplier));
   }
-  return {starBonus,rewards,stars,starPrice,starPlan,notices,noticeCap,noticePrice,noticePlan};
+  // The three visible offers share fish, but each tier pays separate tokens.
+  function handIns(multiplier,tier,offers,stock){
+    const prizes=rewards(multiplier);
+    if(!(multiplier>0)||!prizes.every(x=>Number.isSafeInteger(x*3))||
+       ![1,2].includes(tier)||offers.length!==3)return null;
+    const entries=[],need=new Map();
+    for(const [index,{id,amount,difficulty}] of offers.entries()){
+      if(amount===0)continue;
+      if(!Number.isSafeInteger(amount)||amount<0||!Number.isInteger(id)||
+         id<(tier===1?0:24)||id>=(tier===1?24:44)||
+         !Number.isInteger(difficulty)||difficulty<0||difficulty>3||
+         !Number.isFinite(stock[id])||stock[id]<0)return null;
+      const total=(need.get(id)??0)+amount;
+      if(!Number.isSafeInteger(total))return null;
+      need.set(id,total);
+      entries.push({slot:index+1,id,amount,tokens:prizes[difficulty]});
+    }
+    let best=null;
+    for(let mask=0;mask<1<<entries.length;mask++){
+      const used=new Map(),slots=[];
+      let tokens=0,cost=0;
+      for(const [i,row] of entries.entries()){
+        if(!(mask&(1<<i)))continue;
+        used.set(row.id,(used.get(row.id)??0)+row.amount);
+        tokens+=row.tokens;
+        cost+=row.amount;
+        slots.push(row.slot);
+      }
+      if([...used].some(([id,total])=>total>stock[id]))continue;
+      if(!best||tokens>best.tokens||(tokens===best.tokens&&cost<best.cost))
+        best={tokens,cost,slots,used};
+    }
+    return {entries,...best,total:entries.reduce((a,b)=>a+b.tokens,0),
+      fish:[...need].map(([id,total])=>({id,total,left:stock[id]-(best.used.get(id)??0),
+        missing:Math.max(0,total-stock[id])}))};
+  }
+  return {handIns,starBonus,rewards,stars,starPrice,starPlan,notices,noticeCap,noticePrice,noticePlan};
 })();
 if(typeof module!=='undefined')module.exports=Milestones;

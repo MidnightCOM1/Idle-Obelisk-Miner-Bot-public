@@ -4,113 +4,7 @@
 
 # Idle Obelisk Miner Bot
 
-### Experimental Root Savegame Viewer
-
-On localhost, enable **Show Root Savegame Viewer** and open the viewer under **Configuration → Experimental → Root Savegame Viewer**.
-This optional page reads `Z:\data\user\0\com.checkbox.minershminer\files\save.dat`
-through an existing SSHFS mount. It never writes to the phone. You can also
-open a local file without mounting the drive. **Back up phone** saves a complete
-copy in `save/` at the repository root, independent of the working directory.
-Git ignores this folder. Keep a separate copy before removing the repository.
-Select a backup and use **Compare with phone** to see net changes.
-The standard Stats viewer uses only the in-game export and needs no root access.
-
-### Farm planner
-
-Open **Farm planner** on the local dashboard or visit `/planner` for freebie and Lootbug
-forecasts, production, offline time, archaeology and event training.
-Choose a category to see its calculators or use **Jump to calculator** on any screen.
-Under **Activities**, **Pet quests** forecasts ranks, bonuses and skin costs.
-**Farming → Bomb banks** estimates when each bomb fills as recharge boosts expire.
-It compares the Gem, Cherry, Battery and D20 Fire All sequence with natural
-recharge alone and with estimated refills and Battery capacity increases.
-Gem Bomb estimates include Whale quest progress, Nature, fish tribute and
-manual skin and Founder VIP settings. Under **Planning → Founder Lounge**,
-enter the displayed points to compare tiers and forecast online supply drops.
-**Read rotation interval** copies the configured phone interval without starting a workflow.
-**Farming → Item timers** shows which active items expire during a run and
-how many more units you need after subtracting your stock. For Tier 1 shortages,
-send the missing amount to **Collection → Item chests**. Choose an item and
-a target probability to estimate the minimum number of stored chests.
-**Collection → Relic effects** lists eligible relics, remaining unlock
-requirements, rarity odds and chest budgets for the selected probability.
-Enter Mythic and Divine chest counts for separate discovery chances and
-a combined forecast that counts guaranteed rarity drops.
-**Collection → Idol effects** compares summon eligibility with active
-bonuses. Expand the two input sections for fragment budgets and progress
-missing from the export. Unknown activation inputs default to −1.
-Save a reference in the Stats viewer, then use **Planning → Progress report**
-after a later export to compare gains and send your catch rate to **Farming → Lootfrogs**.
-Obelisk roadmap compares pickaxe damage against the next victories and lists
-menu unlocks and claimable loot. Black Hole shows all 30 effects and the price
-range for the next upgrade. Both work from the in-game export.
-World monuments compares vein stock and gem reserves with the cost of each
-remaining world. World 4 quests lists all 30 verified objectives, their rewards
-and speed changes. Use -1 for unknown quest inputs.
-The skill tree prices prerequisite paths. Workshop shows bar costs by level.
-Challenges lists 100 objectives and separates the three upgrade currencies.
-Relic and idol effects use collection counts from the in-game export.
-Compare statue effects and build odds, budget materials through the next
-tier and check which requirement blocks the next build. World 4 quests
-link to matching statue and vein budgets. Plan contract prerequisites and total fish or gems
-across fishing upgrade levels. Budget notice tokens, vein materials, stars
-and Super Stars separately. Bar crafting calculates ore needs by material.
-Drone grades estimate XP and fuel. Fuel & generator and Coal upgrades
-show crafting costs, stock shortfalls and generator requirements. Vein
-zones match ore types to spawn rates and estimate inventory gains per hour.
-Vein research combines all 21 unlocks and double-spawn upgrades with
-optional monument costs and links shortages to zone estimates. Compare card odds, card effects,
-gilding prices and the tributes for all eleven legendary fish.
-Transmuter compares ore and bar yields. Archaeology includes all seven
-attributes, upgrade budgets, ascension requirements and block tiers.
-The Arcanist pages cover 13 spells, mana recovery, wizard resets, exchange upgrade routes,
-essence mines and upgrades, rune production and altar upgrade costs.
-Sticker packs estimate target odds and useful copies. Gift rewards and
-Golden Gifts show probabilities and expected quantities separately.
-Buff timers use the remaining durations recorded at export.
-Under **Configuration > Experimental**, the training and progress imports
-have separate opt-in switches. Both are hidden by default. Prestige, regular
-upgrades, gem budgeting, relics, idols and card scaling also support manual inputs.
-See [model assumptions](docs/FARM_PLANNER.md) before using estimates to plan purchases.
-
-### Loot-All settings
-
-On the phone profile, open **Controls → Loot-All · Settings**. Paid offers
-are off by default. With no selection, the bot waits 15 seconds before closing
-the result. Pause for more time. The bot never uses Buy Checked or Buy All.
-The settings list all nine free rewards and two manual-only gem offers (Cherry Charges and Bomb Recharge).
-Only calibrated rows can be enabled for automatic purchases.
-For the nine supported offers, set maximum gems per unit and maximum units
-per collection (default one). The bot checks the icon, effect, quantity and
-both prices. A valid in-game stats export is required for automatic purchases.
-The on-screen unit price must equal the base price (15, 25 or 35 gems) minus
-`lootbug_gem_cost_reduction`. It skips rows unless quantity times unit price equals the total.
-Each additional Buy 1x tap requires a drop of one unit at the same price.
-The optional daily budget applies only to bot purchases. Disabling it
-allows repeated purchases until gems run out. The budget counts attempted purchases, including
-unconfirmed taps, and resets at local midnight. Settings apply without restart.
-Use **Clear selection** and **Save settings** to disable automatic purchases.
-
-### Optional Android phone profile
-
-For the English 1440 × 3120 portrait layout, authorize USB debugging and enter
-the serial shown by `adb devices` in the dashboard ADB settings. Enable
-`PHONE_PROFILE`, disable auto-connect, save and restart. Switching profiles
-loads the corresponding screen regions and feature defaults. Review existing
-custom workflows before use. The phone rotation consumes bombs. **Pause bot**
-stops new inputs while keeping enabled features selected.
-
-**Stats viewer** at `http://127.0.0.1:6001/stats` uses only the in-game
-**Export Stats To JSON** action. The phone must be on the main game screen.
-Exports replace the phone clipboard every 30 minutes or on manual request.
-The importer requires firmware that allows the ADB shell to read the clipboard.
-It was tested on Android API 36. No root access is required.
-Use **Keep as reference** to compare future exports in the same browser and origin.
-Turning on **Changes only** without a reference saves the current export first.
-The filter shows new, changed and removed fields after the next import.
-Settings and the last validated export stay in ignored local JSON files.
-
-Automate **Idle Obelisk Miner** with Python, ADB and a browser dashboard. Collect Freebies, handle Lootbugs and Founders Bundles, save game notices, and build custom workflows with visual steps and conditions.
+Automate **Idle Obelisk Miner** from a Windows dashboard. Collect Freebies, manage Lootbugs and build workflows with visual conditions. Use the in-game stats export to compare progress and plan your next upgrade.
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?logo=windows&logoColor=white)
@@ -118,365 +12,79 @@ Automate **Idle Obelisk Miner** with Python, ADB and a browser dashboard. Collec
 ![Socket.IO](https://img.shields.io/badge/Realtime-Socket.IO-010101?logo=socketdotio&logoColor=white)
 ![OpenCV](https://img.shields.io/badge/Vision-OpenCV-5C3EE8?logo=opencv&logoColor=white)
 ![ADB](https://img.shields.io/badge/Input-ADB-3DDC84?logo=android&logoColor=white)
-![Resolution](https://img.shields.io/badge/Current%20ROIs-900%20%C3%97%201600-2ea44f)
+![Emulator](https://img.shields.io/badge/Emulator-900%20%C3%97%201600-2ea44f)
+![Phone](https://img.shields.io/badge/Phone-1440%20%C3%97%203120-2ea44f)
 
-The bot uses Android screenshots, fixed screen regions and OpenCV template matching. It requires no root, overlay or OCR library. MEmu and MuMu are the primary emulator targets.
+The bot uses ADB screenshots and OpenCV template matching. The bot, Stats viewer and Farm planner work without root.
 
 ## Contents
 
-- [Features](#features)
-- [Dashboard tour](#dashboard-tour)
-- [Configuration: Settings](#configuration-settings)
-- [Configuration: Workflows](#configuration-workflows)
-- [Statistics](#statistics)
-- [Last Screenshot and Notices](#last-screenshot-and-notices)
-- [Requirements](#requirements)
-- [Getting started](#getting-started)
-- [Saving, reloading and restarting](#saving-reloading-and-restarting)
-- [Configuration files and backups](#configuration-files-and-backups)
-- [ADB and multiple emulator instances](#adb-and-multiple-emulator-instances)
-- [How it works](#how-it-works)
-- [Troubleshooting](#troubleshooting)
-- [Further documentation](#further-documentation)
-- [Limitations and responsible use](#limitations-and-responsible-use)
-- [License](#license)
+[Features](#features) · [Requirements](#requirements) · [Getting started](#getting-started) · [Dashboard tour](#dashboard-tour) · [Further documentation](#further-documentation) · [License](#license)
 
 ## Features
 
 | Feature | What it does |
 | --- | --- |
-| **Freebies** | Detects available Freebie icons, opens the menu, scrolls to the claim button, claims and closes the menu. Uses fast scans until detection and returns to fast scans after an available-icon miss. |
-| **Lootbug** | Detects a Lootbug and taps the Buy box using the bonus selection remembered by the game. Retries obscured or still-visible Buy boxes within a configured limit. |
-| **Founders Bundle** | Independently detects and taps Founders lootboxes, checking a fresh screenshot after each tap to handle consecutive bundles. Enable only if you own the bundle. |
-| **Notices** | Saves an image of a supported game notice before dismissal, with a persistent inbox for review and acknowledgement. |
-| **Level detection** | Recognizes levels 1–999 from digit templates and supplies level-based workflow conditions. |
-| **Workflows** | Runs custom sequences automatically or on demand, with intervals, variance, image checks, branches and reusable subworkflows. |
-| **Workflow editor** | Creates, duplicates, sorts and edits workflows in the browser, with comments, disabled steps, drag-and-drop and searchable template selection. |
-| **Gem statistics** | Tracks estimated Freebie-Gems and active time for the session, rolling 24 hours, rolling seven days and all time. |
-| **Live dashboard** | Provides feature switches, scan countdowns, workflow controls, log filtering and a last-screenshot viewer, including access from trusted LAN devices. |
-| **Input and connection settings** | Configures ADB discovery, fallback ports, drag scrolling, tap duration variation and position jitter. |
-
-Screenshots below show a running local installation. Workflow names, enabled features, counters and settings are examples from that installation, not factory defaults.
-
-## Dashboard tour
-
-![Dashboard with bot status, controls, workflows, live logs, statistics and Notices](images/assets/readme-dashboard.jpg)
-
-### Bot Status
-
-Tiles show game detection, the current action-lock state, estimated Freebie-Gems, Lootbug and Founders action counts, the detected level and unread notices.
-
-Freebie, Lootbug, Founders, Level and Notices scans have progress bars and countdowns. **Off** means disabled, **Ready** means due and **Setup** identifies a level-detection setup issue. Hover a countdown for scan ages or error details. Countdowns reflect actual schedules, including applicable variance and retries; they do not predict reward availability.
-
-### Controls
-
-| Control | Effect |
-| --- | --- |
-| **Workflows** | Master scheduler switch. OFF blocks manual requests, clears queued manual runs and cooperatively cancels a running workflow at execution boundaries. |
-| **Freebies** | Enables or pauses collection and its statistics tracking. |
-| **Lootbug** | Enables or pauses detection and the bounded Buy-box flow. |
-| **FOUNDERS BUNDLE** | Enables or pauses the independent Founders worker. |
-| **Notices** | Enables or pauses automatic saving and dismissal. The saved inbox remains available while OFF. |
-| **Reload** | Requests application of saved workflow definitions after the current execution finishes. |
-| **Restart** | Restarts the process to apply general settings and startup defaults. |
-
-Feature switches affect the running session. Set their initial states separately in **Configuration → Settings → Startup Defaults**.
-
-### Workflow panel
-
-Each visible workflow shows its name, description, step count, interval and next-run information. **Auto** controls its scheduling; **▶** requests one execution. The master **Workflows** switch must be ON for manual requests too. Requests are rejected while another workflow is running.
-
-An **inactive** workflow is excluded from the dashboard's scheduling list but remains in the editor and can be called by another workflow as a helper.
-
-### Log Stream
-
-Open the filter icon, enter a term and press Enter. Click a filter label to switch between inclusion and exclusion, or remove it with its close button. Matching is case-insensitive: any inclusion term may match, while an exclusion term hides matching messages. Filters synchronize between connected browsers.
-
-Scroll up to inspect earlier messages; return to the bottom to resume automatic scrolling. Log routing is configurable: **FULL** writes to both file and dashboard, **TXT** to the file and **UI** to the dashboard.
-
-## Configuration: Settings
-
-Expand **Configuration** and select **Settings**. Sections open independently. Fields provide descriptions and units where available; hover truncated labels for their hints.
-
-<img src="images/assets/readme-settings.jpg" width="680" alt="Configuration Settings with Freebies expanded">
-
-| Section | What to configure |
-| --- | --- |
-| **adb** | Preferred device, automatic connection, fallback ports, timeouts and retries. |
-| **detect_level** | Detection enablement, digit ROI, interval, threshold and cache age. |
-| **FOUNDERS BUNDLE** | Initial/long-term intervals, template and ROI, jitter, claim-chain limit and logging. |
-| **freebies** | Initial/long-term intervals, icon/claim/close ROIs, scrolling, waits, estimated gems per claim and logging. |
-| **lootbug** | Interval and variance, detection and Buy ROIs/templates, retry limits and Founders priority window. |
-| **Notices** | Scheduling, masked frame templates, detection ROI, dismiss coordinates, retries and archive size limit. |
-| **running_detection** | Search ROI, threshold and screenshot reuse for game detection. |
-| **screenshot_capture** | Capture attempts, retry delays and diagnostics. |
-| **screenshot_viewer** | Candidate PNG filenames in `temp/`; the newest valid matching image is displayed. |
-| **scroll** | Default area, speed presets, drag durations, distances and edge padding. |
-| **Startup Defaults** | Initial feature states when the process starts. |
-| **Humanized Taps** | Default press duration, bounded duration variation and global position jitter. |
-| **workflows** | Global variance, tap jitter, screenshot reuse, busy retries and logging. |
-
-**Save Settings** validates and writes `config/user_settings.json`. **Restart** applies the saved values. Browser refresh and **Reload** do not apply general settings.
-
-ROIs use **`x1, y1, x2, y2`**, in Android screen pixels. Thresholds are match scores from 0 to 1; higher means stricter, not a probability. Timings are seconds unless explicitly marked milliseconds.
-
-### Feature-specific setup
-
-- **Freebies:** the default initial interval is 300 seconds. The first available-icon detection switches to 2700 seconds, even if the subsequent claim fails. A later scan without either available icon returns to fast checks (300 seconds by default) until the next detection. Missing screenshots do not change the phase. Restart or reactivation resets the phase. Set `FREEBIES_DIAMONDS_PER_CLAIM` to your expected reward; statistics use this amount.
-- **Lootbug:** while automation is OFF, choose your bonuses in the game and confirm with **Buy**. The game remembers that selection. Enable **Remove lootbug gem confirmation** before enabling automation. The bot does not select bonuses. It checks a fresh image for Buy-box disappearance after a tap, retries within a limit and never automatically closes the dialog. Due or pending enabled Founders checks take priority.
-- **Founders:** initial scans default to 180 seconds; a detection switches to 3000 seconds. A later regular scan without a bundle returns to fast 180-second checks until the next detection. Fresh rechecks handle up to three taps per cycle by default; remaining bundles use a short retry. Its switch and schedule are independent of Lootbug.
-- **Notices:** supported frames are matched without reading their text. The default regular interval is 45 minutes with ±15% variance. Saving must succeed before dismissal. A full archive stops further saves and taps rather than deleting unread images.
-- **Humanized Taps:** defaults are 100 ms with ±30% duration variation. Explicit workflow hold durations remain exact. Feature/step jitter can override global position jitter. Variation does not guarantee undetectable automation.
-
-Under Startup Defaults, `gem_statistics_enabled` controls statistics tracking and its card; `screenshot_visible` controls the screenshot card. Both apply after restart. The level startup switch appears only here. Legacy `detect_level.DETECT_LEVEL_ENABLED` migrates to this switch, preserving its previous effective precedence; saving removes the duplicate field.
-
-## Configuration: Workflows
-
-Select **Workflows** inside Configuration to manage definitions, including inactive helpers.
-
-<img src="images/assets/readme-workflows.jpg" width="680" alt="Workflow list with duplication, ordering and creation controls">
-
-### Create and edit
-
-1. Enter a name in **new workflow name** and select **+ New Workflow**, or duplicate an existing workflow with **⧉**.
-2. Expand its header. Set name, description, interval, optional variance and **Enabled on Startup**.
-3. Add steps, choose templates and enter coordinates, thresholds and waits.
-4. Reorder with drag-and-drop or arrows. Add comments and temporarily disable steps with **◎**.
-5. Select **Save Workflows**, then **Reload**. Check the reload status before relying on the new definition.
-
-<img src="images/assets/readme-workflow-editor.jpg" width="680" alt="Expanded workflow with metadata, template-click steps and an If branch">
-
-Blank per-workflow variance uses the global setting. **Inactive** excludes a definition from regular scheduling; **Hide Inactive** only filters the editor list. Header arrows change workflow order. Both workflows and individual steps have duplicate controls; steps can also be moved between branches.
-
-### Available step types
-
-| Step | Purpose |
-| --- | --- |
-| **Tap (random in ROI)** | Random point in a rectangle, with repeats, interval, jitter and hold duration. |
-| **Tap (fixed XY)** | Specified coordinate, with optional jitter, repeats and hold duration. |
-| **Swipe / Scroll** | Drag gesture with area, speed/duration/distance options and repeats. |
-| **Click Template** | Image match and tap, with offsets, repeated clicks and press duration. |
-| **Click Rotating Template** | Rotated image matching with rotation, masking and downscale options. |
-| **Wait (Sleep)** | Configured pause. |
-| **Rainbow Floor Check** | Checks color distribution within an ROI for a Rainbow Floor. |
-| **Call Workflow** | Runs another workflow inline, including inactive helpers; failure propagates to the caller. |
-| **Hold & Wiggle** | Chained drag movements within an ROI for a configured duration. |
-| **If / ElseIf / Else** | Runs the first matching branch, or Else if none matches. |
-
-**Sleep After** adds a delay after a step. Explicit **Hold (ms)** overrides the global duration, including `0` for a plain tap. Keep sequences manageable: a normal workflow holds the shared game-action lock throughout execution, so other features wait.
-
-**Ignore Action Lock** is an advanced exception for tiny, defensively checked workflows. It permits interleaving with feature actions and can disrupt them. It does not interrupt another running workflow.
-
-### Conditions and templates
-
-Conditions test template visibility/absence, compare the detected level (`==`, `>=`, `<=`), or inspect the previous regular step's result. Level conditions require level detection. The editor supports one If-block level, without another If block inside a branch.
-
-For a template-visible condition, a missing match can mean **condition = false (continue)** or **fail workflow (abort)**. For template clicks, **Optional** permits a missing match, not an ADB input failure. A skipped optional match still counts as unsuccessful for a later **Last step** condition.
-
-<img src="images/assets/readme-template-picker.jpg" width="680" alt="Searchable template picker organized by folders beneath images/workflows">
-
-The picker browses `images/workflows/` and supports search. Templates, ROIs and Android resolution must agree. **Use Prev Screenshot** reuses a frame according to the step's capture rules; only use it when that frame still represents the expected screen.
-
-Built-in definitions include bomb rotation, Rainbow Floor bombs, prestige, drone switching and upgrades/contracts. Local definitions replace these defaults, so installations can differ. Review sequences against your current game layout before enabling them.
-
-<details>
-<summary>Built-in workflow help</summary>
-
-The information icon beside the list opens a guide to steps, conditions and editor controls.
-
-<img src="images/assets/readme-workflow-guide.jpg" width="680" alt="Built-in Workflows Overview help dialog">
-
-</details>
-
-## Statistics
-
-<img src="images/assets/readme-statistics.jpg" width="680" alt="Freebie-Gems session, 24-hour, seven-day and cumulative statistics">
-
-Statistics estimate Freebie-Gems from successful claim inputs and the configured amount per claim. They do not read the actual game balance or independently confirm rewards.
-
-**Only regular Freebie-Gems are counted; additional "Stonks" bonus gems are excluded.** This feature still has substantial room for improvement and will be revisited in a future update. More complete tracking is challenging without OCR, but there is already an idea for an alternative approach.
-
-| Row or column | Meaning |
-| --- | --- |
-| **Session** | Gems and active time since process start or statistics reset. |
-| **last 24h / last 7 days** | Rolling wall-clock windows with hourly buckets; available after 24 hours / seven days from the period's first activation. |
-| **Date / All-Time** | Cumulative totals since the period began, preserved across restarts and pruning of old hourly buckets. |
-| **Uptime** | Time while Freebies is enabled, including searching and waiting. Disabled and offline periods are excluded. |
-| **Total** | Estimated gems for the row. |
-| **⌀/h** | Click to switch between wall-clock and active-uptime averages. Session always uses active session time. |
-
-Averages require at least one hour of their reference time. Hover an hourglass for availability details. Legacy files may preserve gems while showing unavailable historical All-Time uptime.
-
-**Gem** and **Actions** control panel sections; the information icon opens the guide. **+ add freebie-gem** records one configured claim amount without game input or a cooldown change, and requires active Freebies. **Reset all Statistics** clears history and counters.
-
-Freebies OFF pauses uptime and claim recording and shows **Freebies inactive**. Wall-clock windows keep aging. Restart clears session values while preserving saved history.
-
-## Last Screenshot and Notices
-
-### Last Screenshot
-
-Expand the panel and enable **Show newest screenshot** to view an existing cached image. It refreshes every five seconds; clicking it refreshes manually. The viewer does not request a new Android capture.
-
-Configure candidate filenames under **Settings → screenshot_viewer**. An older last successful image may remain available when captures fail, so this viewer alone does not prove the game is still active.
-
-### Notices inbox
-
-<img src="images/assets/readme-notices.jpg" width="680" alt="Notices inbox with scan status, Test detection and an empty unread list">
-
-The inbox shows saved notices, unread count and scan information. This example is empty. When populated, it lists images oldest first: **Enlarge** opens a preview and **Tap to delete** acknowledges and deletes the selected saved image. **Show more** loads further batches.
-
-**Test detection** uses active templates and a fresh-enough cache, or captures a new screenshot if needed. It does not dismiss, archive or enable automation. Acknowledging an image also sends no game input.
-
-Images survive browser and bot restarts until acknowledged. They live in `temp/notices/`; cleaning that directory deletes unread images too. An unchanged notice is not blindly archived and tapped repeatedly; visually identical consecutive notices may need manual dismissal.
+| **Freebies** | Collect banked packs and follow the next pack timer on the phone profile. |
+| **Lootbugs** | Collect rewards individually or use Loot-All on a phone. Paid Loot-All offers are off by default. |
+| **Founders Bundle** | Collect consecutive bundles for accounts that own the pack. |
+| **Workflows** | Combine taps, swipes, image checks and level conditions in the visual editor. |
+| **Stats viewer** | Keep an in-game export as a reference and see what changed since your last session. |
+| **Farm planner** | Forecast rewards, compare farming rates and check upgrade costs without sending game inputs. |
+| **Live dashboard** | Pause the bot, review logs and track scans, notices and estimated gem gains. |
 
 ## Requirements
 
-- **Windows** with Python **3.10+**. Python 3.10–3.13 is the existing setup recommendation. Windows CI includes Python 3.10, 3.13 and 3.14; this does not imply every interpreter/package combination or real-game setup has been tested.
-- **ADB** from the emulator or on `PATH`.
-- Idle Obelisk Miner in an Android emulator; primary targets are **MEmu Android 9** and **MuMu Android 12**.
-- Packages from [`requirements.txt`](requirements.txt), including Flask, Flask-SocketIO, OpenCV, Pillow and tray integration.
-- A modern browser. The Socket.IO client loads from an external CDN.
+- Windows, Python 3.10+ (3.10–3.13 recommended), ADB and a modern browser.
+- **English** game language and a matching **portrait** screenshot size.
 
-**Set the game language to English.** Templates depend on the game's visual appearance.
+| Profile | Android capture | Setup |
+| --- | --- | --- |
+| Emulator · default | 900 × 1600 | [MEmu or MuMu](docs/SETUP.md#requirements) |
+| Android phone · USB | 1440 × 3120 | [Authorize ADB and select the phone profile](docs/PHONE.md#connect-a-phone) |
 
-**Current default ROIs target a 900 × 1600 portrait Android screenshot.** Check actual capture dimensions, not just emulator window size or device-profile labels. Landscape 1600 × 900 and other resolutions require matching ROIs/templates; there is no automatic adaptation. Earlier README orientation guidance was inconsistent.
-
-Other devices or renderers may require calibration. The existing setup recommends DirectX for MEmu and Vulkan for MuMu; verify matching quality on your installation.
+Check the Android capture size. Other layouts need matching screen regions and templates.
 
 ## Getting started
 
-1. Start the emulator and game in English. Confirm Android capture dimensions and the ADB device address.
-2. Put the project in a writable directory. Discovery checks emulator paths, `adb.exe` in the project's parent directory and finally `PATH`.
-3. Run `INSTALL-ENVIRONMENT.bat`. It creates a project-local `.venv` and installs `requirements.txt` into that interpreter. Installation errors remain visible. The equivalent command is:
+> [!IMPORTANT]
+> Starting the dashboard also starts automation. Keep the game in the background until you have checked the device and startup settings. The phone profile includes a rotation that spends bombs.
 
-   ```powershell
-   py -3 tools/python_environment.py --install
-   ```
+1. Download or clone this repository into a writable folder and run **[INSTALL-ENVIRONMENT.bat](INSTALL-ENVIRONMENT.bat)**.
+2. Connect your device. Run `adb devices` to check its address or USB serial.
+3. Launch **[StartWebUI.vbs](StartWebUI.vbs)** or **[StartWebUI.bat](StartWebUI.bat)** and open [the dashboard](http://127.0.0.1:6001).
+4. Select **Pause bot**. Under **Configuration → Settings**, check **ADB** and **Startup Defaults**. For USB, set the serial, enable `PHONE_PROFILE` and disable `ADB_AUTO_CONNECT`.
+5. **Save Settings** and **Restart**. Review the active workflows, open the game and select **Resume bot**.
 
-4. Optionally run `TEST-ENVIRONMENT.bat` to check dependencies and ADB. It prefers the project's `.venv`, otherwise searches Python 3.14 down to 3.10 through `py`, then tries Python 3.10+ on `PATH`. It performs imports, can contact ADB and writes temporary files; it is not a read-only regression test.
-5. Run `StartWebUI.vbs` or `StartWebUI.bat` for tray operation. For a console session:
+The dashboard accepts connections from the local network without a login. Use a trusted network and review [LAN access](docs/SETUP.md#lan-access).
 
-   ```powershell
-   .\.venv\Scripts\python.exe main.py
-   ```
+## Dashboard tour
 
-6. Open **http://localhost:6001**. From another trusted LAN device, open **http://HOST-LAN-IP:6001**, replacing `HOST-LAN-IP` with the bot computer's address. A phone's `localhost` refers to the phone itself.
-7. Review Settings, especially ADB, ROIs and Startup Defaults. Save and restart for general settings; review workflow definitions before enabling automation.
+![Dashboard with status, controls, workflows, live logs and statistics](images/assets/readme-dashboard.jpg)
 
-The tray menu provides the WebUI, logs, restart and exit. Both launchers prefer the project's `.venv`, independent of global `python`/`pythonw` PATH entries. Existing global installations can still launch without a `.venv`; running the installer makes interpreter selection deterministic. An incomplete `.venv` reports an error rather than silently selecting another Python. No existing settings or workflows are replaced by installation.
+*Example emulator session. Available controls and counters depend on the profile.*
 
-Use `StartWebUI.bat 7000` or `.\.venv\Scripts\python.exe main.py 7000` for another WebUI port. Tray links and restarts retain that port. Quit and Restart intentionally terminate the process immediately; the latest uncheckpointed statistics time can be lost.
+**Pause bot** stops new inputs while keeping your selections. Use **Save Workflows → Reload** for workflow edits and **Save Settings → Restart** for general settings.
 
-Starting the process starts the bot backend too. Saved startup defaults and workflows can trigger immediate game actions; the dashboard is not a separate preview-only mode.
-
-### LAN access
-
-The server binds to `0.0.0.0` and restricts clients to local/LAN addresses by default. Allow its port through Windows Firewall on your trusted private network if needed.
-
-There is **no user authentication**: trusted LAN clients can control the bot. HTTP and Socket.IO check origins, including scheme, host and port. Public exposure and reverse proxies need separate access controls. `OBELISKBOT_ALLOW_PUBLIC=1` disables the IP restriction only; it does not add authentication or disable origin checks, and is not required for normal LAN use.
-
-## Saving, reloading and restarting
-
-| Change | Save with | Apply with |
-| --- | --- | --- |
-| General settings, ROIs, timing or Startup Defaults | **Save Settings** | **Restart** the process. |
-| Workflow steps, names, ordering or definitions | **Save Workflows** | **Reload**, after the running workflow and its subworkflows finish. |
-| Runtime feature switches or per-workflow Auto | Dashboard controls | Current session; configure startup behavior separately. |
-| Browser display/filter controls | Panel controls | No process restart. |
-
-Validation reports invalid values. Reload distinguishes pending, applied and error states; failure retains the active definitions. Reload preserves runtime flags and counters for surviving slugs, so changing **Enabled on Startup** does not replace current Auto state.
-
-## Configuration files and backups
-
-| File or directory | Purpose |
-| --- | --- |
-| `config/settings.py` | Central defaults, followed by local overrides at import. |
-| `config/user_settings.json` | Local settings saved through the WebUI. |
-| `config/config_workflows.py` | Built-in workflows used when the local workflow file is missing. |
-| `config/user_workflows.json` | Complete local workflow collection, replacing defaults without merging. An empty collection means no workflows. |
-| `gem_statistics.json` | Persistent estimated gems, uptime and rolling buckets. |
-| `temp/notices/` | Notice images and dismissal bookkeeping; preserve during temporary-file cleanup. |
-| `config/web_secret.json` | Automatically generated per-installation Flask signing key. Keep private. |
-| `bot.log` | Rotating application log. |
-
-Tray messages, stdout/stderr and bot messages share this one active log and the same rotation lock. The existing `bot.log.1` and later rotation copies remain available.
-
-Settings/workflow saves use validation and atomic JSON writes. Concurrent browser edits are not merged: the last successful whole-document save wins. Back up settings, workflows, statistics and unread notices before moving installations. JSON files, logs and temporary captures are excluded from Git; committing the source does not back up your local setup.
-
-## ADB and multiple emulator instances
-
-The bot tries **DEVICE**, then **ADB_SCAN_PORTS** if automatic connection is enabled and the preferred address is unavailable. Logs show the selected executable and device. With several instances, verify the selected address before enabling automation. Fallback scanning discovers a connection; it does not coordinate multiple devices.
-
-Use your emulator's ADB executable or an ADB on `PATH` to inspect connections:
-
-```powershell
-adb devices
-adb connect 127.0.0.1:16384
-```
-
-The port is an example; use your instance's actual address. Save and restart after changing the preferred device or fallback ports.
-
-### FAQ: Can I run two emulator instances at the same time?
-
-Yes. Run one bot process per emulator from **separate project directories**, with separate local settings, screenshot caches, statistics and logs. Create each Python environment in its own directory; do not copy an existing `.venv` between locations. Each installation should generate its own `config/web_secret.json`.
-
-For example, assign emulator A to `DEVICE=127.0.0.1:16384` and WebUI port 6001, and emulator B to `DEVICE=127.0.0.1:16416` and WebUI port 6002. These device ports are examples; inspect your actual emulator addresses first.
-
-Set **ADB_AUTO_CONNECT=false** in each copy to disable automatic connection, fallback scanning and device switching. Establish the desired emulator connection externally first, for example with `adb connect ADDRESS`, then start that copy. A fixed DEVICE alone does not disable fallback when automatic connection remains enabled. Start the second dashboard with `StartWebUI.bat 6002` and verify its displayed device before enabling automation.
-
-There is intentionally no global single-instance restriction. Action locks and file locks apply within one process. Starting two copies from the same directory would share files and is not the supported two-emulator setup. During ADB timeouts, dashboard commands may wait for the central watchdog; this dispatch behavior is unchanged.
-
-## How it works
-
-The browser sends HTTP/Socket.IO commands to Flask. `bot_app.py` processes the queue; feature workers and the workflow scheduler use `core/` helpers for screenshots, matching and input.
-
-Game actions normally share a lock to avoid overlapping menu operations. Captures use isolated slots, device-bound ADB commands, PNG validation and atomic publication. Features enforce image-age limits; a failed forced capture does not return an old image as fallback. The browser viewer independently displays an available valid capture.
-
-Template matching searches fixed ROIs, level detection assembles digit templates and Rainbow Floor checks use color distribution. These mechanisms do not adapt automatically to arbitrary resolutions or game languages.
-
-## Troubleshooting
-
-| Symptom | What to check |
-| --- | --- |
-| Dashboard cannot connect | Process, host, port, Socket.IO CDN availability and, for LAN clients, the host firewall. |
-| Game not detected | Selected device, foreground screen, English language, resolution, detection ROI/template and capture errors. A capture failure can report the game as absent. |
-| Feature ON but waiting | Countdown and logs: action-lock waits, game-detection retries or the long-term interval may explain it. |
-| Lootbug dialog stays open | Remembered selection, confirmation setting, Buy ROI/template and bounded retry logs. The bot deliberately does not close it. |
-| Manual workflow rejected | Enable the master switch and wait for the current workflow. Check rejection messages and lock waits. |
-| Saved settings unchanged | Save Settings and restart. Reload applies workflows only. |
-| Workflow edits have no effect | Save Workflows, Reload and check completion/errors. Enabled on Startup is separate from current Auto state. |
-| Level conditions unavailable | Enable/configure level detection, save and restart; check digit ROI/templates. |
-| Statistics grey or unavailable | Enable Freebies for tracking; averages/windows need sufficient time. Legacy uptime cannot be reconstructed. |
-| Old or unavailable screenshot | Enable the viewer; check configured filenames and capture logs. The viewer does not capture a new frame. |
-| Notice saving stops | Archive errors, size limit, captures and supported frame templates. Preserve unread images before cleanup. |
+On the phone profile, **Export Stats To JSON** replaces the Android clipboard every 30 minutes. Open **Stats viewer → Keep as reference** to start a comparison. After a later export, check **Farm planner → Planning → Progress report**.
 
 ## Further documentation
 
-- [Project context](docs/PROJECT_CONTEXT.md): architecture, feature behavior, known discrepancies and verification.
-- [Reliability and LAN access](docs/RELIABILITY.md): action results, validation, reloads and origin checks.
-- [Screenshot pipeline](docs/SCREENSHOTS.md): capture slots, cache rules and diagnostics.
-- [Statistics](docs/STATISTICS.md): uptime, averages, persistence and migration.
-- [Notices](docs/NOTICES.md): masked detection, scheduling, storage and acknowledgement.
-- [Notice template guide](tools/CREATE_NOTICE_TEMPLATE.md): creating and sanitizing frame/mask pairs.
+| I want to… | Guide |
+| --- | --- |
+| Connect a device or fix a failed launch | [Setup](docs/SETUP.md) · [Multiple emulators](docs/SETUP.md#adb-and-multiple-emulator-instances) · [Troubleshooting](docs/SETUP.md#troubleshooting) |
+| Configure automation | [Dashboard and settings](docs/DASHBOARD.md) · [Workflow editor](docs/WORKFLOWS.md) |
+| Configure phone collection and spending | [Phone profile](docs/PHONE.md) · [Loot-All settings](docs/PHONE.md#loot-all-settings) |
+| Compare progress or forecast yields | [Stats viewer](docs/PHONE.md#stats-viewer) · [Farm planner](docs/FARM_PLANNER.md) |
+| Understand the counters and captures | [Statistics](docs/STATISTICS.md) · [Screenshots](docs/SCREENSHOTS.md) · [Notices](docs/NOTICES.md) |
+| Work on the code | [Project context](docs/PROJECT_CONTEXT.md) · [Reliability](docs/RELIABILITY.md) |
 
-## Limitations and responsible use
-
-A successful ADB command confirms input submission, not an in-game reward. Counters and configured gem estimates are not balance measurements. Lootbug's fresh Buy-box disappearance check is not independent reward verification. Real-game behavior depends on timing, layout, templates and the game version.
-
-This unofficial project is not affiliated with the game developer. Use at your own risk and in accordance with the game's rules. Input variation does not guarantee protection from detection or account restrictions.
+Optional save backups and imports are hidden by default. See [Experimental tools](docs/PHONE.md#experimental-tools) for the separate root and SSHFS setup.
 
 ## License
 
-This project's original software is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
+[PolyForm Noncommercial License 1.0.0](LICENSE.md) · [Usage and redistribution](docs/SETUP.md#license)
 
 Required Notice: Copyright (c) 2026 CookieStealer90
 
-- Private and noncommercial use is permitted under the license, including personal hobby use without any anticipated commercial application.
-- You may modify and further develop the source code for purposes permitted by the license.
-- You may publish and redistribute modified versions free of charge for noncommercial purposes, subject to the license terms. Free distribution alone does not make a commercial purpose noncommercial.
-- Commercial use, sale and commercial marketing are not permitted without separate permission from the rights holder, except where the license expressly treats a use as a permitted purpose (including its Noncommercial Organizations provision).
-- When redistributing any part of the software, provide the license terms or their official URL and preserve all required copyright notices, including the Required Notice above.
-
-The license does not require you to publish your source code. This section is a summary; the full [license text](LICENSE.md) governs.
-
-Third-party libraries and services retain their own licenses and terms. Game artwork, screenshots, templates derived from the game and other third-party material remain subject to their respective owners' rights; this project license does not grant rights that the project author does not hold.
+This unofficial project is independent of the game developer. Use it at your own risk and follow the game's rules. Automation may result in account restrictions.
