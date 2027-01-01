@@ -1,5 +1,6 @@
 """Phone profile regression checks. No calls to real Android devices."""
 import unittest
+from contextlib import ExitStack
 from unittest.mock import patch
 
 import cv2
@@ -9,9 +10,12 @@ from core import adb_helper as bridge, screen_cache as cache
 
 class PhoneProfileTests(unittest.TestCase):
     def setUp(self):
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stack.enter_context(patch.object(bridge.settings, "COMPANION_WIFI", False))
         profile = (1440, 3120, 864, 1872)
-        self.enterContext(patch.object(bridge.settings, "PHONE_FRAME", profile))
-        self.info = self.enterContext(patch.object(bridge.subprocess, "check_output"))
+        self.stack.enter_context(patch.object(bridge.settings, "PHONE_FRAME", profile))
+        self.info = self.stack.enter_context(patch.object(bridge.subprocess, "check_output"))
         self.info.return_value = (b"cur=1440x3120 app=1440x3120\n"
                                   b"mCurrentFocus=Window{abc u0 com.checkbox.minershminer/.RunnerActivity}")
 

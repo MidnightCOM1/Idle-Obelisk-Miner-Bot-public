@@ -34,6 +34,8 @@ app.config["SECRET_KEY"] = load_or_create_secret_key(BASE_DIR / "config" / "web_
 
 socketio = SocketIO(app, async_mode="threading", cors_allowed_origins=socketio_origin_allowed)
 
+from web.companion_api import wifi
+app.register_blueprint(wifi)
 app.register_blueprint(config_bp)
 app.register_blueprint(notices_bp)
 from web.stats_view import viewer
@@ -51,7 +53,15 @@ def _submit_command(cmd):
     # Pause must bypass the main loop's polling interval.
     from core import bot_pause
     if cmd in ("bot_pause", "bot_resume"):
-        bot_pause.set_paused(cmd == "bot_pause")
+        from config import settings
+        if cmd == "bot_resume" and settings.COMPANION_WIFI:
+            from web.companion_api import resume_error
+            error = resume_error()
+            if error:
+                push_toast(error, True)
+                return
+        else:
+            bot_pause.set_paused(cmd == "bot_pause")
         from features import freebies
         import config.app_state as state
         freebies._sync_statistics(bool(state.freebies_enabled))
@@ -99,7 +109,8 @@ def push_toast(msg: str, error: bool = False):
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    from config import settings
+    return render_template("index.html", companion_wifi=settings.COMPANION_WIFI)
 
 
 @app.route("/api/state")
@@ -304,10 +315,13 @@ def _local_ipv4_addrs():
 
 def run_server(host="0.0.0.0", port=6001, debug=False):
     """Start the web server and bot."""
+    from config import settings
+    if settings.COMPANION_WIFI:
+        host = "127.0.0.1"
     start_state_pusher()
     start_bot_thread()
 
-    local_ips = _local_ipv4_addrs()
+    local_ips = [] if host == "127.0.0.1" else _local_ipv4_addrs()
 
     print(f"\n{'='*60}")
     print("  IDLE OBELISK MINER BOT - Web Dashboard")

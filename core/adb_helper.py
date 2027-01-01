@@ -27,10 +27,14 @@ if sys.platform == "win32":
 
 
 def get_active_device() -> str:
+    if getattr(settings, "COMPANION_WIFI", False):
+        return "companion:" + getattr(settings, "COMPANION_HOST", "")
     return _active_device
 
 
 def _run_adb_raw(*args, timeout: int = 10) -> subprocess.CompletedProcess:
+    if getattr(settings, "COMPANION_WIFI", False):
+        raise RuntimeError("ADB is disabled in Companion mode")
     cmd = [ADB, *args]
     return subprocess.run(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -103,6 +107,12 @@ def ensure_connected(log_fn=None) -> bool:
             log_fn(msg)
         print(msg, flush=True)
 
+    if getattr(settings, "COMPANION_WIFI", False):
+        # The local dashboard handles initial and replacement pairing.
+        _active_device = get_active_device()
+        _connected = False
+        return True
+
     if not ADB_AUTO_CONNECT:
         _connected = True
         return True
@@ -159,6 +169,8 @@ def _reconnect_if_needed(error_msg: str) -> bool:
 
 def _phone_args(args, serial):
     """Check the foreground game and map recognition coordinates to Android pixels."""
+    if getattr(settings, "COMPANION_WIFI", False):
+        raise RuntimeError("ADB is disabled in Companion mode")
     frame = getattr(settings, "PHONE_FRAME", None)
     if not frame or args[:2] not in (("shell", "input"), ("shell", "screencap")):
         return args
@@ -193,6 +205,12 @@ def adb(*args, device: str = None, log_fn=None) -> str:
     entire transaction instead of continuing its pull/cleanup on that device.
     """
     global _active_device
+
+    if getattr(settings, "COMPANION_WIFI", False):
+        from core import companion
+        if device is not None and device != get_active_device():
+            raise RuntimeError("Companion device changed")
+        return companion.send_input(args)
 
     def _retry_connection(error: str, attempt: int) -> bool:
         if attempt >= ADB_MAX_RETRIES - 1:

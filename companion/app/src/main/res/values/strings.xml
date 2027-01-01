@@ -1,0 +1,4 @@
+<resources>
+    <string name="game_input_title">IOM Companion game controls</string>
+    <string name="game_input_description">Checks the active window and its bounds so only Idle Obelisk Miner can receive taps and swipes from your paired PC during Wi-Fi sharing. Taps can spend game resources. Stop sharing to stop input. Disable this service here to revoke access.</string>
+</resources>

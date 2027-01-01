@@ -1,0 +1,27 @@
+plugins {
+    id 'com.android.application' version '8.10.1'
+    id 'org.jetbrains.kotlin.android' version '2.1.21'
+}
+
+android {
+    namespace 'dev.iom.companion'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'dev.iom.companion'
+        minSdk 34
+        targetSdk 36
+        versionCode 5
+        versionName '0.3.2'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+kotlin { jvmToolchain(17) }
+
+dependencies {
+    // CaptureManager checks runtime camera permission through ContextCompat.
+    implementation 'androidx.core:core:1.16.0'
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+}

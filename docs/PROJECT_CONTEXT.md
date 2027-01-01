@@ -18,6 +18,26 @@ Detection primarily uses OpenCV template matching within fixed regions of
 interest (ROIs), without an OCR library. Levels are assembled from digit
 templates; Rainbow Floors are detected using HSV values and hue distribution.
 
+## Android companion
+
+The optional [Companion](../companion/README.md) supports a standalone
+read-only USB monitor and an opt-in private Wi-Fi bot transport.
+Wi-Fi starts paused and pairs through localhost. The dashboard renders
+a two-minute QR ticket with OpenCV. The phone scans it locally using ZXing.
+The PC initiates TLS to the configured private phone IP and verifies the
+ticket against the session certificate before receiving the manual PIN.
+The dashboard never listens on the LAN for pairing. A delayed resume
+requires a fresh active game status and must not override a newer pause.
+A Wi-Fi gesture needs a frame delivered to that same connection in the
+last five seconds. Lost visibility or a failed request invalidates it.
+Coordinate-only workflows refresh their game check before starting and
+after three seconds of repeated input. A duplicate manual stats export
+keeps polling for a new paste instead of sleeping for 30 minutes. Keep the session code
+out of settings and logs. Route frames and gestures via core/companion.py
+without ADB fallback. Android requires projection consent and the game
+controls service. Use explicit stats paste only. Status flags never
+replace frame verification or the action queue.
+
 ## Architecture and Module Dependencies
 
 | Component | Responsibilities and Main Connections |

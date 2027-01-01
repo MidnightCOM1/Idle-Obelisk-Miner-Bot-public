@@ -4,6 +4,16 @@
 
 [Connect a phone](#connect-a-phone) · [Stats viewer](#stats-viewer) · [Loot-All settings](#loot-all-settings) · [Experimental tools](#experimental-tools)
 
+For Android 14 and later see [Companion Wi-Fi setup](../companion/README.md).
+Enable **COMPANION_WIFI** and restart to pair without ADB. This mode starts
+paused and uses manual stats paste. The USB instructions below apply when
+Wi-Fi mode is off.
+
+The phone bomb workflow checks the center of the round menu control if
+the changing floor obscures its edges. It still requires Fire All mode.
+If the mode check fails, the workflow reports a skipped run and leaves
+the success count unchanged. It never substitutes a fixed tap position.
+
 ## Connect a phone
 
 > [!WARNING]

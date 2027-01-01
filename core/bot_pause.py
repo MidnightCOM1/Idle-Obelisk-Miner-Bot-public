@@ -15,11 +15,26 @@ def paused():
 def set_paused(value):
     global _epoch
     with _lock:
-        if value and not paused():
+        # A second pause must also cancel a pending Wi-Fi resume check.
+        if value:
             _running.clear()
             _epoch += 1
         elif not value:
             _running.set()
+
+
+def pause_generation():
+    with _lock:
+        return _epoch
+
+
+def resume_if_unchanged(generation):
+    """Commit a delayed resume only if no newer pause was requested."""
+    with _lock:
+        if generation != _epoch:
+            return False
+        _running.set()
+        return True
 
 
 def begin_cycle():

@@ -114,6 +114,27 @@ def _wf_count(step: dict) -> tuple:
     return count, interval
 
 
+def _coordinate_guard(wf):
+    """Keep short repeated gestures together within Android's five-second frame window."""
+    refresh_at = 0.0
+
+    def ready():
+        nonlocal refresh_at
+        if not getattr(s, "COMPANION_WIFI", False):
+            return True
+        now = time.monotonic()
+        if now >= refresh_at:
+            # The normal game check accepts 15-second-old frames. Coordinate
+            # steps have no template capture of their own to refresh that check.
+            if not is_game_running(force=True):
+                _log_step("[WF] No fresh game frame for Companion input", wf)
+                return False
+            refresh_at = now + 3.0
+        return not (bot_pause.interrupted() or _cancel_evt.is_set() or _stop_evt.is_set())
+
+    return ready
+
+
 def _step_tap_roi(step: dict, wf: dict) -> bool:
     roi = step.get("roi") or [0, 0, 0, 0]
     x1, y1, x2, y2 = int(roi[0]), int(roi[1]), int(roi[2]), int(roi[3])
@@ -123,11 +144,14 @@ def _step_tap_roi(step: dict, wf: dict) -> bool:
     j = int(step.get("jitter", getattr(s, "WORKFLOWS_TAP_JITTER_PX", 4)))
     count, interval = _wf_count(step)
     cnote = f" count={count} interval={interval}s" if count > 1 else ""
+    ready = _coordinate_guard(wf)
     for i in range(count):
         if i > 0:
             _interruptible_sleep(interval)
             if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set():
                 return False
+        if not ready():
+            return False
         cx = random.randint(x1, x2)
         cy = random.randint(y1, y2)
         _log_step(f"[WF] tap_roi roi=({x1},{y1},{x2},{y2}) -> ({cx},{cy}) jitter=+/-{j}px{cnote if i == 0 else ''}", wf)
@@ -147,11 +171,14 @@ def _step_tap_xy(step: dict, wf: dict) -> bool:
     count, interval = _wf_count(step)
     cnote = f" count={count} interval={interval}s" if count > 1 else ""
     _log_step(f"[WF] tap_xy ({x},{y}) jitter=+/-{j}px{hold_note}{cnote}", wf)
+    ready = _coordinate_guard(wf)
     for i in range(count):
         if i > 0:
             _interruptible_sleep(interval)
             if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set():
                 return False
+        if not ready():
+            return False
         if not tap(x, y, jitter=j, hold_ms=hold_ms):
             _log_step("[WF] tap_xy tap failed", wf)
             return False
@@ -201,11 +228,14 @@ def _step_swipe(step: dict, wf: dict) -> bool:
     cnote = f" count={count} interval={interval}s" if count > 1 else ""
     _log_step(f"[WF] swipe {direction} speed={speed} area={area_t}{extra_s}{cnote}", wf)
     ok = True
+    ready = _coordinate_guard(wf)
     for i in range(count):
         if i > 0:
             _interruptible_sleep(interval)
             if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set():
                 return False
+        if not ready():
+            return False
         ok = scroll(direction, area=area_t, speed=speed,
                     duration_ms=duration_ms, distance=distance_px) and ok
     return ok
@@ -243,6 +273,12 @@ def _step_click_template(step: dict, wf: dict) -> bool:
     roi_t = tuple(int(v) for v in roi) if roi else None
     thr = float(step.get("threshold", 0.8))
     m = find_template(img, tpl_path, roi=roi_t, threshold=thr)
+    if (not m["found"] and getattr(s, "PHONE_FRAME", None)
+            and tpl_name in ("phone_bomb_closed", "phone_bomb_open")
+            and roi_t == (710, 1495, 850, 1624)):
+        # The corners of this round control show the changing floor behind it.
+        thr = max(thr, 0.94)
+        m = find_template(img, tpl_path, roi=roi_t, threshold=thr, inset=12)
 
     if not m["found"]:
         global _last_click_template_missed
@@ -566,11 +602,14 @@ def _step_hold_and_wiggle(step: dict, wf: dict) -> bool:
     # (pure delta-walks bias toward the center because reflecting boundaries).
     end_ts = time.monotonic() + total
     swipes = 0
+    ready = _coordinate_guard(wf)
     tgt_x = random.randint(x1, x2)
     tgt_y = random.randint(y1, y2)
     while time.monotonic() < end_ts:
         if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set():
             break
+        if not ready():
+            return False
         # Re-pick target if we're close to the current one
         dx = tgt_x - cx
         dy = tgt_y - cy
@@ -716,8 +755,9 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
     last_ok_ref is a single-element list used as a mutable reference to the
     'last functional step ok' flag — shared across nested branches and the
     outer loop so `last_step_ok` conditions reflect the prior regular step.
-    Returns: "ok" | "cancelled" | "error"
+    Returns: "ok" | "skipped" | "cancelled" | "error"
     """
+    skipped_rotation = False
     for idx, step in enumerate(steps, 1):
         if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set():
             _log(f"[WF:{slug}] cancelled at step {idx}/{len(steps)} (depth={depth})", wf)
@@ -757,6 +797,12 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
                     _log_step(f"[WF:{slug}] if-step: no branch matched, entering else", wf)
                 else:
                     _log_step(f"[WF:{slug}] if-step: no branch matched, no else -> skip", wf)
+                    # Allow the final close step but do not count a skipped Fire All.
+                    if slug == "bomb_basic_rotation_all" and any(
+                        (br.get("condition") or {}).get("template") == "bomb_interface/mode/fireall_mode_tpl"
+                        for br in branches if isinstance(br, dict)
+                    ):
+                        skipped_rotation = True
 
             if sub:
                 sub_result = _run_step_list(slug, wf, sub, depth + 1, last_ok_ref)
@@ -797,14 +843,19 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
         if sleep_after > 0:
             _interruptible_sleep(sleep_after)
 
-    return "cancelled" if (bot_pause.interrupted() or _cancel_evt.is_set()) or _stop_evt.is_set() else "ok"
+    if bot_pause.interrupted() or _cancel_evt.is_set() or _stop_evt.is_set():
+        return "cancelled"
+    if skipped_rotation:
+        _log(f"[WF:{slug}] skipped: Fire All mode not detected", wf)
+        return "skipped"
+    return "ok"
 
 
 def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
     """Execute all enabled steps of `wf`. Holds the action lock for the
     entire workflow so freebies/lootbug cannot interleave between steps.
     Nested call_workflow runs under the same held lock (no re-acquire).
-    Returns: "ok" | "busy" | "no_game" | "cancelled" | "error"
+    Returns: "ok" | "skipped" | "busy" | "no_game" | "cancelled" | "error"
     """
     top_steps = [st for st in wf.get("steps", []) if isinstance(st, dict) and not st.get("_disabled")]
     if not top_steps:

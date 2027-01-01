@@ -28,6 +28,9 @@ def _phone_image():
     """Get one in-memory frame without a remote file or local notice cache."""
     from core import adb_helper as bridge
     from core.screen_cache import _decode
+    if getattr(s, "COMPANION_WIFI", False):
+        from core import companion
+        return _decode(companion.capture(), True)
     import subprocess
     device = bridge.get_active_device()
     bridge._phone_args(("shell", "screencap"), device)

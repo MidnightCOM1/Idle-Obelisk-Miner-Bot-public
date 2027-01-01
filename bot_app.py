@@ -4,7 +4,7 @@
 No configuration here! Everything lives in config/settings.py.
 This file:
   - Propagates SUPPRESS_EXCEPTIONS via runtime_flags
-  - Connects ADB
+  - Initializes the configured device transport
   - Starts feature workers and dispatches dashboard commands
 """
 
@@ -28,13 +28,16 @@ runtime_flags.SUPPRESS_EXCEPTIONS = SUPPRESS_EXCEPTIONS
 # ========= Wire up config_workflows reference =========
 state.cfg = cfg
 
-# ========= ADB CONNECTION =========
+# ========= DEVICE TRANSPORT =========
 if not ensure_connected(log_fn=file_log):
     print("\nWARNING: No emulator found! Bot will retry on first ADB call.\n", flush=True)
 
 # ========= Log startup =========
 active_dev = get_active_device()
-file_log(f"[STARTUP] ADB: {ADB} | Device: {active_dev}")
+if active_dev.startswith("companion:"):
+    file_log("[STARTUP] Companion Wi-Fi transport selected. ADB disabled.")
+else:
+    file_log(f"[STARTUP] ADB: {ADB} | Device: {active_dev}")
 file_log(f"[STARTUP] SUPPRESS_EXCEPTIONS={SUPPRESS_EXCEPTIONS} | MAIN_LOOP_TICK={MAIN_LOOP_TICK}s")
 
 
@@ -45,6 +48,12 @@ def run():
     """Start the bot main loop."""
     file_log("[STARTUP] Idle Obelisk Miner Bot started - main loop running")
     print("Bot main loop started.", flush=True)
+
+    from config import settings
+    if settings.COMPANION_WIFI:
+        from core import bot_pause
+        bot_pause.set_paused(True)
+        bot_log("[COMPANION] Paused. Pair on localhost and resume when the game is visible.")
 
     # Apply startup defaults to runtime state
     _settings_mod = __import__("config.settings",
@@ -120,7 +129,8 @@ def run():
                     break
                 _dispatch(cmd_str)
 
-            is_game_running()
+            if not settings.COMPANION_WIFI or not bot_pause.paused():
+                is_game_running()
             time.sleep(MAIN_LOOP_TICK)
         except KeyboardInterrupt:
             print("\nBye.")

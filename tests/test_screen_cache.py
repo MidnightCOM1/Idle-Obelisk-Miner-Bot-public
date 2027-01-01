@@ -349,6 +349,9 @@ class CaptureTests(unittest.TestCase):
 class PinnedAdbTests(unittest.TestCase):
     def setUp(self):
         self.adb = load("adb_helper_under_test", "core/adb_helper.py")
+        wifi = patch.object(self.adb.settings, "COMPANION_WIFI", False)
+        wifi.start()
+        self.addCleanup(wifi.stop)
         self.adb._active_device = "A"
         self.adb.ADB_MAX_RETRIES = 2
         # These synthetic emulator serials exercise the generic reconnect policy.

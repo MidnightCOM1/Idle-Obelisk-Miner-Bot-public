@@ -11,6 +11,9 @@ TEMP_DIR = BASE_DIR / "temp"
 
 # Local phone profile: (native width, native height, recognition width, recognition height).
 PHONE_FRAME = None
+COMPANION_WIFI = False
+COMPANION_HOST = ""
+COMPANION_PAIRING = ""  # Memory only. Never include in user settings.
 
 # ========= ADB CONFIGURATION =========
 ADB_CANDIDATES = [
@@ -252,13 +255,11 @@ globals().update(NOTICE_DEFAULTS)
 NOTICES_ENABLED = False
 
 # --- Apply WebUI overrides (if present) ---
-try:
-    from config.user_overrides import load_user_settings, apply_overrides_to_settings
-    _ovr = load_user_settings(BASE_DIR)
-    if _ovr.get("adb", {}).get("PHONE_PROFILE") is True:
-        from config.phone_profile import DEFAULTS
-        PHONE_FRAME = (1440, 3120, 864, 1872)
-        apply_overrides_to_settings(globals(), DEFAULTS)
-    apply_overrides_to_settings(globals(), _ovr)
-except Exception:
-    pass
+from config.user_overrides import load_user_settings, apply_overrides_to_settings
+
+_ovr = load_user_settings(BASE_DIR)
+if any(_ovr.get("adb", {}).get(k) is True for k in ("PHONE_PROFILE", "COMPANION_WIFI")):
+    from config.phone_profile import DEFAULTS
+    PHONE_FRAME = (1440, 3120, 864, 1872)
+    apply_overrides_to_settings(globals(), DEFAULTS)
+apply_overrides_to_settings(globals(), _ovr)
