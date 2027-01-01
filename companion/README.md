@@ -1,46 +1,54 @@
 # IOM Companion
 
-Read-only Android monitor for Idle Obelisk Miner. The app samples a shared
-game window on the phone and reports small JSON observations over USB.
-It runs separately from the desktop bot. It cannot tap, buy, dismiss or
-change the bot's settings. No root, save access, network permission,
-accessibility service or audio capture is required.
+Use Android 14 or newer with the English 1440 x 3120 portrait layout.
+The desktop bot can run over private Wi-Fi without ADB or root.
+The standalone USB monitor remains a separate read-only option.
 
-## Try it
+## Pair over local Wi-Fi
 
-1. Open **IOM Companion** on the authorized USB device. Use the English
-   1440 × 3120 portrait layout. Keep the desktop bot paused or closed
-   while comparing results manually.
-2. On Windows, double-click **StartMonitor.bat** and enter the six digits
-   shown on the phone. The code changes when the app process restarts.
-   For multiple devices, see the [monitor commands](pc/README.md).
-3. Tap **Share game window**. Choose **A single app**, continue and select
-   **Idle Obelisk Miner**. Android requires consent for each new session.
-   Keep the game visible. Use the system sharing control or the app's
-   **Stop sharing** button to end capture. Ctrl+C ends the PC monitor only.
+1. On the dashboard under **Configuration > Settings > ADB**, enable
+   **COMPANION_WIFI**. Optionally enter the phone IPv4 in **COMPANION_HOST**.
+   Save and restart. This enables the phone profile and starts paused.
+2. Connect both devices to the same trusted private network. On Android,
+   enable **IOM Companion game controls** in Accessibility > Installed apps.
+   The service checks the foreground game and permits taps and swipes.
+   Input can spend game resources. Review startup features before resuming.
+3. Check **Phone IP** in the local dashboard. If blank or outdated, tap
+   **Enable local Wi-Fi** in Companion to see the address and enter it.
+   Click **Show QR code**, then **Scan dashboard QR** on your phone.
+   Allow camera access and scan your own PC screen within two minutes.
+   Scanning starts Wi-Fi and replaces the previous session. The code is
+   single-use and stays in memory. Never share a screenshot of it.
+   Alternatively choose **Pair manually** and enter the phone session code.
+   Pair again after a restart or network change.
+4. Tap **Share game window** and select **only Idle Obelisk Miner**.
+   Keep the game visible and unlocked. Check HUD detection and press
+   **Resume** on the dashboard. Pausing stops bot actions, while status
+   polling and on-device analysis can continue.
+5. **Disconnect** forgets the code on the PC. **Stop sharing** on Android
+   ends capture and Wi-Fi. Disable the accessibility service to revoke input.
 
-### What the monitor reports
+The phone listens on TCP 49871 on its private Wi-Fi address and checks
+the directly connected subnet. Cellular and VPN connections are rejected.
+Do not forward ports. TLS uses the displayed certificate fingerprint and a
+per-session PIN. The dashboard listens on loopback. There is no ADB fallback.
+The bot can request 864 x 1872 PNG frames and use its usual local screenshot
+cache. Android checks the game window again before sending input. A status
+flag alone cannot authorize a tap. Failed gestures are never replayed.
 
-- HUD, Freebie icon, verified green Claim button and a matching Lootbug
-  in the supported search area. Open the in-game Freebie shop to see
-  readable stock, capacity and the next pack timer.
-- Age is measured from the start of on-device analysis. Analysis time
-  excludes transport and the polling interval. The app samples at most
-  once per 180 ms. Repeated sequence numbers represent the same frame.
-- The monitor polls about three times per second. It filters stale
-  detections in the terminal. JSON clients must check freshness themselves.
-  An unrecognized value can be missing. A negative flag does not prove
-  absence, especially with effects, overlays or a different layout.
+**Stats** require an explicit in-game JSON export. Use **Paste game stats
+for paired PC** in Companion, return to the game and request a refresh
+within five minutes. The running bot checks for a new export after 30
+minutes. The phone never exposes general clipboard or shell access.
 
-### Privacy and boundaries
+## USB monitor
 
-The shared window is scaled to 864 × 1872. Frames remain in the phone's
-memory and are never saved or sent by the app. A local Android socket
-accepts status requests from ADB shell peers using the displayed code.
-The monitor opens a temporary loopback forward. There is no remote
-control endpoint. Android can end sharing on lock or when starting
-a different projection. Close the app or stop sharing after testing.
-The desktop bot continues to use its own screenshot pipeline.
+Leave local Wi-Fi disabled. Open Companion, launch **StartMonitor.bat**
+and enter the separate six-digit USB code. Share the game as above.
+The [monitor](pc/README.md) receives detection results only via ADB
+forwarding. It reports HUD, Freebie, Claim, Lootbug and readable shop
+values. Check frame age and sequence before interpreting repeated results.
+Ctrl+C ends the monitor. Stop sharing separately on Android.
 
 ## Build and verify
 

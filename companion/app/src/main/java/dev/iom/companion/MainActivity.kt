@@ -10,6 +10,8 @@ import android.os.Bundle
 import android.view.WindowInsets
 import android.widget.*
 
+class PairScanner : com.journeyapps.barcodescanner.CaptureActivity()
+
 class MainActivity : Activity() {
     private lateinit var state: TextView
     private lateinit var signals: TextView
@@ -26,6 +28,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep manual pairing credentials out of screenshots and Recents.
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         Link.listen()
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.rgb(10, 17, 30))
@@ -64,6 +68,15 @@ class MainActivity : Activity() {
         }
         text("01    Local Wi-Fi", 18, bold = true)
         text("Your paired bot can request game images and send taps or swipes. Keep your session code private.", 15, dim)
+        button("Scan dashboard QR") {
+            val scan = com.journeyapps.barcodescanner.ScanOptions()
+                .setCaptureActivity(PairScanner::class.java)
+                .setDesiredBarcodeFormats("QR_CODE")
+                .setOrientationLocked(false)
+                .setBeepEnabled(false)
+                .setPrompt("Scan your own bot dashboard code")
+            startActivityForResult(scan.createScanIntent(this), 43)
+        }
         input = button("Game controls") {
             startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
@@ -100,6 +113,13 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 43) {
+            if (resultCode != RESULT_OK) return
+            val ticket = data?.getStringExtra("SCAN_RESULT").orEmpty()
+            if (Regex("IOM1:[0-9A-F]{40}").matches(ticket)) WifiLink.start(this, ticket)
+            else Toast.makeText(this, "Scan an IOM dashboard QR code", Toast.LENGTH_LONG).show()
+            return
+        }
         if (requestCode != 42) return
         if (resultCode == RESULT_OK && data != null && !Link.running) {
             startForegroundService(Intent(this, CaptureService::class.java).putExtra("consent", data))
@@ -109,7 +129,7 @@ class MainActivity : Activity() {
     private val update = object : Runnable {
         override fun run() {
             fun TextView.show(value: String) { if (text.toString() != value) text = value }
-            state.show(Link.note)
+            state.show(WifiLink.qrStatus ?: Link.note)
             input.show(if (GameInput.enabled()) "Game controls enabled" else "Enable game controls in Accessibility")
             val ip = WifiLink.address
             wifi.show(if (ip == null) "Enable local Wi-Fi" else "Disconnect Wi-Fi")

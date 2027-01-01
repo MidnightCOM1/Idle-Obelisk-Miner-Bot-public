@@ -4,6 +4,7 @@ import hmac
 import json
 import re
 import socket
+import secrets
 import ssl
 import threading
 import time
@@ -66,6 +67,10 @@ def snapshot():
     age = time.monotonic() - stamp
     if "ageMs" in current:
         current["ageMs"] += int(age * 1000)
+        if current["ageMs"] > 1500:
+            current["active"] = False
+            for key in ("hud", "shop", "freebie", "claim", "lootbug", "banked", "capacity", "nextSeconds"):
+                current.pop(key, None)
     if age > 30:
         return {}
     return current
@@ -75,28 +80,58 @@ def connected():
     return bool(snapshot())
 
 
-def _connect(host, pairing):
-    global _socket, _reader, _identity
+def _tls(host, timeout):
+    if not valid_host(host):
+        raise ValueError("Expected a private Wi-Fi address")
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     # The local Android certificate is self-signed. Authenticate its displayed
     # fingerprint before sending even the PIN, without any CA or DNS lookup.
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     raw = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    raw.settimeout(4)
+    raw.settimeout(timeout)
     try:
         raw.connect((host, _PORT))
         if not valid_host(raw.getsockname()[0]):
             raise RuntimeError("Companion requires a local network")
         raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        _socket = ctx.wrap_socket(raw)
+        return ctx.wrap_socket(raw)
+    finally:
+        raw.close()
+
+
+def pair_qr(host, ticket):
+    """Authenticate this phone certificate and get the PIN inside that TLS session."""
+    key = ticket.encode("ascii")
+    nonce = secrets.token_hex(16)
+    with _tls(host, 1.5) as peer, peer.makefile("rb") as stream:
+        cert = hashlib.sha256(peer.getpeercert(binary_form=True)).hexdigest()
+
+        def proof(role):
+            return hmac.new(key, f"{role}:{cert}:{nonce}".encode(), "sha256").hexdigest().encode()
+
+        peer.sendall(f"PAIR {nonce}\n".encode())
+        if not hmac.compare_digest(stream.readline(66), proof("phone") + b"\n"):
+            raise RuntimeError("Waiting for QR scan")
+        peer.sendall(proof("desktop") + b"\n")
+        pin = stream.readline(10)
+        if not re.fullmatch(rb"[0-9]{8}\n", pin):
+            raise RuntimeError("Incomplete pairing")
+        return cert[:16] + "-" + pin[:8].decode("ascii")
+
+
+def _connect(host, pairing):
+    global _socket, _reader, _identity
+    _socket = _tls(host, 4)
+    try:
         actual = hashlib.sha256(_socket.getpeercert(binary_form=True)).hexdigest()[:16]
         if not hmac.compare_digest(actual, pairing[:16].lower()):
             raise RuntimeError("Companion identity mismatch. Check pairing on the phone")
         _reader = _socket.makefile("rb")
         _identity = host, pairing
-    finally:
-        raw.close()
+    except Exception:
+        _disconnect()
+        raise
 
 
 def _receive_frame(data, started):
@@ -116,7 +151,7 @@ def _receive_frame(data, started):
 
 
 def _request(command, *, gesture=False):
-    global _last, _last_use
+    global _last, _last_use, _sequence
     generation_at_start = generation()
     with _LOCK:
         try:
@@ -146,6 +181,10 @@ def _request(command, *, gesture=False):
                 observed = {k: data[k] for k in _FLAGS if type(data.get(k)) is bool}
                 observed.update({k: data[k] for k in _COUNTS if type(data.get(k)) is int})
                 observed.setdefault("active", command == "FRAME")
+                if command == "STATUS" and (not observed.get("active") or
+                        not observed.get("gameVisible") or not observed.get("inputEnabled") or
+                        not 0 <= observed.get("ageMs", -1) <= 1500):
+                    _sequence = None
                 _last = (_last_use, observed)
                 return observed.copy(), payload
             return data, payload

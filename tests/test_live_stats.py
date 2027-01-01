@@ -15,7 +15,9 @@ def parcel(obj, codec):
 
 class StatsTests(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.object(live.settings, "COMPANION_WIFI", False))
+        wifi = patch.object(live.settings, "COMPANION_WIFI", False)
+        wifi.start()
+        self.addCleanup(wifi.stop)
 
     def test_valid_and_expired(self):
         obj = dict(version="v2.2.66", time=25570, stats=dict(

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 import threading
+import time
 
 _write_lock = threading.Lock()
 
@@ -26,7 +27,15 @@ def atomic_write_json(path: Path, data):
                 staging.write(payload)
                 staging.flush()
                 os.fsync(staging.fileno())
-            os.replace(temporary_path, path)
+            # A Windows reader can briefly block replacement between snapshots.
+            for attempt in range(4):
+                try:
+                    os.replace(temporary_path, path)
+                    break
+                except PermissionError as exc:
+                    if getattr(exc, "winerror", None) not in (5, 32) or attempt == 3:
+                        raise
+                    time.sleep(.025 * (2 ** attempt))
         finally:
             if temporary_path is not None:
                 temporary_path.unlink(missing_ok=True)

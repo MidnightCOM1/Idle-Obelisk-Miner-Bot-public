@@ -187,7 +187,11 @@ def _wifi_worker():
                         atomic_write_json(CACHE, result)
                         _status = "Updated. Paste a new export and request to refresh early"
                         bot_log(f"[STATS] Companion imported {len(result['stats'])} fields")
-                    delay = INTERVAL
+                        delay = INTERVAL
+                    else:
+                        # An early manual refresh can race a new paste. Keep
+                        # polling until a newer export actually arrives.
+                        _status = "Already imported. Paste a newer export in Companion"
             except ValueError:
                 _status = "Paste a fresh game export in Companion (within 5 minutes)"
                 delay = 60

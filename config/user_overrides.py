@@ -104,9 +104,24 @@ def load_user_settings(base_dir: Path) -> dict:
     p = base_dir / "config" / "user_settings.json"
     if not p.exists():
         return {}
+    raw = None
     try:
-        return normalize_user_settings(read_json(p))
+        raw = read_json(p)
+        return normalize_user_settings(raw)
     except (OSError, ValueError, TypeError) as exc:
+        adb = raw.get("adb") if isinstance(raw, dict) else None
+        if isinstance(adb, dict) and adb.get("COMPANION_WIFI") is True:
+            # One invalid field must never switch a Wi-Fi session to the
+            # default emulator or enable a previously disabled action.
+            warnings.warn(f"Invalid Companion settings; keeping Wi-Fi paused with actions off: {exc}",
+                          RuntimeWarning)
+            return {
+                "adb": {"COMPANION_WIFI": True, "COMPANION_HOST": "",
+                        "PHONE_PROFILE": True, "ADB_AUTO_CONNECT": False},
+                "startup_defaults": {"workflows_enabled": False, "freebies_enabled": False,
+                                     "lootbug_enabled": False, "FOUNDERS_ENABLED": False,
+                                     "NOTICES_ENABLED": False, "detect_level_enabled": False},
+            }
         warnings.warn(f"Cannot load user settings; using defaults: {exc}", RuntimeWarning)
         return {}
 

@@ -55,15 +55,13 @@ def _submit_command(cmd):
     if cmd in ("bot_pause", "bot_resume"):
         from config import settings
         if cmd == "bot_resume" and settings.COMPANION_WIFI:
-            from core import companion
-            try:
-                status = companion.status()
-                if not all(status.get(k) for k in ("active", "inputEnabled", "gameVisible")):
-                    raise RuntimeError()
-            except Exception:
-                push_toast("Pair Companion and share the visible game before resuming.", True)
+            from web.companion_api import resume_error
+            error = resume_error()
+            if error:
+                push_toast(error, True)
                 return
-        bot_pause.set_paused(cmd == "bot_pause")
+        else:
+            bot_pause.set_paused(cmd == "bot_pause")
         from features import freebies
         import config.app_state as state
         freebies._sync_statistics(bool(state.freebies_enabled))

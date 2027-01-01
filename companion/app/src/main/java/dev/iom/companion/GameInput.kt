@@ -25,13 +25,20 @@ class GameInput : AccessibilityService() {
         current = this
     }
 
+    private fun detachInput() {
+        if (current === this) {
+            current = null
+            Session.clear()
+        }
+    }
+
     override fun onUnbind(intent: Intent?): Boolean {
-        if (current === this) current = null
+        detachInput()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        if (current === this) current = null
+        detachInput()
         super.onDestroy()
     }
 
@@ -79,7 +86,7 @@ class GameInput : AccessibilityService() {
         return false
     }
 
-    private fun send(move: Movement): Boolean {
+    private fun send(move: Movement, canDispatch: () -> Boolean): Boolean {
         val path = Path().apply {
             moveTo(move.x1.toFloat(), move.y1.toFloat())
             if (move.x1 != move.x2 || move.y1 != move.y2)
@@ -105,7 +112,7 @@ class GameInput : AccessibilityService() {
             maxOf(move.x1, move.x2) + 1, maxOf(move.y1, move.y2) + 1)
         if (!unobstructed(area) || current !== this || !Link.running || WifiLink.address == null)
             return false
-        if (!dispatchGesture(gesture, callback, null)) return false
+        if (!canDispatch() || !dispatchGesture(gesture, callback, null)) return false
         return done.await(move.ms + 1500, TimeUnit.MILLISECONDS) && success.get()
     }
 
@@ -122,13 +129,13 @@ class GameInput : AccessibilityService() {
         }
 
         /** Called only by the authenticated worker. Never enqueue or replay a gesture. */
-        fun perform(command: String): Boolean {
+        fun perform(command: String, canDispatch: () -> Boolean): Boolean {
             if (Looper.myLooper() == Looper.getMainLooper() || !Link.running ||
                 WifiLink.address == null) return false
             val move = Movement.parse(command) ?: return false
             if (!busy.compareAndSet(false, true)) return false
             return try {
-                current?.send(move) == true
+                current?.send(move, canDispatch) == true
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 false

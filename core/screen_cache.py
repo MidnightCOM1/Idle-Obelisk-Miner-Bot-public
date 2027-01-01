@@ -186,10 +186,16 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
         raise ValueError("SCREENSHOT_RETRY_DELAY_S must be between 0 and 10")
     request_id = uuid.uuid4().hex
     started = time.monotonic()
+    wireless = getattr(s, "COMPANION_WIFI", False)
+    if wireless:
+        from core import companion
+        generation = companion.generation()
     with _path_lock(path):
         for attempt in range(1, attempts + 1):
+            if wireless and generation != companion.generation():
+                _log(f"slot={slot} request={request_id} cancelled after pairing change")
+                return None, 0, 0
             capture_id = uuid.uuid4().hex
-            wireless = getattr(s, "COMPANION_WIFI", False)
             device = get_active_device()
             remote_dir = posixpath.dirname(getattr(s, "REMOTE_SCREEN", "/sdcard/__scr.png"))
             remote = posixpath.join(remote_dir, f"__obelisk_{slot}_{capture_id}.png")
@@ -206,8 +212,6 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 phase = "capture"
                 if wireless:
-                    from core import companion
-                    generation = companion.generation()
                     data = companion.capture()
                     with open(staging, "wb") as stream:
                         stream.write(data)

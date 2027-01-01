@@ -119,6 +119,29 @@ class CompanionTests(unittest.TestCase):
             companion.capture()
         self.assertFalse(companion.connected())
 
+    def test_capture_retry_does_not_cross_pairings(self):
+        def replace_phone():
+            companion.close()
+            raise OSError("Session ended")
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(screen_cache, "TEMP_DIR", temp), \
+                patch.object(screen_cache, "_log"), patch.object(companion, "capture", side_effect=replace_phone) as capture, \
+                patch.object(settings, "SCREENSHOT_CAPTURE_ATTEMPTS", 2):
+            self.assertIsNone(screen_cache.get_screen("wf_scr", force=True)[0])
+            capture.assert_called_once()
+
+    def test_status_loss_blocks_gestures_and_expires_cached_signals(self):
+        self.feed(frame(b"x" * 50, hud=True, lootbug=True) + reply(active=False))
+        with patch.object(companion.time, "monotonic", return_value=100):
+            companion.capture()
+        with patch.object(companion.time, "monotonic", return_value=102):
+            self.assertFalse(companion.snapshot()["active"])
+            self.assertNotIn("lootbug", companion.snapshot())
+            companion.status()
+            self.sock.sendall.reset_mock()
+            self.assertFalse(tapper.tap(100, 1000, jitter=0))
+            self.sock.sendall.assert_not_called()
+
     def test_phone_cache_and_notices_use_wireless_frames_only(self):
         png = cv2.imencode(".png", np.zeros((1872, 864), np.uint8))[1].tobytes()
         self.feed(frame(png) + frame(png, 2))

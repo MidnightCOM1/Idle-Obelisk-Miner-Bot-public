@@ -31,14 +31,35 @@
   <section class="card" id="companion-card" aria-label="Companion Wi-Fi">
     <div class="card-title">Companion &middot; Local Wi-Fi</div>
     <div id="wifi-status" role="status" style="margin:8px 0;color:var(--text-dim)">Checking connection...</div>
-    <form id="wifi-pair" autocomplete="off" style="display:flex;flex-wrap:wrap;gap:8px">
-      <input id="wifi-ip" class="cfg-val" style="width:155px" aria-label="Phone IP" placeholder="Phone IPv4" required>
-      <input id="wifi-code" class="cfg-val" style="width:235px;max-width:100%" aria-label="Session code" placeholder="Session code from phone" type="password" maxlength="25" autocomplete="off" required>
-      <button class="btn primary" type="submit">Pair</button>
-    </form>
-    <button id="wifi-disconnect" class="btn" type="button" hidden>Disconnect</button>
+    <div id="wifi-setup">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <label for="wifi-ip">Phone IP</label>
+        <input id="wifi-ip" class="cfg-val" style="width:155px" placeholder="Phone IPv4" required>
+        <button class="btn primary" type="button" id="wifi-show">Show QR code</button>
+      </div>
+      <div id="wifi-scan" hidden>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin:14px 0">
+          <img id="wifi-image" alt="Single-use Wi-Fi pairing code" style="max-width:100%;image-rendering:pixelated">
+          <div style="flex:1 1 190px;line-height:1.75">
+            <strong>Scan dashboard QR</strong><br>
+            Open IOM Companion on the phone and tap this button. Point the camera at the code.
+            <div id="wifi-expiry" style="color:var(--green)"></div>
+            Keep this code private.<br>
+            <button type="button" class="btn" id="wifi-cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+      <details style="margin-top:10px">
+        <summary style="cursor:pointer">Pair manually</summary>
+        <form id="wifi-pair" autocomplete="off" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+          <input id="wifi-code" class="cfg-val" style="width:235px;max-width:100%" aria-label="Session code" placeholder="Session code from phone" type="password" maxlength="25" autocomplete="off" required>
+          <button class="btn" type="submit">Pair</button>
+        </form>
+      </details>
+    </div>
+    <button id="wifi-disconnect" class="btn" type="button" style="display:none">Disconnect</button>
   </section>
-  <script defer src="/static/js/companion.js"></script>
+  <script defer src="/static/js/companion.js?v=4"></script>
   {% endif %}
 
   <!-- BOT STATUS -->

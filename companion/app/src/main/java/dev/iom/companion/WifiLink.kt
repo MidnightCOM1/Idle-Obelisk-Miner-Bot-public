@@ -19,6 +19,8 @@ import java.security.SecureRandom
 import java.security.spec.ECGenParameterSpec
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
@@ -39,10 +41,16 @@ object WifiLink {
         private set
     @Volatile private var current: Listener? = null
 
-    @Synchronized fun start(context: Context) {
+    val qrStatus: String? get() = current?.qrStatus()
+
+    @Synchronized fun start(context: Context, ticket: String? = null) {
+        if (ticket != null) {
+            require(Regex("IOM1:[0-9A-F]{40}").matches(ticket))
+            stop()
+        }
         if (current != null) return
         Session.reset()
-        val listener = Listener(context.applicationContext.getSystemService(ConnectivityManager::class.java))
+        val listener = Listener(context.applicationContext.getSystemService(ConnectivityManager::class.java), ticket)
         error = null
         current = listener
         thread(name = "companion-wifi", isDaemon = true) { listener.serve() }
@@ -99,7 +107,41 @@ object WifiLink {
         return SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) } to fingerprint
     }
 
-    private class Listener(private val cm: ConnectivityManager) {
+    private class Listener(private val cm: ConnectivityManager, private var ticket: String?) {
+        private val expires = SystemClock.elapsedRealtime() + 120000
+        private var paired = false
+
+        @Synchronized fun qrStatus(): String? = when {
+            paired -> "Dashboard QR accepted"
+            ticket == null -> null
+            SystemClock.elapsedRealtime() >= expires -> "Expired. Scan a new QR code."
+            else -> "Scanned. Waiting for dashboard..."
+        }
+
+        private fun mac(secret: String, message: String): String {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(secret.toByteArray(), "HmacSHA256"))
+            return mac.doFinal(message.toByteArray()).joinToString("") { "%02x".format(it) }
+        }
+
+        // Prove possession of the scanned ticket on this TLS endpoint.
+        // No credential is sent by the PC until the certificate is authenticated.
+        @Synchronized private fun proof(peer: SSLSocket, nonce: String): Pair<String, String>? {
+            val secret = ticket ?: return null
+            if (SystemClock.elapsedRealtime() >= expires || !Regex("[0-9a-f]{32}").matches(nonce)) return null
+            val cert = MessageDigest.getInstance("SHA-256").digest(peer.session.localCertificates[0].encoded)
+                .joinToString("") { "%02x".format(it) }
+            return mac(secret, "phone:$cert:$nonce") to mac(secret, "desktop:$cert:$nonce")
+        }
+
+        @Synchronized private fun consume(answer: String, expected: String): Boolean {
+            if (ticket == null || SystemClock.elapsedRealtime() >= expires ||
+                !MessageDigest.isEqual(answer.toByteArray(), expected.toByteArray())) return false
+            ticket = null
+            paired = true
+            return true
+        }
+
         @Volatile private var server: SSLServerSocket? = null
         private val clients = ConcurrentHashMap.newKeySet<SSLSocket>()
         private lateinit var local: Lan
@@ -195,21 +237,31 @@ object WifiLink {
             peer.startHandshake()
             val input = peer.inputStream.buffered()
             val out = peer.outputStream.buffered()
+            val client = Session.Client(::valid)
             while (current === this) {
                 val line = readLine(input) ?: return
                 if (!valid()) return
+                if (line.startsWith("PAIR ")) {
+                    val challenge = proof(peer, line.removePrefix("PAIR ")) ?: return
+                    out.write((challenge.first + "\n").toByteArray())
+                    out.flush()
+                    val answer = readLine(input) ?: return
+                    if (!valid() || !consume(answer, challenge.second)) return
+                    out.write((pin + "\n").toByteArray())
+                    out.flush()
+                    return
+                }
                 if (!authenticate(line.substringBefore(' ', ""))) {
                     out.write((REJECT + "\n").toByteArray())
                     out.flush()
                     return
                 }
                 peer.soTimeout = 120000
-                val (status, data) = Session.handle(line.substringAfter(' '))
-                if (!valid()) return
-                if (data != null) status.put("length", data.size)
-                out.write((status.toString() + "\n").toByteArray())
-                if (data != null) out.write(data)
-                out.flush()
+                client.exchange(line.substringAfter(' ')) { status, data ->
+                    out.write((status.toString() + "\n").toByteArray())
+                    if (data != null) out.write(data)
+                    out.flush()
+                }
             }
         }
     }

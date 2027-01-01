@@ -28,7 +28,11 @@ class CaptureService : Service() {
     private var padded: Bitmap? = null
     private val frame by lazy { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888) }
     private val callback = object : MediaProjection.Callback() {
-        override fun onStop() { stopSelf() }
+        override fun onStop() {
+            Link.running = false
+            Session.clear()
+            stopSelf()
+        }
         override fun onCapturedContentResize(w: Int, h: Int) {
             fits = kotlin.math.abs(w.toDouble() / h - width.toDouble() / height) < .02
             updateStatus()

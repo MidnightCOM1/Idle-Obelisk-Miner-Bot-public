@@ -32,7 +32,7 @@ def _crop_roi(img, roi):
     return img[y1:y2, x1:x2], (x1, y1)
 
 
-def find_template(img_gray, template_path: str, roi=None, threshold: float = 0.8):
+def find_template(img_gray, template_path: str, roi=None, threshold: float = 0.8, *, inset=0):
     """Search for a template inside `img_gray` (optionally restricted to ROI).
 
     Returns dict:
@@ -60,6 +60,12 @@ def find_template(img_gray, template_path: str, roi=None, threshold: float = 0.8
             return result
         search = img_gray
 
+    # Ignore a changing border but keep the original candidate bounds and center.
+    if inset:
+        if inset < 0 or 2 * inset >= min(th, tw):
+            raise ValueError("Invalid template inset")
+        search = search[inset:-inset, inset:-inset]
+        tpl = tpl[inset:-inset, inset:-inset]
     res = cv2.matchTemplate(search, tpl, cv2.TM_CCOEFF_NORMED)
     _, max_val, _, max_loc = cv2.minMaxLoc(res)
     x = int(max_loc[0] + ox)

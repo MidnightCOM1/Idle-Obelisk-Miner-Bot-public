@@ -5,9 +5,9 @@
 from pathlib import Path
 
 from flask import Blueprint, request, jsonify
-from config.user_overrides import normalize_user_settings
+from config.user_overrides import load_user_settings, normalize_user_settings
 from config.validation import validate_workflows
-from config.json_store import atomic_write_json, read_json
+from config.json_store import atomic_write_json
 from werkzeug.exceptions import BadRequest, UnsupportedMediaType
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -24,11 +24,7 @@ def _push_log(msg):
 def settings_get():
     """Return editable settings as JSON."""
     try:
-        override_path = BASE_DIR / "config" / "user_settings.json"
-        if override_path.exists():
-            overrides = normalize_user_settings(read_json(override_path))
-        else:
-            overrides = {}
+        overrides = load_user_settings(BASE_DIR)
 
         from config import settings as s
         defaults = {
@@ -185,7 +181,10 @@ def settings_save():
             for section, values in DEFAULTS.items():
                 target = data.setdefault(section, {})
                 for key, value in values.items():
-                    if phone:
+                    if section == "startup_defaults" and data["adb"].get("COMPANION_WIFI"):
+                        # Switching transport must not arm disabled actions.
+                        target.setdefault(key, value)
+                    elif phone:
                         target[key] = value
                     else:
                         target.pop(key, None)

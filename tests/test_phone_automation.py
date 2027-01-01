@@ -1,5 +1,6 @@
 """Exercise OpenCV and phone feature paths without touching a device."""
 import unittest
+from contextlib import ExitStack
 from unittest.mock import patch
 import cv2
 import numpy as np
@@ -18,24 +19,26 @@ def frame(*parts):
 
 class PhoneAutomation(unittest.TestCase):
     def setUp(self):
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
         from config.phone_profile import DEFAULTS
         from config.user_overrides import apply_overrides_to_settings
         profile = {"PHONE_FRAME": (1440, 3120, 864, 1872)}
         apply_overrides_to_settings(profile, DEFAULTS)
         for key, value in profile.items():
-            self.enterContext(patch.object(s, key, value, create=True))
+            self.stack.enter_context(patch.object(s, key, value, create=True))
 
     def reward_clock(self):
-        clock = self.enterContext(patch.object(lootbug, "time"))
+        clock = self.stack.enter_context(patch.object(lootbug, "time"))
         clock.time.return_value = 100
         clock.monotonic.return_value = 10
 
         def advance(seconds):
             clock.monotonic.return_value += seconds
 
-        self.enterContext(patch.object(lootbug, "_sleep_interruptible", side_effect=advance))
-        self.enterContext(patch.object(lootbug.state, "lootbug_last_scan_ts", 0))
-        self.enterContext(patch.object(lootbug.state, "lootbug_dialog_until", 0))
+        self.stack.enter_context(patch.object(lootbug, "_sleep_interruptible", side_effect=advance))
+        self.stack.enter_context(patch.object(lootbug.state, "lootbug_last_scan_ts", 0))
+        self.stack.enter_context(patch.object(lootbug.state, "lootbug_dialog_until", 0))
         return clock
 
     def test_lootbug_open_only(self):
